@@ -148,6 +148,7 @@ export async function POST(request: Request) {
     return await handlePost(request);
   } catch (error) {
     if ((error instanceof Error && error.message === "ACCESS_CHANGED")
+      || (error instanceof Error && error.name === "DriverAdapterError" && error.message === "TransactionWriteConflict")
       || (typeof error === "object" && error !== null && "code" in error && error.code === "P2034")) {
       return NextResponse.json({ error: "档案关联刚刚发生变化，请刷新后重试。" }, { status: 409 });
     }

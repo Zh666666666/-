@@ -68,6 +68,13 @@ test("patient routes enforce production scope and transactional ownership", asyn
       t.mock.restoreAll();
     }
   });
+  await t.test("adapter commit conflicts are returned as conflicts", async () => {
+    login("patient", "patient-a");
+    t.mock.method(db, "$transaction", async () => { throw Object.assign(new Error("TransactionWriteConflict"), { name: "DriverAdapterError" }); });
+    assert.equal((await asUser("family", "user-a", () => accessRoute.POST(actionRequest("FAMILY_UNLINK")))).status, 409);
+    assert.equal((await asUser("family", "user-a", () => recordRoute.PUT(actionRequest("unused", recordInput), { params: Promise.resolve({ id: "patient-a" }) }))).status, 409);
+    t.mock.restoreAll();
+  });
   await t.test("serialization failures are returned as conflicts", async () => {
     login("patient", "patient-a");
     t.mock.method(db, "$transaction", async () => { throw Object.assign(new Error("conflict"), { code: "P2034" }); });
