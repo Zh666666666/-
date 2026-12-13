@@ -15,6 +15,14 @@ export class AutoHinge {
   private bends: Quaternion[] = [];
   private hinge?: Hinge;
   private departed?: number;
+  private returning = false;
+  private extreme = 0;
+  private peakAt = 0;
+  private troughAt = 0;
+  private cycleStart?: number;
+  // One-update event. Only a full cycle bracketed by observed returns is summarized.
+  completed?: { from: number; to: number; peakAt: number; relativePeak: number };
+  private crown = 0;
   state: State = "learning";
 
   constructor(axis: Vector3 | null) {
@@ -23,6 +31,7 @@ export class AutoHinge {
   }
 
   private reset(state: State) {
+    this.completed = undefined;
     this.state = state;
     this.start = this.last = this.peak = this.hinge = this.departed = undefined;
     this.peakDegrees = 0;
@@ -37,6 +46,7 @@ export class AutoHinge {
   }
 
   update(ms: number, thigh: Quaternion, shank: Quaternion) {
+    this.completed = undefined;
     // A fault requires a fresh session; silently rebasing could turn a bent pose into zero.
     if (!this.prior || (this.state !== "learning" && this.state !== "tracking")) return null;
     if (!Number.isFinite(ms) || ![thigh, shank].every(q => Math.abs(q.lengthSq() - 1) < 0.001)) {
@@ -58,7 +68,39 @@ export class AutoHinge {
     if (this.hinge) {
       if (angle <= 4) this.departed = undefined;
       const value = this.hinge.measure(pose);
-      return value === null ? this.reset("invalid") : Math.max(0, value);
+      if (value === null) return this.reset("invalid");
+      // Check a completed return, not every low reading during the descent.
+      // A changed endpoint may be real motion or slip: suspend, never re-zero.
+      if (value < -1.5) return this.reset("drift");
+      if (this.cycleStart === undefined && Math.abs(value) <= 1.5) this.cycleStart = ms;
+      if (this.returning) {
+        if (value < this.extreme) {
+          this.extreme = value;
+          this.troughAt = ms;
+        }
+        if (value - this.extreme >= 2 || (Math.abs(value) <= 1.5 && ms - this.troughAt >= 400)) {
+          if (this.extreme > 1.5) return this.reset("drift");
+          if (this.cycleStart !== undefined && this.cycleStart < this.peakAt) {
+            this.completed = { from: this.cycleStart, to: this.troughAt,
+              peakAt: this.peakAt, relativePeak: this.crown };
+          }
+          this.cycleStart = this.troughAt;
+          this.returning = false;
+          this.extreme = value;
+        }
+      } else {
+        if (value > this.extreme) {
+          this.extreme = value;
+          this.peakAt = ms;
+        }
+        if (this.extreme > 20 && this.extreme - value >= 5) {
+          this.crown = this.extreme;
+          this.troughAt = ms;
+          this.returning = true;
+          this.extreme = value;
+        }
+      }
+      return Math.max(0, value);
     }
     this.state = "learning";
     if (angle > this.peakDegrees) {

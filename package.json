@@ -23,6 +23,7 @@
     "test:ops": "node --test deploy/tests/health-monitor.test.mjs supabase/security.test.mjs",
     "test:live": "node --import tsx --test src/lib/sensor-live-broker.test.ts",
     "simulate:hinge": "node --import tsx --test scripts/bt50-auto.test.ts && node --import tsx scripts/simulate-bt50.ts --shadow-only",
+    "simulate:wear": "node --import tsx scripts/simulate-wear.ts",
     "simulate:bt50": "node --import tsx scripts/simulate-bt50.ts",
     "simulate:rehab": "node --import tsx scripts/simulate-rehab.ts",
     "test": "npm run test:runtime && npm run gateway:test && npm run api:test && npm run test:live && npm run simulate:rehab",
