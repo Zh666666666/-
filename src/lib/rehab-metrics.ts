@@ -66,6 +66,7 @@ export type RehabMetrics = {
 };
 
 type MetricInput = {
+  patientId?: string;
   samples: SensorSampleItem[];
   clinicalRecords: KneeDataPoint[];
   targetFlexion?: number | null;
@@ -272,8 +273,9 @@ function calculateActiveDuration(samples: SensorSampleItem[]) {
 
 function detectPossibleFallImpact(samples: SensorSampleItem[]) {
   const hardware = samples
-    .filter((sample) => sample.source === "HARDWARE")
+    .filter((sample) => sample.source === "HARDWARE" && sample.deviceId && sample.sessionId)
     .map((sample) => ({
+      stream: JSON.stringify([sample.patientId, sample.sessionId, sample.deviceId, sample.placement, sample.placementRevision]),
       at: new Date(sample.recordedAt).getTime(),
       placement: sample.placement,
       acceleration: vectorMagnitude(sample.ax, sample.ay, sample.az),
@@ -286,7 +288,7 @@ function detectPossibleFallImpact(samples: SensorSampleItem[]) {
     if ((hardware[start].acceleration as number) >= 0.8) continue;
     const window = [];
     for (let i = start; i < hardware.length && hardware[i].at - hardware[start].at <= 1200; i++) {
-      if (hardware[i].placement === hardware[start].placement) window.push(hardware[i]);
+      if (hardware[i].stream === hardware[start].stream) window.push(hardware[i]);
     }
     if (window.length < 3) continue;
     const lowIndex = window.findIndex((sample) => (sample.acceleration as number) < 0.8);
@@ -323,6 +325,7 @@ function resolveProvenance(samples: SensorSampleItem[]): RehabMetrics["provenanc
 }
 
 export function calculateRehabMetrics({
+  patientId,
   samples,
   clinicalRecords,
   targetFlexion = 110,
@@ -330,6 +333,8 @@ export function calculateRehabMetrics({
   now = new Date(),
 }: MetricInput): RehabMetrics {
   const target = clamp(targetFlexion ?? 110, 60, 150);
+  const owners = new Set(samples.map(s => s.patientId));
+  const owner = patientId ?? (owners.size === 1 ? samples[0].patientId : null);
   const seen = new Set<string>();
   const ordered = samples.filter(s => {
     const key = s.gatewaySampleId || s.id;
@@ -373,6 +378,8 @@ export function calculateRehabMetrics({
   }
   repetitionsBeforeGate += countRepetitions(segment);
   const reasonCodes: string[] = [];
+  if (patientId && samples.some(s => s.patientId !== patientId)) reasonCodes.push("PATIENT_MISMATCH");
+  if (ordered.some(s => !(Date.parse(s.recordedAt) <= now.getTime()))) reasonCodes.push("INVALID_CAPTURE_TIME");
   if (new Set(ordered.map(s => JSON.stringify([s.patientId, s.sessionId, s.placementRevision]))).size > 1) reasonCodes.push("MIXED_SESSION");
   if (calibration && calibrationStatus !== "GOOD") reasonCodes.push("CALIBRATION_" + calibrationStatus);
   if (freshnessSeconds !== null && freshnessSeconds > 30) reasonCodes.push("DATA_STALE");
@@ -413,8 +420,10 @@ export function calculateRehabMetrics({
     : null;
 
   // Historical hardware points are instantaneous poses, not comparable session peaks.
-  const orderedRecords = clinicalRecords.filter(record => record.source === "MANUAL")
+  const orderedRecords = clinicalRecords.filter(record => record.source === "MANUAL"
+    && record.patientId === owner && Date.parse(record.recordedAt) <= now.getTime())
     .sort((a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime())
+    .slice(-6);
   const recordSpanMs = orderedRecords.length >= 2
     ? new Date(orderedRecords.at(-1)!.recordedAt).getTime() - new Date(orderedRecords[0].recordedAt).getTime()
     : 0;
@@ -424,10 +433,7 @@ export function calculateRehabMetrics({
     ? mean(recordAngles.slice(-6, -3))
     : null;
   const trendChange = recentFlexion !== null && previousFlexion !== null ? recentFlexion - previousFlexion : null;
-  const latestPain = [...clinicalRecords]
-    .filter((record) => record.source === "MANUAL")
-    .sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime())
-    .at(0)?.painScore ?? null;
+  const latestPain = orderedRecords.at(-1)?.painScore ?? null;
 
   const warnings: RehabMetricWarning[] = [];
   if (freshnessSeconds !== null && freshnessSeconds > 30) {
@@ -460,7 +466,8 @@ export function calculateRehabMetrics({
       requiresHumanConfirmation: true,
     });
   }
-  const possibleFall = detectPossibleFallImpact(ordered);
+  const possibleFall = detectPossibleFallImpact(ordered.filter(s =>
+    s.patientId === owner && Date.parse(s.recordedAt) <= now.getTime()));
   if (possibleFall) {
     warnings.push({
       code: "POSSIBLE_FALL_IMPACT",
@@ -501,11 +508,11 @@ export function calculateRehabMetrics({
   }
   const riskLevel: MetricRiskLevel = riskScore === null
     ? "INSUFFICIENT_DATA"
-    : possibleFallWarning
+    : warnings.some(w => w.severity === "HIGH")
       ? "HIGH"
     : riskScore >= 50
       ? "HIGH"
-      : riskScore >= 25
+      : riskScore >= 25 || warnings.some(w => w.requiresHumanConfirmation && w.severity === "WATCH")
         ? "WATCH"
         : "STABLE";
 
@@ -555,7 +562,7 @@ export function calculateRehabMetrics({
       score: riskScore,
       level: riskLevel,
       factors,
-      formula: "关注优先级=目标差距(0-30)+伸直差距(0-15)+趋势回退(0-20)+人工疼痛记录(0-20)+重复不足(0-15)；它不是并发症概率或医学严重程度。质量门通过时，实验性冲击筛查将优先级下限提高到75。",
+      formula: "复核分数=目标差距(0-30)+伸直差距(0-15)+趋势回退(0-20)+人工疼痛记录(0-20)+重复不足(0-15)。冲击筛查命中时最低75分。复核等级取分数与人工确认提醒中较高者，不是并发症概率或医学严重程度。",
     },
     warnings,
     safetyBoundary: [

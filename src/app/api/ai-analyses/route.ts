@@ -257,6 +257,7 @@ export async function POST(request: Request) {
   })).reverse();
   const lastRecordedAt = samples.at(-1)?.recordedAt ?? session.endedAt ?? new Date();
   const metrics = calculateRehabMetrics({
+    patientId: patient.id,
     samples: serializedSamples,
     clinicalRecords: records,
     targetFlexion: patient.targetFlexion,

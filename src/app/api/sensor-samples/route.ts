@@ -250,6 +250,7 @@ export async function GET(request: Request) {
   const dualActive = isLivePair(latestByPlacement.THIGH, latestByPlacement.SHANK, now);
   const serializedClinicalRecords = clinicalRecords.map(serializeKneeRecord).reverse();
   const metrics = calculateRehabMetrics({
+    patientId,
     samples: metricSamples,
     clinicalRecords: manual.map(serializeKneeRecord),
     targetFlexion: patient?.targetFlexion,

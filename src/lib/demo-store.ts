@@ -857,6 +857,7 @@ export function getDemoSensorLiveSnapshot(patientId: string) {
   const patient = dashboard.patients.find((item) => item.id === patientId);
   const calibration = getState().calibrationRecords.find((record) => record.patientId === patientId) ?? null;
   const metrics = calculateRehabMetrics({
+    patientId,
     samples,
     clinicalRecords,
     targetFlexion: patient?.targetFlexion,

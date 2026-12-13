@@ -71,6 +71,7 @@ export async function evaluateSensorSession(sessionId: string) {
   })).reverse();
   const now = samples.at(-1)?.recordedAt ?? session.endedAt ?? new Date();
   const metrics = calculateRehabMetrics({
+    patientId: session.patientId,
     samples: serialized,
     clinicalRecords: records,
     targetFlexion: session.patient.targetFlexion,
