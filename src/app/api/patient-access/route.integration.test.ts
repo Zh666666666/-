@@ -233,7 +233,7 @@ test("PostgreSQL patient ownership, records, isolation and concurrent actions", 
 
       const knee = await import("../knee-records/route");
       const submit = (user: string, painScore = 8) => asUser("family", user, () => knee.POST(actionRequest("unused", {
-        patientId: patientA, flexionAngle: 60, activityDuration: 5, activityFrequency: 1, painScore,
+        patientId: patientA, flexionAngle: 60, extensionAngle: "0", activityDuration: 5, activityFrequency: 1, painScore,
       })));
       assert.equal((await submit(familyB)).status, 403);
       const results = await Promise.all([submit(familyA), submit(familyA)]);

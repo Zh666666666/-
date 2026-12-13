@@ -660,7 +660,7 @@ export default function NursePage() {
     flexionAngle: record.flexionAngle,
     activityFrequency: record.activityFrequency,
     activityDuration: record.activityDuration,
-    painScore: record.painScore,
+    painScore: record.source === "MANUAL" ? record.painScore : null,
   }));
   const latestByPatient = patients.map((patient) => latestRecordFor(records, patient.id)).filter(Boolean) as KneeDataPoint[];
   const averageFlexion = latestByPatient.length ? latestByPatient.reduce((sum, record) => sum + record.flexionAngle, 0) / latestByPatient.length : null;
@@ -860,7 +860,7 @@ export default function NursePage() {
                       <div className="mt-3 grid grid-cols-3 gap-1.5 text-center text-[11px] md:mt-4 md:gap-2 md:text-xs">
                         <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#e2ede6] text-[#3c6552]")}>屈曲 {latest ? `${latest.flexionAngle.toFixed(0)}°` : "--"}</span>
                         <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#e2ede6] text-[#3c6552]")}>频次 {latest?.activityFrequency ?? "--"}</span>
-                        <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#fbf1dd] text-[#6f4c1c]")}>疼痛 {latest?.painScore ?? "--"}</span>
+                        <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#fbf1dd] text-[#6f4c1c]")}>疼痛 {latest?.source === "MANUAL" ? latest.painScore : "未填"}</span>
                       </div>
                     </button>
                     {alert ? <p className="mt-3 rounded-2xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{alert.title}</p> : null}
@@ -892,7 +892,7 @@ export default function NursePage() {
                     </Button>
                   ) : null}
                   {selectedLatest ? (
-                    <Badge variant={selectedLatest.flexionAngle < 78 || selectedLatest.painScore >= 7 ? "destructive" : "success"} className="px-3 py-1 text-sm">
+                    <Badge variant={selectedLatest.flexionAngle < 78 || (selectedLatest.source === "MANUAL" && selectedLatest.painScore >= 7) ? "destructive" : "success"} className="px-3 py-1 text-sm">
                       最新 {formatTime(selectedLatest.recordedAt)}
                     </Badge>
                   ) : null}
@@ -1113,7 +1113,7 @@ function PatientDetailDialog({ patient, records, alerts, nursingRecords, aiAnaly
           <section className="grid gap-4 lg:grid-cols-3">
             <DetailList title="最近采集" empty="暂无采集数据">
               {records.slice(-5).reverse().map((record) => (
-                <p key={record.id} className="rounded-2xl bg-slate-50 px-3 py-2 text-sm text-slate-700">{formatTime(record.recordedAt)} · 屈曲 {record.flexionAngle.toFixed(0)}° · 疼痛 {record.painScore}/10</p>
+                <p key={record.id} className="rounded-2xl bg-slate-50 px-3 py-2 text-sm text-slate-700">{formatTime(record.recordedAt)} · 屈曲 {record.flexionAngle.toFixed(0)}° · 疼痛 {record.source === "MANUAL" ? record.painScore + "/10" : "未填"}</p>
               ))}
             </DetailList>
             <DetailList title="预警历史" empty="暂无预警">
