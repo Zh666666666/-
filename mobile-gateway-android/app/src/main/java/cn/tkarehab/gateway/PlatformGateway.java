@@ -47,6 +47,7 @@ final class PlatformGateway {
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final ExecutorService captureWorker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean flushScheduled = new AtomicBoolean(false);
+    private volatile long unsavedSamples;
     private final Map<String, String> platformDeviceIds = new HashMap<>();
     private final Map<String, String> sessionIds = new HashMap<>();
     private final Map<SensorPlacement, TimedPitch> latestPitch =
@@ -96,6 +97,7 @@ final class PlatformGateway {
         sessionIds.remove(patientId);
         latestPitch.clear();
         this.startRequested = true;
+        unsavedSamples = 0;
         this.active = false;
         this.accepting = false;
         listener.onStatus("正在验证网关 Token 与患者 ID；通过后自动上传 " + queue.size() + " 条离线数据…");
@@ -218,7 +220,10 @@ final class PlatformGateway {
                 queue.append(payload);
                 requestFlush(queue.size() >= 24 ? 0L : 120L);
             } catch (Exception error) {
-                listener.onError("Could not save a sensor reading locally.", error);
+                long missing = ++unsavedSamples;
+                if (missing == 1 || missing % 500 == 0) {
+                    listener.onError("本次有 " + missing + " 条样本未进入上传队列，记录不完整。请检查网络和手机空间。", error);
+                }
             }
         });
     }
@@ -278,7 +283,7 @@ final class PlatformGateway {
         int uploaded = 0;
         int isolated = 0;
         try {
-            List<EncryptedSampleQueue.Item> queuedItems = queue.peekBalancedBatch(100);
+            List<EncryptedSampleQueue.Item> queuedItems = queue.peekBalancedBatch(UploadBatch.LIMIT);
             if (!queuedItems.isEmpty()) {
                 JSONArray payloads = new JSONArray();
                 for (EncryptedSampleQueue.Item queuedItem : queuedItems) {
@@ -365,7 +370,9 @@ final class PlatformGateway {
             }
             if (remaining == 0 && !accepting && completionPendingRevisions.isEmpty()) {
                 active = false;
-                listener.onStatus("训练已结束，结束前样本已全部同步，平台会话已可靠关闭。");
+                listener.onStatus(unsavedSamples > 0
+                        ? "训练已结束，记录不完整：" + unsavedSamples + " 条样本未进入上传队列。"
+                        : "训练已结束，上传队列已处理完毕。");
                 listener.onDrainComplete();
             }
         } catch (Exception error) {

@@ -10,6 +10,7 @@ import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import { calculateRehabMetrics } from "@/lib/rehab-metrics";
 import { isJsonWithinBytes } from "@/lib/request-limits";
+import { isLivePair } from "@/lib/sensor-freshness";
 import type { SensorSampleItem } from "@/lib/rehab";
 import { resolveSensorDataSource, sensorDataSources } from "@/lib/sample-provenance";
 import { publishSensorLiveEvent } from "@/lib/sensor-live-broker";
@@ -246,12 +247,7 @@ export async function GET(request: Request) {
   };
   const latest = serialized[0] ?? null;
   const now = Date.now();
-  const isFresh = (sample: SensorSampleItem | null) => {
-    if (!sample) return false;
-    const timestamp = new Date(sample.recordedAt).getTime();
-    return Number.isFinite(timestamp) && now - timestamp <= 3_000;
-  };
-  const dualActive = isFresh(latestByPlacement.THIGH) && isFresh(latestByPlacement.SHANK);
+  const dualActive = isLivePair(latestByPlacement.THIGH, latestByPlacement.SHANK, now);
   const serializedClinicalRecords = clinicalRecords.map(serializeKneeRecord).reverse();
   const metrics = calculateRehabMetrics({
     samples: metricSamples,

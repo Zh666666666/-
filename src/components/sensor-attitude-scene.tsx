@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 
+import { isTrustedRealtimeSample } from "@/lib/sensor-freshness";
 import type { SensorSampleItem } from "@/lib/rehab";
 
 type Props = {
@@ -22,16 +23,8 @@ type SceneRuntime = {
 
 type ConnectionState = Record<Placement, boolean>;
 
-const offlineAfterMs = 2_000;
-
 function radians(value: number | null | undefined) {
   return THREE.MathUtils.degToRad(typeof value === "number" ? value : 0);
-}
-
-function sampleTime(sample: SensorSampleItem | null | undefined) {
-  if (!sample) return null;
-  const parsed = Date.parse(sample.receivedAt ?? sample.recordedAt);
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function hasAttitude(sample: SensorSampleItem | null | undefined) {
@@ -193,7 +186,8 @@ export function SensorAttitudeScene({ thigh, shank }: Props) {
   useEffect(() => {
     const update = (placement: Placement, sample: SensorSampleItem | null | undefined) => {
       const mesh = meshesRef.current?.[placement];
-      if (!mesh || !sample || !hasAttitude(sample) || lastSampleRef.current[placement] === sample.id) return;
+      if (!mesh || !sample || !hasAttitude(sample) || !isTrustedRealtimeSample(sample, Date.now())
+        || lastSampleRef.current[placement] === sample.id) return;
       setAttitude(mesh, sample);
       lastSampleRef.current[placement] = sample.id;
     };
@@ -212,11 +206,9 @@ export function SensorAttitudeScene({ thigh, shank }: Props) {
       const now = Date.now();
       const next = {
         thigh: hasAttitude(latestRef.current.thigh)
-          && sampleTime(latestRef.current.thigh) !== null
-          && now - (sampleTime(latestRef.current.thigh) ?? 0) <= offlineAfterMs,
+          && isTrustedRealtimeSample(latestRef.current.thigh, now),
         shank: hasAttitude(latestRef.current.shank)
-          && sampleTime(latestRef.current.shank) !== null
-          && now - (sampleTime(latestRef.current.shank) ?? 0) <= offlineAfterMs,
+          && isTrustedRealtimeSample(latestRef.current.shank, now),
       };
       setOnline((current) => current.thigh === next.thigh && current.shank === next.shank ? current : next);
     };
