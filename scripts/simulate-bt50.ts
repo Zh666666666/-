@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Euler, Quaternion, Vector3 } from "three";
+import { Hinge } from "./bt50-hinge";
 import { calculateRehabMetrics } from "../src/lib/rehab-metrics";
 import type { SensorSampleItem } from "../src/lib/rehab";
 
@@ -11,22 +12,38 @@ const rad = Math.PI / 180;
 const epoch = Date.UTC(2026, 0, 1);
 const inputs: string[] = [];
 const y = new Vector3(0, 1, 0);
-function sequence(hz: number, peak: number, offset: number, mount: number, drop = false) {
+const x = new Vector3(1, 0, 0);
+const z = new Vector3(0, 0, 1);
+type Mode = "bend" | "drop" | "sway" | "twist" | "whole" | "mixed";
+function sequence(hz: number, peak: number, offset: number, mount: number, mode: Mode = "bend") {
   inputs.push("reset");
   const events = [];
-  for (let i = 0; i <= 12 * hz; i++) {
+  const previous: Quaternion[] = [];
+  const calibration = [0, 35, 0, 50];
+  for (let i = -calibration.length; i <= 12 * hz; i++) {
+    if (i === 0) inputs.push("reset");
     const phase = Math.PI * i / (2 * hz);
-    const truth = peak * (1 - Math.cos(phase)) / 2;
+    const pulse = i < 0 ? 0 : (1 - Math.cos(phase)) / 2;
+    const truth = i < 0 ? calibration[i + calibration.length] : peak * pulse;
     for (const side of [0, 1]) {
-      if (drop && side && i > 6 * hz) continue;
-      const ms = Math.round(1000 * i / hz) + side * 3;
-      const rotation = new Quaternion().setFromAxisAngle(y, (offset + truth * side) * rad);
-      const mounting = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), mount * side * rad);
-      rotation.multiply(mounting);
+      if (mode === "drop" && side && i > 6 * hz) continue;
+      const ms = Math.round(1000 * (i < 0 ? i + calibration.length : i) / hz) + side * 3;
+      const rotation = new Quaternion().setFromAxisAngle(y, offset * rad);
+      if (mode === "whole" || mode === "mixed") {
+        rotation.premultiply(new Quaternion().setFromEuler(new Euler(pulse, -0.7 * pulse, pulse / 2)));
+      }
+      if (side) {
+        rotation.multiply(new Quaternion().setFromAxisAngle(y, truth * rad));
+        if (mode === "sway") rotation.multiply(new Quaternion().setFromAxisAngle(x, pulse));
+        if (mode === "twist" || mode === "mixed") rotation.multiply(new Quaternion().setFromAxisAngle(z, pulse));
+      }
+      rotation.multiply(new Quaternion().setFromAxisAngle(z, (side ? mount : 27) * rad));
       const e = new Euler().setFromQuaternion(rotation, "ZYX");
       const gravity = new Vector3(0, 0, 1).applyQuaternion(rotation.clone().invert());
-      const gyro = y.clone().multiplyScalar(side * peak * Math.PI / 4 * Math.sin(phase))
-        .applyQuaternion(mounting.invert());
+      const step = i > 0 ? previous[side].invert().multiply(rotation) : new Quaternion();
+      const gyro = new Vector3(step.x, step.y, step.z).normalize()
+        .multiplyScalar(step.angleTo(new Quaternion()) * hz / rad);
+      previous[side] = rotation;
       const values = [...gravity.toArray(), ...gyro.toArray(), e.x / rad, e.y / rad, e.z / rad];
       const packet = Buffer.alloc(20);
       packet.writeUInt16BE(0x5561);
@@ -44,7 +61,11 @@ const cases = [
   ...[10, 20, 50].map(hz => ({ name: "aligned-" + hz, events: sequence(hz, 110, -45, 0) })),
   { name: "pitch-fold", events: sequence(20, 110, 0, 0) },
   { name: "rotated-mount", events: sequence(20, 80, 0, 90) },
-  { name: "drop", events: sequence(20, 110, -45, 0, true) },
+  { name: "drop", events: sequence(20, 110, -45, 0, "drop") },
+  { name: "whole", events: sequence(20, 0, -25, 67, "whole") },
+  { name: "sway", events: sequence(20, 0, -25, 67, "sway") },
+  { name: "twist", events: sequence(20, 0, -25, 67, "twist") },
+  { name: "mixed", events: sequence(20, 110, -25, 67, "mixed") },
   { name: "still", events: sequence(20, 0, -45, 0) },
 ];
 function replay() {
@@ -61,25 +82,51 @@ function replay() {
   }
 }
 const decoded = replay();
+const bends = (axis: Vector3) => [35, 50].map(a => new Quaternion().setFromAxisAngle(axis, a * rad));
+assert.throws(() => new Hinge(new Quaternion(), []), /Missing calibration/);
+assert.throws(() => new Hinge(new Quaternion(), [new Quaternion(), ...bends(y)]), /Unusable calibration/);
+assert.throws(() => new Hinge(new Quaternion(), [...bends(y), ...bends(x)]), /Inconsistent calibration/);
+const testHinge = new Hinge(new Quaternion(), bends(y));
+assert.equal(testHinge.measure(new Quaternion().setFromAxisAngle(x, Math.PI)), null);
+// A contaminated bend can look plausible: quantify rather than silently accepting that assumption.
+const sensitivity = [0, 5, 10, 20, 30].map(tilt => {
+  const axis = y.clone().applyAxisAngle(z, tilt * rad);
+  const hinge = new Hinge(new Quaternion(), bends(axis));
+  const leakage = Math.abs(hinge.measure(new Quaternion().setFromAxisAngle(x, 45 * rad))!);
+  const error = Math.abs(hinge.measure(new Quaternion().setFromAxisAngle(y, 110 * rad))! - 110);
+  return { tilt, falseBendAt45: +leakage.toFixed(2), errorAt110: +error.toFixed(2) };
+});
+console.table(sensitivity);
+assert.equal(sensitivity[0].falseBendAt45, 0);
+assert.ok(sensitivity[4].falseBendAt45 > 20);
+function pose(angles: number[]) {
+  return new Quaternion().setFromEuler(new Euler(angles[6] * rad, angles[7] * rad, angles[8] * rad, "ZYX"));
+}
 let cursor = 0;
 const report = cases.map(({ name, events }) => {
-  const baseline: Quaternion[] = [];
+  const calibrationPose = () => pose(JSON.parse(decoded[cursor++].split("|")[0]));
+  const relative = () => calibrationPose().invert().multiply(calibrationPose());
+  const rest = relative();
+  const first = relative();
+  assert.ok(rest.angleTo(relative()) < rad, "Return to rest");
+  const hinge = new Hinge(rest, [first, relative()]);
   const change: Quaternion[] = [];
   let maxError = 0, referenceError = 0;
   const shadow: number[] = [];
-  const samples = events.map(({ side, ms, truth }, index): SensorSampleItem => {
+  const samples = events.slice(8).map(({ side, ms, truth }, index): SensorSampleItem => {
     const [raw, pitch, angle, confidence, single] = decoded[cursor++].split("|");
-    const [ax, ay, az, gx, gy, gz, roll, p, yaw] = JSON.parse(raw) as number[];
+    const values = JSON.parse(raw) as number[];
+    const [ax, ay, az, gx, gy, gz, roll, , yaw] = values;
     assert.ok(Math.abs(Math.hypot(ax, ay, az) - 1) < 0.001);
-    const q = new Quaternion().setFromEuler(new Euler(roll * rad, p * rad, yaw * rad, "ZYX"));
-    baseline[side] ??= q.clone().invert();
-    change[side] = q.multiply(baseline[side]);
-    shadow.push(change[1] ? change[0].angleTo(change[1]) / rad : 0);
+    change[side] = pose(values);
+    const measured = change[1] ? hinge.measure(change[0].clone().invert().multiply(change[1])) : 0;
+    assert.ok(measured !== null);
+    shadow.push(Math.max(0, measured));
     // Compare only same-tick pairs. The web calculation below receives both asynchronous streams.
     if (side) {
       assert.equal(single, "false");
       maxError = Math.max(maxError, Math.abs(Number(angle) - truth));
-      referenceError = Math.max(referenceError, Math.abs(change[0].angleTo(change[1]) / rad - truth));
+      referenceError = Math.max(referenceError, Math.abs(measured - truth));
     }
     if (name === "drop" && ms > 6203) assert.equal(single, "true");
     const id = name + "-" + index;
@@ -99,7 +146,15 @@ const report = cases.map(({ name, events }) => {
   const candidate = evaluate(samples.map((s, i) => ({ ...s, flexionAngle: shadow[i] })));
   const peak = name === "rotated-mount" ? 80 : 110;
   assert.ok(referenceError < 0.05, name);
-  if (name === "drop" || name === "still") {
+  const negative = ["whole", "sway", "twist", "still"].includes(name);
+  if (negative) {
+    assert.equal(candidate.training.repetitions, 0, name);
+    assert.equal(candidate.risk.score, null, name);
+    if (name === "still") {
+      assert.equal(m.risk.score, null);
+      assert.equal(m.clinicalEligible, false);
+    }
+  } else if (name === "drop") {
     for (const result of [m, candidate]) {
       assert.equal(result.risk.score, null);
       assert.equal(result.clinicalEligible, false);
@@ -111,13 +166,14 @@ const report = cases.map(({ name, events }) => {
   return { name, frames: samples.length, maxError: +maxError.toFixed(3),
     shadowROM: candidate.rom.value, shadowReps: candidate.training.repetitions,
     referenceError: +referenceError.toFixed(3), rom: m.rom.value, reps: m.training.repetitions,
-    risk: m.risk.level, accurate: maxError < 0.1 && (name === "still" || name === "drop" ||
+    risk: m.risk.level, accurate: maxError < 0.1 && (negative || name === "drop" ||
       (m.training.repetitions === 3 && Math.abs((m.rom.value ?? 0) - peak) <= 3)) };
 });
 assert.equal(cursor, decoded.length);
 console.table(report);
 const failures = report.filter(r => !r.accurate);
+console.log("Offline hinge checks passed:", report.length, "Android baseline failures:", failures.length);
 if (failures.length) {
-  console.error("Angle accuracy failed:", failures.map(r => r.name));
-  process.exitCode = 1;
+  console.error("Android baseline failures:", failures.map(r => r.name));
+  if (!process.argv.includes("--shadow-only")) process.exitCode = 1;
 }
