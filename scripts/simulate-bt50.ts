@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Euler, Quaternion, Vector3 } from "three";
 import { Hinge } from "./bt50-hinge";
+import { AutoHinge } from "./bt50-auto";
 import { calculateRehabMetrics } from "../src/lib/rehab-metrics";
 import type { SensorSampleItem } from "../src/lib/rehab";
 
@@ -113,17 +114,26 @@ const report = cases.map(({ name, events }) => {
   const change: Quaternion[] = [];
   let maxError = 0, referenceError = 0;
   const shadow: number[] = [];
+  // Fixed simulated bracket specification, not derived from the training trajectory.
+  const bracket = new Vector3(0, -1, 0).applyAxisAngle(z, -27 * rad);
+  const auto = new AutoHinge(bracket);
+  const unknown = new AutoHinge(null);
+  const tracked: { ms: number; value: number; truth: number }[] = [];
   const samples = events.slice(8).map(({ side, ms, truth }, index): SensorSampleItem => {
     const [raw, pitch, angle, confidence, single] = decoded[cursor++].split("|");
     const values = JSON.parse(raw) as number[];
     const [ax, ay, az, gx, gy, gz, roll, , yaw] = values;
     assert.ok(Math.abs(Math.hypot(ax, ay, az) - 1) < 0.001);
     change[side] = pose(values);
+    auto.tick(ms);
     const measured = change[1] ? hinge.measure(change[0].clone().invert().multiply(change[1])) : 0;
     assert.ok(measured !== null);
     shadow.push(Math.max(0, measured));
     // Compare only same-tick pairs. The web calculation below receives both asynchronous streams.
     if (side) {
+      const value = auto.update(ms, change[0], change[1]);
+      assert.equal(unknown.update(ms, change[0], change[1]), null);
+      if (value !== null) tracked.push({ ms, value, truth });
       assert.equal(single, "false");
       maxError = Math.max(maxError, Math.abs(Number(angle) - truth));
       referenceError = Math.max(referenceError, Math.abs(measured - truth));
@@ -147,6 +157,17 @@ const report = cases.map(({ name, events }) => {
   const peak = name === "rotated-mount" ? 80 : 110;
   assert.ok(referenceError < 0.05, name);
   const negative = ["whole", "sway", "twist", "still"].includes(name);
+  const held = tracked.filter(t => t.ms >= 8003);
+  if (name === "drop") {
+    assert.equal(auto.state, "gap");
+  }
+  if (negative || name === "drop" || name === "mixed") {
+    assert.equal(tracked.length, 0, name);
+  } else {
+    assert.equal(held.length, events.filter(t => t.side && t.ms >= 8003).length, name);
+    assert.ok(held.every(t => Math.abs(t.value - t.truth) < 0.1), name);
+    assert.ok(tracked[0].ms > 7000, name);
+  }
   if (negative) {
     assert.equal(candidate.training.repetitions, 0, name);
     assert.equal(candidate.risk.score, null, name);
@@ -164,12 +185,14 @@ const report = cases.map(({ name, events }) => {
     assert.ok(Math.abs((candidate.rom.value ?? 0) - peak) <= 3, name);
   }
   return { name, frames: samples.length, maxError: +maxError.toFixed(3),
+    auto: auto.state, held: held.length,
     shadowROM: candidate.rom.value, shadowReps: candidate.training.repetitions,
     referenceError: +referenceError.toFixed(3), rom: m.rom.value, reps: m.training.repetitions,
     risk: m.risk.level, accurate: maxError < 0.1 && (negative || name === "drop" ||
       (m.training.repetitions === 3 && Math.abs((m.rom.value ?? 0) - peak) <= 3)) };
 });
 assert.equal(cursor, decoded.length);
+assert.equal(report.reduce((n, row) => n + row.held, 0), 485);
 console.table(report);
 const failures = report.filter(r => !r.accurate);
 console.log("Offline hinge checks passed:", report.length, "Android baseline failures:", failures.length);
