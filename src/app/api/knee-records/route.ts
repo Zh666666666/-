@@ -5,6 +5,7 @@ import { addDemoKneeRecord } from "@/lib/demo-store";
 import { runtimeUnavailableResponse } from "@/lib/api-runtime";
 import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
+import { alertCooldownMs } from "@/lib/sensor-ingestion";
 import { assessKneeRecord } from "@/lib/rehab";
 import { requestCanAccessPatient } from "@/lib/server-access";
 
@@ -18,7 +19,7 @@ const kneeRecordSchema = z.object({
   batteryLevel: z.coerce.number().int().min(0).max(100).optional(),
   signalStrength: z.coerce.number().int().min(0).max(100).optional(),
   source: z.enum(["SMART_BRACE", "HARDWARE", "MANUAL", "DEMO"]).optional(),
-  recordedAt: z.string().datetime().optional(),
+  recordedAt: z.string().datetime().refine(value => Date.parse(value) <= Date.now()).optional(),
 });
 
 export async function POST(request: Request) {
@@ -45,37 +46,28 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const record = await prisma.kneeDataRecord.create({
-    data: {
-      patientId: body.patientId,
-      flexionAngle: body.flexionAngle,
-      extensionAngle: body.extensionAngle ?? 0,
-      activityFrequency: body.activityFrequency,
-      activityDuration: body.activityDuration,
-      painScore: body.painScore ?? 0,
-      batteryLevel: body.batteryLevel ?? null,
-      signalStrength: body.signalStrength ?? 96,
-      source: "MANUAL",
-      recordedAt: body.recordedAt ? new Date(body.recordedAt) : new Date(),
-    },
+  const { record, alertLog } = await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"patient:" + body.patientId}))`;
+    const record = await tx.kneeDataRecord.create({
+      data: {
+        ...body, source: "MANUAL", extensionAngle: body.extensionAngle ?? 0,
+        painScore: body.painScore ?? 0, batteryLevel: body.batteryLevel ?? null,
+        signalStrength: body.signalStrength ?? 96,
+        recordedAt: body.recordedAt ? new Date(body.recordedAt) : new Date(),
+      },
+    });
+    const alert = assessKneeRecord(record);
+    if (!alert) return { record, alertLog: null };
+    // Keep every observation. Coalesce only identical open reminders, never a changed pain score.
+    const existing = await tx.alertLog.findFirst({
+      where: { patientId: record.patientId, type: alert.type, metric: alert.metric,
+        status: { not: "RESOLVED" }, createdAt: { gte: new Date(Date.now() - alertCooldownMs) } },
+      orderBy: { createdAt: "desc" },
+    });
+    const alertLog = existing?.value === alert.value ? existing
+      : await tx.alertLog.create({ data: { patientId: record.patientId, ...alert } });
+    return { record, alertLog };
   });
-
-  const alert = assessKneeRecord(record);
-
-  const alertLog = alert
-    ? await prisma.alertLog.create({
-        data: {
-          patientId: record.patientId,
-          type: alert.type,
-          severity: alert.severity,
-          title: alert.title,
-          message: alert.message,
-          metric: alert.metric,
-          value: alert.value,
-          threshold: alert.threshold,
-        },
-      })
-    : null;
 
   return NextResponse.json({
     record: {

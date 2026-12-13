@@ -231,7 +231,20 @@ test("PostgreSQL patient ownership, records, isolation and concurrent actions", 
       assert.equal(familyAppointments.find((item: { id: string }) => item.id === appointment.id).status, "CONFIRMED");
       assert.equal((await (await asUser("family", familyB, () => appointments.GET())).json()).length, 0);
 
-      const alert = await prisma.alertLog.create({ data: { patientId: patientA, type: "ROM_LOW", title: "Synthetic alert", message: "Not a clinical assessment" } });
+      const knee = await import("../knee-records/route");
+      const submit = (user: string, painScore = 8) => asUser("family", user, () => knee.POST(actionRequest("unused", {
+        patientId: patientA, flexionAngle: 60, activityDuration: 5, activityFrequency: 1, painScore,
+      })));
+      assert.equal((await submit(familyB)).status, 403);
+      const results = await Promise.all([submit(familyA), submit(familyA)]);
+      const [first, second] = await Promise.all(results.map(response => response.json()));
+      const alert = first.alert;
+      assert.equal(alert.type, "PAIN_HIGH");
+      assert.equal(alert.id, second.alert.id);
+      assert.notEqual(first.record.id, second.record.id);
+      assert.ok((await snapshot("nurse", nurseA)).alerts.some((item: { id: string }) => item.id === alert.id));
+      assert.ok(!(await snapshot("nurse", nurseB)).alerts.some((item: { id: string }) => item.id === alert.id));
+      assert.notEqual((await (await submit(familyA, 9)).json()).alert.id, alert.id);
       const resolveAlert = (role: "family" | "nurse", id: string) => asUser(role, id, () => resolve.PATCH(new Request("http://localhost"), params(alert.id)));
       assert.equal((await resolveAlert("family", familyA)).status, 403);
       assert.equal((await resolveAlert("nurse", nurseB)).status, 404);

@@ -395,6 +395,15 @@ export function assessKneeRecord(record: {
   value: number;
   threshold: number;
 } | null {
+  if ((record.painScore ?? 0) >= 7) {
+    return {
+      type: "PAIN_HIGH", severity: "HIGH",
+      title: "疼痛评分需要复核",
+      message: `人工记录疼痛评分 ${record.painScore}/10，请护士核对本次记录和患者感受。`,
+      metric: "painScore", value: record.painScore ?? 0, threshold: 7,
+    };
+  }
+
   if (record.flexionAngle < 78) {
     return {
       type: "ROM_LOW",
@@ -428,18 +437,6 @@ export function assessKneeRecord(record: {
       metric: "activityDuration",
       value: record.activityDuration,
       threshold: 18,
-    };
-  }
-
-  if ((record.painScore ?? 0) >= 7) {
-    return {
-      type: "PAIN_HIGH",
-      severity: "HIGH" as const,
-      title: "疼痛评分升高",
-      message: `疼痛评分 ${record.painScore} 分，需要护士评估是否调整训练强度。`,
-      metric: "painScore",
-      value: record.painScore ?? 0,
-      threshold: 7,
     };
   }
 
