@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { calculateRehabMetrics, type RehabMetrics } from "@/lib/rehab-metrics";
+import { calculateRehabMetrics } from "@/lib/rehab-metrics";
 import type { KneeDataPoint, SensorSampleItem } from "@/lib/rehab";
 import { readSampleProvenance } from "@/lib/sensor-receipt";
 
@@ -81,12 +81,7 @@ export async function evaluateSensorSession(sessionId: string) {
   return { session, samples: serialized, records, metrics };
 }
 
-export function familyStatus(metrics: RehabMetrics) {
-  if (!metrics) return "INSUFFICIENT_DATA";
-  if (metrics.warnings.some((warning) => warning.code !== "DATA_STALE" && warning.severity === "HIGH")) return "NEEDS_ATTENTION";
-  if (!metrics.clinicalEligible || metrics.risk.score === null) return "INSUFFICIENT_DATA";
-  return metrics.risk.level === "HIGH" || metrics.risk.level === "WATCH" ? "NEEDS_ATTENTION" : "NORMAL";
-}
+export { familyStatus } from "./training-guidance";
 
 export async function purgeExpiredSensorData(now = new Date()) {
   const rawCutoff = new Date(now.getTime() - 72 * 60 * 60 * 1_000);

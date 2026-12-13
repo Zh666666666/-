@@ -29,7 +29,7 @@ type Session = {
 };
 
 const labels = {
-  NORMAL: { text: "本次状态正常", className: "bg-emerald-100 text-emerald-800", icon: CheckCircle2 },
+  NORMAL: { text: "本次未触发复核提醒", className: "bg-emerald-100 text-emerald-800", icon: CheckCircle2 },
   NEEDS_ATTENTION: { text: "本次需要关注", className: "bg-amber-100 text-amber-900", icon: AlertTriangle },
   INSUFFICIENT_DATA: { text: "本次数据不足", className: "bg-slate-100 text-slate-700", icon: ShieldQuestion },
 };
@@ -66,7 +66,8 @@ export function TrainingHistory({ role }: { role: "family" | "nurse" }) {
 
         <div className="grid gap-4">
           {sessions.map((session) => {
-            const state = session.summary?.status ?? "INSUFFICIENT_DATA";
+            const state = session.status === "ABORTED" && session.summary?.status === "NORMAL"
+              ? "INSUFFICIENT_DATA" : session.summary?.status ?? "INSUFFICIENT_DATA";
             const presentation = labels[state];
             const Icon = presentation.icon;
             const metrics = session.summary?.metrics;

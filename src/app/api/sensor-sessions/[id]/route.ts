@@ -53,7 +53,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const evaluation = await evaluateSensorSession(session.id);
   const review = status === "COMPLETED" && evaluation ? sessionFlexionReview(evaluation.metrics) : null;
   const summary = evaluation ? {
-    status: review ? "NEEDS_ATTENTION" : familyStatus(evaluation.metrics),
+    status: review ? "NEEDS_ATTENTION" : familyStatus(evaluation.metrics, status === "ABORTED"),
     metrics: evaluation.metrics,
     generatedAt: new Date().toISOString(),
     retention: { rawFramesHours: 72, summaryDays: 15 },

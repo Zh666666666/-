@@ -35,6 +35,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { endToEndLatency, isLivePair, isTrustedRealtimeSample, REFRESH_MS } from "@/lib/sensor-freshness";
+import { liveGuidance } from "@/lib/training-guidance";
 import type { RehabMetrics } from "@/lib/rehab-metrics";
 import type {
   AiAnalysisItem,
@@ -451,44 +452,16 @@ export default function SensorLivePage() {
 
   const latest = live?.latest ?? null;
   const metrics = live?.metrics ?? null;
-  const hasUsableReading = (metrics?.dataQuality.synchronizedPairs ?? 0) >= 2;
   const thighSample = live?.latestByPlacement?.THIGH;
   const shankSample = live?.latestByPlacement?.SHANK;
   const onlineCount = [thighSample, shankSample].filter(s => isTrustedRealtimeSample(s, nowMs)).length;
   const realtimeQualified = isLivePair(thighSample, shankSample, nowMs);
   const dualActive = onlineCount === 2;
   const clinicalReady = realtimeQualified && Boolean(metrics?.clinicalEligible);
-  const urgentWarning = metrics?.warnings.find((warning) => warning.severity === "HIGH") ?? null;
-  const measurementStatus = metrics?.dataQuality.measurementStatus ?? "COLLECTING";
-  const hasObservedTraining = typeof metrics?.rom.value === "number"
-    || typeof metrics?.training.activeDurationSeconds === "number";
-  const familySafetyTitle = urgentWarning
-    ? "请先确认家人是否安全"
-    : !realtimeQualified && latest
-      ? "实时数据未同步"
-    : clinicalReady
-      ? "本次监测未发现明显异常"
-      : hasObservedTraining || hasUsableReading
-        ? "动作数据已收到，结论仍待核对"
-        : "正在接收本次训练数据";
-  const familySafetyDetail = urgentWarning
-    ? urgentWarning.action
-    : !realtimeQualified && latest
-      ? "下方为最近收到的记录，不能反映此刻的训练情况。"
-    : clinicalReady
-      ? "可以继续按护士给出的方案训练；如出现明显疼痛、肿胀或不适，请暂停并联系护士。"
-      : hasObservedTraining || hasUsableReading
-        ? "下方数值来自两只传感器的同步实测；质量门未通过前仅作训练预览，不触发风险结论。"
-        : "先保持两只设备连接，并缓慢完成一次弯曲再伸直；系统不会把不完整数据当成结论。";
-  const nextAction = !realtimeQualified && latest
-    ? "当前没有同步的双路实时数据。下方保留上次读数，请检查设备和网络。"
-    : measurementStatus === "TECHNICAL_ISSUE"
-      ? "数据存在不同步或异常跳变，请暂停使用本次结果并检查蓝牙连接。"
-      : measurementStatus === "COLLECTING"
-        ? dualActive
-          ? "两只设备已经连接，请缓慢完成至少一次完整的弯曲再伸直。"
-          : "还需要连接大腿和小腿两只设备，当前读数只作实时观察。"
-        : "数据质量已经满足训练监测要求，可以查看本次完成情况。";
+  const guidance = liveGuidance(metrics, realtimeQualified, Boolean(latest));
+  const urgentWarning = guidance.tone === "urgent";
+  const stable = guidance.tone === "stable";
+  const { title: familySafetyTitle, detail: familySafetyDetail, action: nextAction } = guidance;
 
   function selectPatient(nextPatientId: string) {
     selectedPatientIdRef.current = nextPatientId;
@@ -575,10 +548,10 @@ export default function SensorLivePage() {
         {message ? <StatusNotice tone="success">{message}</StatusNotice> : null}
 
         <section className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]" aria-label="家属易懂实时状态">
-          <Card className={`border-2 shadow-e1 ${urgentWarning ? "border-red-200 bg-red-50" : clinicalReady ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+          <Card className={`border-2 shadow-e1 ${urgentWarning ? "border-red-200 bg-red-50" : stable ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
             <CardContent className="p-5 md:p-6">
               <div className="flex items-start gap-3">
-                {urgentWarning ? <AlertTriangle className="mt-1 size-6 shrink-0 text-red-700" /> : clinicalReady ? <ShieldCheck className="mt-1 size-6 shrink-0 text-emerald-700" /> : <ShieldAlert className="mt-1 size-6 shrink-0 text-amber-700" />}
+                {urgentWarning ? <AlertTriangle className="mt-1 size-6 shrink-0 text-red-700" /> : stable ? <ShieldCheck className="mt-1 size-6 shrink-0 text-emerald-700" /> : <ShieldAlert className="mt-1 size-6 shrink-0 text-amber-700" />}
                 <div>
                   <p className="text-sm font-medium text-slate-500">现在是否需要注意</p>
                   <h2 className="mt-1 text-2xl font-semibold text-[#12211c]">{familySafetyTitle}</h2>
@@ -594,7 +567,7 @@ export default function SensorLivePage() {
               <p className="mt-2 text-lg font-semibold leading-8 text-[#12211c]">{nextAction}</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Badge variant={realtimeQualified ? "success" : "warning"}>{realtimeQualified ? "两只设备上传正常" : dualActive ? "两只设备有数据，正在追赶实时" : "等待两只设备实时数据"}</Badge>
-                <Badge variant={clinicalReady ? "success" : "outline"}>{clinicalReady ? "本次结果可信" : hasUsableReading ? "数据已收到，暂不能判断" : "数据不足，暂不判断"}</Badge>
+                <Badge variant={stable ? "success" : "outline"}>{stable ? "未触发提醒" : guidance.tone === "waiting" ? "等待数据" : "请核对记录"}</Badge>
               </div>
             </CardContent>
           </Card>
@@ -834,16 +807,16 @@ export default function SensorLivePage() {
                     <p className="mt-2 text-sm leading-6 text-amber-950">{warning.evidence}</p>
                     <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">处置：{warning.action}</p>
                   </div>
-                )) : !metrics?.clinicalEligible ? (
+                )) : !stable ? (
                   <div className="flex min-h-36 flex-col items-center justify-center text-center">
                     <ShieldAlert className="size-8 text-amber-700" />
-                    <p className="mt-3 font-medium text-[#12211c]">暂时无法判断</p>
-                    <p className="mt-1 max-w-md text-sm leading-6 text-slate-500">当前测量质量不足，因此系统不会显示“无异常”。请先完成设备连接、校准和一次完整屈伸。</p>
+                    <p className="mt-3 font-medium text-[#12211c]">{familySafetyTitle}</p>
+                    <p className="mt-1 max-w-md text-sm leading-6 text-slate-500">{familySafetyDetail}</p>
                   </div>
                 ) : (
                   <div className="flex min-h-36 flex-col items-center justify-center text-center">
                     <ShieldCheck className="size-8 text-emerald-700" />
-                    <p className="mt-3 font-medium text-[#12211c]">本次监测未发现明显异常</p>
+                    <p className="mt-3 font-medium text-[#12211c]">{familySafetyTitle}</p>
                     <p className="mt-1 text-sm text-slate-500">仍需结合家人感受和护士评估；明显疼痛或肿胀时请暂停。</p>
                   </div>
                 )}

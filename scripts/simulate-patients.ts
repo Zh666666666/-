@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateRehabMetrics, sessionFlexionReview } from "../src/lib/rehab-metrics";
 import type { KneeDataPoint, SensorSampleItem } from "../src/lib/rehab";
+import { familyStatus, liveGuidance } from "../src/lib/training-guidance";
 import { epoch, calibration, motion } from "./synthetic-motion";
 
 const now = new Date(epoch + 12010);
@@ -57,4 +58,40 @@ test("low peak requires review", () => {
   const m = evaluate([], motion(20, 3, 60));
   assert.ok(sessionFlexionReview(m));
   assert.equal(m.risk.level, "WATCH");
+  assert.equal(familyStatus(m), "NEEDS_ATTENTION");
+  assert.equal(liveGuidance(m, true, true).tone, "review");
+});
+
+test("offline and aborted sessions never imply normal", () => {
+  const m = evaluate();
+  assert.equal(liveGuidance(m, false, true).tone, "waiting");
+  assert.equal(familyStatus(m, true), "INSUFFICIENT_DATA");
+  assert.equal(familyStatus(m), "NORMAL");
+  assert.equal(liveGuidance(m, true, true).tone, "stable");
+});
+test("manual warning survives sensor outage", () => {
+  const m = calculateRehabMetrics({ samples: [], clinicalRecords: [manual(0, 110, 8)], patientId: "sim", now });
+  assert.equal(m.risk.score, null);
+  assert.equal(familyStatus(m), "NEEDS_ATTENTION");
+  assert.equal(liveGuidance(m, false, false).tone, "urgent");
+});
+test("impact takes precedence without hiding pain", () => {
+  const m = evaluate([manual(0, 110, 8)], impact());
+  const prompt = liveGuidance(m, false, true);
+  assert.match(prompt.title, /安全/);
+  assert.match(prompt.detail, /疼痛/);
+  assert.match(prompt.detail, /未同步/);
+  assert.equal(familyStatus(m, true), "NEEDS_ATTENTION");
+});
+test("watch trend is not displayed as stable", () => {
+  const m = evaluate(history(10));
+  assert.equal(familyStatus(m), "NEEDS_ATTENTION");
+  assert.equal(liveGuidance(m, true, true).tone, "review");
+});
+test("future data cannot produce a current assessment", () => {
+  const s = motion();
+  s.at(-1)!.recordedAt = new Date(epoch + 20000).toISOString();
+  const m = evaluate([], s);
+  assert.equal(m.risk.score, null);
+  assert.equal(liveGuidance(m, true, true).tone, "waiting");
 });
