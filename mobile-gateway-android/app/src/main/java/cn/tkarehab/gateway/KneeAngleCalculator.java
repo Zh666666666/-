@@ -1,7 +1,7 @@
 package cn.tkarehab.gateway;
 
 final class KneeAngleCalculator {
-    private static final long MAX_PAIR_GAP_MS = 300L;
+    private static final long MAX_PAIR_GAP_MS = 200L;
 
     private KneeAngleCalculator() {
     }

@@ -173,14 +173,16 @@ function buildSynchronizedPairs(samples: SensorSampleItem[]) {
     if (bestIndex < 0 || bestGap > 200) continue;
     const shank = shanks[bestIndex];
     usedShanks.add(bestIndex);
+    // The gateway recomputes on each arrival. The earlier estimate can still use the previous peer frame.
+    const representative = Date.parse(shank.recordedAt) >= thighAt ? shank : thigh;
     pairs.push({
       at: Math.max(thighAt, new Date(shank.recordedAt).getTime()),
       gapMs: bestGap,
-      flexionAngle: ((thigh.flexionAngle as number) + (shank.flexionAngle as number)) / 2,
+      flexionAngle: representative.flexionAngle as number,
       confidence: Math.min(thigh.confidence as number, shank.confidence as number),
       thighDeviceId: thigh.deviceId,
       shankDeviceId: shank.deviceId,
-      representative: new Date(shank.recordedAt).getTime() >= thighAt ? shank : thigh,
+      representative,
     });
   }
 
