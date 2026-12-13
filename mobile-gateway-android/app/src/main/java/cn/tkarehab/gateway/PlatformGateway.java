@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -48,8 +49,10 @@ final class PlatformGateway {
     private final ExecutorService captureWorker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean flushScheduled = new AtomicBoolean(false);
     private volatile long unsavedSamples;
-    private final Map<String, String> platformDeviceIds = new HashMap<>();
-    private final Map<String, String> sessionIds = new HashMap<>();
+    private final Map<String, String> platformDeviceIds = new ConcurrentHashMap<>();
+    private final Map<String, String> sessionIds = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService previewWorker = Executors.newSingleThreadScheduledExecutor();
+    private volatile PreviewWindow<JSONObject> preview = new PreviewWindow<>();
     private final Map<SensorPlacement, TimedPitch> latestPitch =
             Collections.synchronizedMap(new EnumMap<>(SensorPlacement.class));
     private final Map<SensorPlacement, CalibrationBaseline> calibrationBaselines =
@@ -83,9 +86,13 @@ final class PlatformGateway {
         this.statePreferences = statePreferences;
         restorePendingState();
         worker.scheduleWithFixedDelay(this::retryQueuedSamples, 15, 15, TimeUnit.SECONDS);
+        previewWorker.scheduleWithFixedDelay(this::sendPreview, PreviewWindow.PERIOD_MS,
+                PreviewWindow.PERIOD_MS, TimeUnit.MILLISECONDS);
     }
 
     void start(String baseUrl, String patientId, String bearerToken) {
+        accepting = false;
+        preview = new PreviewWindow<>();
         String normalizedUrl = stripTrailingSlash(baseUrl);
         if (this.baseUrl != null && !this.baseUrl.equals(normalizedUrl)) {
             platformDeviceIds.clear();
@@ -148,6 +155,7 @@ final class PlatformGateway {
     }
 
     void onPlacementRevisionChanged(long revision) {
+        preview = new PreviewWindow<>();
         long previousRevision = currentPlacementRevision;
         currentPlacementRevision = revision;
         worker.execute(() -> {
@@ -170,6 +178,7 @@ final class PlatformGateway {
         active = false;
         accepting = false;
         captureWorker.shutdown();
+        previewWorker.shutdownNow();
         worker.shutdownNow();
     }
 
@@ -178,6 +187,7 @@ final class PlatformGateway {
             return;
         }
         String targetPatientId = patientId;
+        PreviewWindow<JSONObject> lane = preview;
         captureWorker.execute(() -> {
             try {
                 latestPitch.put(sample.placement, new TimedPitch(sample.recordedAtMs, sample.pitch));
@@ -218,6 +228,9 @@ final class PlatformGateway {
                     }
                 }
                 queue.append(payload);
+                if (sample.placement == SensorPlacement.THIGH || sample.placement == SensorPlacement.SHANK) {
+                    lane.offer(sample.placement == SensorPlacement.THIGH ? 0 : 1, sample.recordedAtMs, payload);
+                }
                 requestFlush(queue.size() >= 24 ? 0L : 120L);
             } catch (Exception error) {
                 long missing = ++unsavedSamples;
@@ -272,6 +285,37 @@ final class PlatformGateway {
                             + " 原因：" + summarize(error)
                             + "。请核对患者 ID、Bearer Token 与网络。"
             );
+        }
+    }
+
+    private void sendPreview() {
+        if (!active || !accepting) return;
+        PreviewWindow<JSONObject> lane = preview;
+        String target = baseUrl;
+        String token = bearerToken;
+        String patient = patientId;
+        try {
+            JSONArray frames = new JSONArray();
+            for (JSONObject frame : lane.take(System.currentTimeMillis())) {
+                long revision = frame.getLong("placementRevision");
+                if (!patient.equals(frame.getString("patientId")) || revision != currentPlacementRevision) continue;
+                String device = cachedPlatformDeviceId(patient, frame.getString("gatewayDeviceId"),
+                        frame.getString("placement"), revision);
+                String session = sessionIds.get(patient + "\u0000" + revision);
+                // Provisioning and session lifecycle remain exclusively on the archive worker.
+                if (session == null || device == null) continue;
+                frame.put("deviceId", device);
+                frame.put("sessionId", session);
+                frame.remove("gatewayDeviceId");
+                frames.put(frame);
+            }
+            if (frames.length() == 0 || lane != preview || !accepting || !active) return;
+            HttpURLConnection connection = open(target, token, "/api/sensor-samples/batch");
+            connection.setConnectTimeout(1500);
+            connection.setReadTimeout(1800);
+            post(connection, "/api/sensor-samples/batch", new JSONObject().put("samples", frames));
+        } catch (Exception ignored) {
+            // Latest-only: the encrypted original still requires an independently verified receipt.
         }
     }
 
@@ -709,7 +753,10 @@ final class PlatformGateway {
     }
 
     private JSONObject postJson(String path, JSONObject body) throws Exception {
-        HttpURLConnection connection = open(path);
+        return post(open(path), path, body);
+    }
+
+    private JSONObject post(HttpURLConnection connection, String path, JSONObject body) throws Exception {
         try {
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);

@@ -424,8 +424,8 @@ export async function POST(request: Request) {
     }
 
     if (body.deviceId) {
-      await transaction.device.update({
-        where: { id: body.deviceId },
+      await transaction.device.updateMany({
+        where: { id: body.deviceId, OR: [{ lastSeenAt: null }, { lastSeenAt: { lte: recordedAt } }] },
         data: {
           batteryLevel: body.batteryLevel ?? undefined,
           signalStrength: body.signalStrength ?? undefined,

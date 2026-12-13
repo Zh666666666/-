@@ -9,7 +9,8 @@ function replay() {
   const dir = mkdtempSync(join(tmpdir(), "network-"));
   try {
     execFileSync("javac", ["-d", dir, "scripts/NetworkReplay.java",
-      "mobile-gateway-android/app/src/main/java/cn/tkarehab/gateway/UploadBatch.java"]);
+      "mobile-gateway-android/app/src/main/java/cn/tkarehab/gateway/UploadBatch.java",
+      "mobile-gateway-android/app/src/main/java/cn/tkarehab/gateway/PreviewWindow.java"]);
     return execFileSync("java", ["-cp", dir, "cn.tkarehab.gateway.NetworkReplay"], { encoding: "utf8" });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -49,7 +50,9 @@ for (const line of replay().trim().split(/\r?\n/)) {
   let reads: typeof shown = [];
   const ages: number[] = [];
   let stale = 0;
-  const duration = name === "offline" ? 120000 : name === "overflow" ? 540000 : 60000;
+  const offline = name === "offline" || name === "dualOffline";
+  const duration = offline ? 120000 : name === "dualFull" ? 800000 :
+    ["overflow", "dualLong"].includes(name) ? 540000 : 60000;
   // SSE schedules a snapshot; model 50 ms for the read, with a 1 s polling fallback.
   for (let t = 0; t < duration; t++) {
     while (cursor < events.length && events[cursor][0] === t) {
@@ -75,11 +78,11 @@ for (const line of replay().trim().split(/\r?\n/)) {
     }
     if (t % 50 || t < 2000) continue;
     const live = isLivePair(shown[0], shown[1], t);
-    if (name === "offline") {
+    if (offline) {
       if (t >= 12500 && t < 70000) assert.equal(live, false);
       if (t >= 70000 && live) recovered = Math.min(recovered, t - 70000);
     }
-    if (name === "single" && t >= 32000) {
+    if ((name === "single" || name === "dualSingle") && t >= 32000) {
       assert.ok(!live && isTrustedRealtimeSample(shown[0], t));
     }
     if (!live) stale++;
@@ -88,14 +91,19 @@ for (const line of replay().trim().split(/\r?\n/)) {
   ages.sort((a, b) => a - b);
   const p95 = ages[Math.floor(ages.length * 0.95)] ?? null;
   if (["normal", "fast", "lostAck"].includes(name)) assert.equal(stale, 0);
-  if (name === "offline") assert.ok(recovered <= 2000 && drainMs > recovered && drainMs < 30000);
+  if (offline) assert.ok(recovered <= 2000 && drainMs > recovered && drainMs < 30000);
   if (name === "lostAck") assert.ok(repeats > 0 && stored === 2400);
   if (name === "slow") assert.ok(stale > 0 && peak > 1000);
-  if (name === "overflow") assert.ok(rejected > 0 && peak === 50000);
+  if (name === "dualSlow") assert.ok(p95 <= 2000 && stale === 0 && stored === 6000 && repeats > 0);
+  if (name === "dualFixed") assert.ok(p95 > 2000 && stale > 0);
+  if (name === "dualLong") assert.ok(stored === 54000 && peak > 50000);
+  if (name === "dualSingle") assert.equal(stored, 1800);
+  if (name === "dualFull") assert.ok(rejected > 0 && peak === 75000);
+  else if (name === "overflow") assert.ok(rejected > 0 && peak === 50000);
   else assert.equal(rejected, 0);
   report.push({ name, stored, repeats, rejected, peak, drainMs, recovered: Number.isFinite(recovered) ? recovered : null,
     p95, unavailablePct: +(100 * stale / (duration - 2000) * 50).toFixed(2) });
   events.length = 0;
 }
-assert.equal(report.length, 7);
+assert.equal(report.length, 13);
 console.table(report);

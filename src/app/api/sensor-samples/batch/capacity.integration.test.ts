@@ -33,7 +33,7 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
   try {
     const fixtures: Array<{
       patient: { id: string }; session: { id: string }; token: string;
-      samples: Array<{ deviceId: string; gatewaySampleId: string; patientId: string; captureSequence: number; roll: number }>;
+      samples: Array<{ deviceId: string; gatewaySampleId: string; patientId: string; captureSequence: number; roll: number; recordedAt: string }>;
     }> = [];
     for (let index = 0; index < 4; index += 1) {
       const patient = await prisma.patient.create({ data: {
@@ -69,6 +69,9 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
     const started = performance.now();
     // Concurrent clients, each replaying exactly the same IDs while other clients upload.
     await Promise.all(fixtures.map(async ({ token, samples }) => {
+      // The preview may insert the newest pair before the archive replays its full batch.
+      const preview = await (await POST(request(token, samples.slice(-2)))).json();
+      assert.equal(preview.accepted, 2);
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const before = performance.now();
         const response = await POST(request(token, samples));
@@ -80,7 +83,7 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
         for (let n = 0; n < samples.length; n += 1) {
           const result = body.results[n];
           assert.ok(result.status >= 200 && result.status < 300);
-          assert.equal(result.body.duplicate, attempt === 1);
+          assert.equal(result.body.duplicate, attempt === 1 || n >= samples.length - 2);
           assert.equal(result.body.receipt.gatewaySampleId, samples[n].gatewaySampleId);
           assert.equal(result.body.receipt.captureSequence, samples[n].captureSequence);
           assert.equal(result.body.receipt.values.roll, samples[n].roll);
@@ -90,6 +93,10 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
     }));
     const elapsedMs = performance.now() - started;
     for (const fixture of fixtures) {
+      for (const last of fixture.samples.slice(-2)) {
+        const device = await prisma.device.findUniqueOrThrow({ where: { id: last.deviceId } });
+        assert.equal(device.lastSeenAt?.toISOString(), last.recordedAt);
+      }
       assert.equal(await prisma.sensorSample.count({ where: { patientId: fixture.patient.id } }), 80);
       assert.equal((await prisma.sensorSession.findUniqueOrThrow({ where: { id: fixture.session.id } })).sampleCount, 80);
       const denied = await (await POST(request(fixtures[(fixtures.indexOf(fixture) + 1) % fixtures.length].token, [fixture.samples[0]]))).json();
@@ -132,7 +139,7 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
     ai.mock.restore();
     durations.sort((a, b) => a - b);
     t.diagnostic(JSON.stringify({ scope: "in-process route + real PostgreSQL, no HTTP/BLE/browser",
-      patients: 4, uniqueSamples: 320, replayedSamples: 320, elapsedMs: Math.round(elapsedMs),
+      patients: 4, uniqueSamples: 320, replayedSamples: 328, elapsedMs: Math.round(elapsedMs),
       uniqueSamplesPerSecond: Math.round(320_000 / elapsedMs),
       batchP50Ms: Math.round(durations[Math.ceil(durations.length * 0.5) - 1]),
       batchP95Ms: Math.round(durations[Math.ceil(durations.length * 0.95) - 1]) }));

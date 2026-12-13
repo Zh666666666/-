@@ -5,7 +5,7 @@ import java.util.NavigableSet;
 
 final class UploadBatch {
     static final int LIMIT = 100;
-    static final int CAPACITY = 50_000;
+    static final int CAPACITY = 75_000;
 
     static <T> LinkedHashSet<T> select(NavigableSet<T> pending, int limit) {
         int count = Math.min(Math.max(1, limit), pending.size());

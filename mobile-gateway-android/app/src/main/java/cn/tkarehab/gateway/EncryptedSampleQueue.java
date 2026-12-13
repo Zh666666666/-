@@ -62,6 +62,9 @@ final class EncryptedSampleQueue {
     }
 
     synchronized void append(JSONObject item) throws Exception {
+        if (queuedFiles.size() >= 50_000 && directory.getUsableSpace() < 128L * 1024 * 1024) {
+            throw new IllegalStateException("Offline queue storage reserve reached.");
+        }
         if (queuedFiles.size() >= UploadBatch.CAPACITY) {
             throw new IllegalStateException("Offline queue limit reached.");
         }
