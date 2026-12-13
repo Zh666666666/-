@@ -32,7 +32,7 @@ export async function evaluateSensorSession(sessionId: string) {
       select: { quality: true, thighDeviceId: true, shankDeviceId: true },
     }),
     prisma.kneeDataRecord.findMany({
-      where: { patientId: session.patientId },
+      where: { patientId: session.patientId, source: "MANUAL", recordedAt: { lte: session.endedAt ?? new Date() } },
       orderBy: { recordedAt: "desc" },
       take: 12,
     }),
@@ -81,8 +81,9 @@ export async function evaluateSensorSession(sessionId: string) {
 }
 
 export function familyStatus(metrics: RehabMetrics) {
-  if (!metrics || metrics.dataQuality.synchronizedPairs < 2) return "INSUFFICIENT_DATA";
+  if (!metrics) return "INSUFFICIENT_DATA";
   if (metrics.warnings.some((warning) => warning.code !== "DATA_STALE" && warning.severity === "HIGH")) return "NEEDS_ATTENTION";
+  if (!metrics.clinicalEligible || metrics.risk.score === null) return "INSUFFICIENT_DATA";
   return metrics.risk.level === "HIGH" || metrics.risk.level === "WATCH" ? "NEEDS_ATTENTION" : "NORMAL";
 }
 

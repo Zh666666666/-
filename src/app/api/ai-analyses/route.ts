@@ -244,7 +244,7 @@ export async function POST(request: Request) {
       select: { quality: true, thighDeviceId: true, shankDeviceId: true },
     }),
     prisma.kneeDataRecord.findMany({
-      where: { patientId },
+      where: { patientId, source: "MANUAL", recordedAt: { lte: session.endedAt ?? new Date() } },
       orderBy: { recordedAt: "desc" },
       take: 12,
     }),

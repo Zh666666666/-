@@ -185,16 +185,7 @@ function createAlert(
   existingAlerts: AlertItem[] = [],
   assessmentScope: "full" | "rom-only" = "full",
 ) {
-  const assessment = assessmentScope === "rom-only"
-    ? record.flexionAngle < 78
-      ? assessKneeRecord({
-          flexionAngle: record.flexionAngle,
-          activityFrequency: 99,
-          activityDuration: 99,
-          painScore: 0,
-        })
-      : null
-    : assessKneeRecord(record);
+  const assessment = assessmentScope === "rom-only" ? null : assessKneeRecord(record);
 
   if (!assessment) {
     return null;

@@ -31,7 +31,10 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
     body: JSON.stringify({ samples }),
   });
   try {
-    const fixtures = [];
+    const fixtures: Array<{
+      patient: { id: string }; session: { id: string }; token: string;
+      samples: Array<{ deviceId: string; gatewaySampleId: string; patientId: string; captureSequence: number; roll: number }>;
+    }> = [];
     for (let index = 0; index < 4; index += 1) {
       const patient = await prisma.patient.create({ data: {
         medicalRecordNo: `${prefix}-${index}`, name: "Synthetic capacity fixture", age: 60,
@@ -97,6 +100,36 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
     }
     assert.equal(await prisma.kneeDataRecord.count({ where: { patientId: { in: patientIds } } }), 0);
     assert.equal(await prisma.alertLog.count({ where: { patientId: { in: patientIds } } }), 0);
+    const { PATCH } = await import("../../sensor-sessions/[id]/route");
+    const ai = t.mock.method(globalThis, "fetch", async () => Response.json({}));
+    for (const [index, peak] of [110, 60].entries()) {
+      const { patient, token, samples } = fixtures[index];
+      const session = await prisma.sensorSession.create({ data: { patientId: patient.id } });
+      await prisma.calibrationRecord.create({ data: {
+        patientId: patient.id, sessionId: session.id, quality: "GOOD",
+        thighDeviceId: samples[0].deviceId, shankDeviceId: samples[1].deviceId,
+      } });
+      const start = Date.now() - 8000;
+      const motion = samples.map((s, i) => ({
+        ...s, gatewaySampleId: s.gatewaySampleId + "-cycle", sessionId: session.id,
+        recordedAt: new Date(start + Math.floor(i / 2) * 200 + i % 2).toISOString(),
+        confidence: 0.95, flexionAngle: peak * (1 - Math.cos(Math.floor(i / 2) * Math.PI / 10)) / 2,
+        raw: { syntheticCapacityTest: true, kneeAngleMode: "DUAL_SENSOR" },
+      }));
+      assert.equal((await (await POST(request(token, motion))).json()).accepted, 80);
+      const alerts = () => prisma.alertLog.count({ where: { patientId: patient.id, type: "ROM_LOW" } });
+      assert.equal(await alerts(), 0);
+      const finish = () => PATCH(new Request("http://localhost/api/sensor-sessions/" + session.id, {
+        method: "PATCH", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ status: "COMPLETED" }),
+      }), { params: Promise.resolve({ id: session.id }) });
+      const result = await (await finish()).json();
+      assert.equal(result.summary.metrics.training.repetitions, 2);
+      assert.equal(result.summary.metrics.clinicalEligible, true);
+      assert.deepEqual(await (await finish()).json(), result);
+      assert.equal(await alerts(), peak === 60 ? 1 : 0);
+    }
+    assert.equal(ai.mock.callCount(), 2);
+    ai.mock.restore();
     durations.sort((a, b) => a - b);
     t.diagnostic(JSON.stringify({ scope: "in-process route + real PostgreSQL, no HTTP/BLE/browser",
       patients: 4, uniqueSamples: 320, replayedSamples: 320, elapsedMs: Math.round(elapsedMs),

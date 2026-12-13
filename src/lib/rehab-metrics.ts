@@ -115,6 +115,19 @@ function vectorMagnitude(x: number | null, y: number | null, z: number | null) {
   return Math.sqrt(x ** 2 + y ** 2 + z ** 2);
 }
 
+export function sessionFlexionReview(metrics: RehabMetrics) {
+  const peak = metrics.rom.peakFlexion;
+  const threshold = Math.min(78, metrics.rom.targetFlexion);
+  if (!metrics.clinicalEligible || metrics.dataQuality.calibrationStatus !== "GOOD"
+    || peak === null || peak >= threshold || !metrics.training.repetitions) return null;
+  return {
+    type: "ROM_LOW" as const, severity: "MEDIUM" as const,
+    title: "本次训练的弯曲幅度需复核",
+    message: `本次完整训练的屈曲角 P95 为 ${peak}°，低于系统复核线 ${threshold}°。请核对佩戴和训练情况。`,
+    metric: "sessionPeakFlexion", value: peak, threshold,
+  };
+}
+
 function movingMedian(values: number[]) {
   return values.map((_, index) => {
     const window = values.slice(Math.max(0, index - 1), Math.min(values.length, index + 2));
@@ -135,6 +148,7 @@ function buildSynchronizedPairs(samples: SensorSampleItem[]) {
   const thighs = eligible.filter((sample) => sample.placement === "THIGH");
   const shanks = eligible.filter((sample) => sample.placement === "SHANK");
   const usedShanks = new Set<number>();
+  let first = 0;
   const pairs: SynchronizedPair[] = [];
 
   for (const thigh of thighs) {
@@ -142,15 +156,19 @@ function buildSynchronizedPairs(samples: SensorSampleItem[]) {
     let bestIndex = -1;
     let bestGap = Number.POSITIVE_INFINITY;
 
-    shanks.forEach((shank, index) => {
-      if (usedShanks.has(index)) return;
-      if (thigh.sessionId && shank.sessionId && thigh.sessionId !== shank.sessionId) return;
-      const gap = Math.abs(new Date(shank.recordedAt).getTime() - thighAt);
+    while (first < shanks.length && Date.parse(shanks[first].recordedAt) < thighAt - 200) first++;
+    for (let index = first; index < shanks.length; index++) {
+      const shank = shanks[index];
+      const delta = Date.parse(shank.recordedAt) - thighAt;
+      if (delta > 200) break;
+      if (usedShanks.has(index) || !thigh.deviceId || !shank.deviceId || thigh.deviceId === shank.deviceId) continue;
+      if (thigh.patientId !== shank.patientId || thigh.sessionId !== shank.sessionId || thigh.placementRevision !== shank.placementRevision) continue;
+      const gap = Math.abs(delta);
       if (gap < bestGap) {
         bestGap = gap;
         bestIndex = index;
       }
-    });
+    }
 
     if (bestIndex < 0 || bestGap > 200) continue;
     const shank = shanks[bestIndex];
@@ -201,7 +219,7 @@ function resolveCalibrationStatus(
   if (!calibration.thighDeviceId || !calibration.shankDeviceId) return "MISMATCHED";
   const thighIds = new Set(pairs.map((pair) => pair.thighDeviceId).filter(Boolean));
   const shankIds = new Set(pairs.map((pair) => pair.shankDeviceId).filter(Boolean));
-  if (!thighIds.has(calibration.thighDeviceId) || !shankIds.has(calibration.shankDeviceId)) return "MISMATCHED";
+  if (thighIds.size !== 1 || shankIds.size !== 1 || !thighIds.has(calibration.thighDeviceId) || !shankIds.has(calibration.shankDeviceId)) return "MISMATCHED";
   return "GOOD";
 }
 
@@ -215,15 +233,15 @@ function countRepetitions(angles: number[]) {
 
   const peakThreshold = low + Math.max(15, amplitude * 0.6);
   const returnThreshold = low + Math.max(8, amplitude * 0.3);
-  let armed = true;
+  let phase: "start" | "bend" | "return" = "start";
   let repetitions = 0;
 
   for (const angle of smoothed) {
-    if (armed && angle >= peakThreshold) {
+    if (phase === "start" && angle <= returnThreshold) phase = "bend";
+    else if (phase === "bend" && angle >= peakThreshold) phase = "return";
+    else if (phase === "return" && angle <= returnThreshold) {
       repetitions += 1;
-      armed = false;
-    } else if (!armed && angle <= returnThreshold) {
-      armed = true;
+      phase = "bend";
     }
   }
 
@@ -263,11 +281,11 @@ function detectPossibleFallImpact(samples: SensorSampleItem[]) {
     .sort((a, b) => a.at - b.at);
 
   for (let start = 0; start < hardware.length; start += 1) {
-    const window = hardware.filter((sample) => (
-      sample.placement === hardware[start].placement
-      && sample.at >= hardware[start].at
-      && sample.at - hardware[start].at <= 1_200
-    ));
+    if ((hardware[start].acceleration as number) >= 0.8) continue;
+    const window = [];
+    for (let i = start; i < hardware.length && hardware[i].at - hardware[start].at <= 1200; i++) {
+      if (hardware[i].placement === hardware[start].placement) window.push(hardware[i]);
+    }
     if (window.length < 3) continue;
     const lowIndex = window.findIndex((sample) => (sample.acceleration as number) < 0.8);
     if (lowIndex < 0) continue;
@@ -310,7 +328,13 @@ export function calculateRehabMetrics({
   now = new Date(),
 }: MetricInput): RehabMetrics {
   const target = clamp(targetFlexion ?? 110, 60, 150);
-  const ordered = [...samples].sort((a, b) => (
+  const seen = new Set<string>();
+  const ordered = samples.filter(s => {
+    const key = s.gatewaySampleId || s.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).sort((a, b) => (
     new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime()
   ));
   const candidateAngles = ordered.filter((sample) => typeof sample.flexionAngle === "number");
@@ -336,8 +360,22 @@ export function calculateRehabMetrics({
   const plausibility = motionPlausibility(synchronizedPairs);
   const pairGapP95Ms = quantile(synchronizedPairs.map((pair) => pair.gapMs), 0.95);
   const calibrationStatus = resolveCalibrationStatus(calibration, synchronizedPairs);
-  const repetitionsBeforeGate = countRepetitions(synchronizedPairs.map((pair) => pair.flexionAngle));
+  let repetitionsBeforeGate = 0;
+  let segment: number[] = [];
+  for (const [i, pair] of synchronizedPairs.entries()) {
+    if (i && pair.at - synchronizedPairs[i - 1].at > 2000) {
+      repetitionsBeforeGate += countRepetitions(segment);
+      segment = [];
+    }
+    segment.push(pair.flexionAngle);
+  }
+  repetitionsBeforeGate += countRepetitions(segment);
   const reasonCodes: string[] = [];
+  if (new Set(ordered.map(s => JSON.stringify([s.patientId, s.sessionId, s.placementRevision]))).size > 1) reasonCodes.push("MIXED_SESSION");
+  if (calibration && calibrationStatus !== "GOOD") reasonCodes.push("CALIBRATION_" + calibrationStatus);
+  if (freshnessSeconds !== null && freshnessSeconds > 30) reasonCodes.push("DATA_STALE");
+  const lastPair = synchronizedPairs.at(-1);
+  if (lastPair && latestTimestamp && Date.parse(latestTimestamp) - lastPair.at > 2000) reasonCodes.push("PAIR_STREAM_LOST");
   if (resolveProvenance(ordered) !== "HARDWARE") reasonCodes.push("NOT_HARDWARE");
   if (synchronizedPairs.length < 6) reasonCodes.push("TOO_FEW_SYNCHRONIZED_PAIRS");
   if (observationSeconds < 3) reasonCodes.push("OBSERVATION_TOO_SHORT");
@@ -372,7 +410,8 @@ export function calculateRehabMetrics({
     ? repetitions / (activeDurationSeconds / 60)
     : null;
 
-  const orderedRecords = [...clinicalRecords]
+  // Historical hardware points are instantaneous poses, not comparable session peaks.
+  const orderedRecords = clinicalRecords.filter(record => record.source === "MANUAL")
     .sort((a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime())
   const recordSpanMs = orderedRecords.length >= 2
     ? new Date(orderedRecords.at(-1)!.recordedAt).getTime() - new Date(orderedRecords[0].recordedAt).getTime()
@@ -508,7 +547,7 @@ export function calculateRehabMetrics({
       recentFlexion: recentFlexion === null ? null : round(recentFlexion),
       previousFlexion: previousFlexion === null ? null : round(previousFlexion),
       changeDegrees: trendChange === null ? null : round(trendChange),
-      formula: "趋势变化=最近3个临床点均值-此前3个临床点均值；下降≥10°触发复核。",
+      formula: "趋势变化=最近3次手工记录均值-此前3次手工记录均值；下降≥10°触发复核。",
     },
     risk: {
       score: riskScore,

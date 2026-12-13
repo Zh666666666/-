@@ -10,7 +10,7 @@ import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import { calculateRehabMetrics } from "@/lib/rehab-metrics";
 import { isJsonWithinBytes } from "@/lib/request-limits";
-import { assessKneeRecord, type SensorSampleItem } from "@/lib/rehab";
+import type { SensorSampleItem } from "@/lib/rehab";
 import { resolveSensorDataSource, sensorDataSources } from "@/lib/sample-provenance";
 import { publishSensorLiveEvent } from "@/lib/sensor-live-broker";
 import { requestCanAccessPatient } from "@/lib/server-access";
@@ -21,7 +21,6 @@ import {
   sampleMatchesPayload,
 } from "@/lib/sensor-receipt";
 import {
-  alertCooldownMs,
   clinicalRecordIntervalMs,
   isClinicalKneeAngle,
   resolveTrustedClinicalPairAngle,
@@ -196,7 +195,7 @@ export async function GET(request: Request) {
     sessionId: session.id,
     placementRevision: session.placementRevision,
   } : { patientId, sessionId: null };
-  const [samples, metricThigh, metricShank, clinicalRecords, patient, calibration] = await Promise.all([
+  const [samples, metricThigh, metricShank, clinicalRecords, patient, calibration, manual] = await Promise.all([
     prisma.sensorSample.findMany({
       where: sampleWhere,
       orderBy: { recordedAt: "desc" },
@@ -229,6 +228,10 @@ export async function GET(request: Request) {
       orderBy: { createdAt: "desc" },
       select: { quality: true, thighDeviceId: true, shankDeviceId: true, placementRevision: true },
     }),
+    prisma.kneeDataRecord.findMany({
+      where: { patientId, source: "MANUAL", recordedAt: { lte: session?.endedAt ?? new Date() } },
+      orderBy: { recordedAt: "desc" }, take: 12,
+    }),
   ]);
 
   const serialized = samples.map(serializeSensorSample);
@@ -252,7 +255,7 @@ export async function GET(request: Request) {
   const serializedClinicalRecords = clinicalRecords.map(serializeKneeRecord).reverse();
   const metrics = calculateRehabMetrics({
     samples: metricSamples,
-    clinicalRecords: serializedClinicalRecords,
+    clinicalRecords: manual.map(serializeKneeRecord),
     targetFlexion: patient?.targetFlexion,
     calibration,
   });
@@ -545,39 +548,8 @@ export async function POST(request: Request) {
         })
       : null;
 
-    const assessment = kneeRecord && kneeRecord.flexionAngle < 78
-      ? assessKneeRecord({
-          flexionAngle: kneeRecord.flexionAngle,
-          activityFrequency: 99,
-          activityDuration: 99,
-          painScore: 0,
-        })
-      : null;
-    const recentDuplicateAlert = kneeRecord && assessment
-      ? await transaction.alertLog.findFirst({
-          where: {
-            patientId: kneeRecord.patientId,
-            type: assessment.type,
-            status: { not: "RESOLVED" },
-            createdAt: { gte: new Date(Date.now() - alertCooldownMs) },
-          },
-          select: { id: true },
-        })
-      : null;
-    const alert = kneeRecord && assessment && !recentDuplicateAlert
-      ? await transaction.alertLog.create({
-          data: {
-            patientId: kneeRecord.patientId,
-            type: assessment.type,
-            severity: assessment.severity,
-            title: assessment.title,
-            message: assessment.message,
-            metric: assessment.metric,
-            value: assessment.value,
-            threshold: assessment.threshold,
-          },
-        })
-      : null;
+    // Individual extension frames cannot establish a session's peak flexion.
+    const alert = null;
 
     return { sample, kneeRecord, alert, duplicate: false };
   });
