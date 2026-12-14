@@ -45,6 +45,10 @@ public final class MainActivity extends AppCompatActivity {
     private final Set<String> renderedDevices = new HashSet<>();
     private LinearLayout devices;
     private TextView status;
+    private volatile GuidedHinge trial;
+    private TextView trialHint;
+    private Button trialConfirm;
+    private Button trialToggle;
     private TextView recordStatus;
     private TextView linkState;
     private TextView sampleSummary;
@@ -158,12 +162,21 @@ public final class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void onConnectionChanged(String address, boolean connected) {
+                    invalidateTrial();
                     if (platformGateway != null) platformGateway.resetMotion();
                     runOnUiThread(() -> handleConnectionChanged(address, connected));
                 }
 
                 @Override
                 public void onReading(SensorSample sample) {
+                    GuidedHinge current = trial;
+                    if (current != null) {
+                        current.add(sample.placement == SensorPlacement.THIGH ? 0 : 1, sample.gatewayDeviceId,
+                                sample.placementRevision, sample.recordedAtMs, sample.rawRoll, sample.rawPitch,
+                                sample.rawYaw, Math.sqrt(sample.gx*sample.gx + sample.gy*sample.gy + sample.gz*sample.gz));
+                        renderLiveReading(sample);
+                        return;
+                    }
                     renderLiveReading(sample);
                     queueEvidenceSample(sample);
                     if (platformGateway != null) {
@@ -183,11 +196,13 @@ public final class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void onPlacementRevisionChanged(long revision) {
+                    invalidateTrial();
                     runOnUiThread(() -> handlePlacementRevisionChanged(revision));
                 }
 
                 @Override
                 public void onSoftwareZeroApplied(SensorPlacement placement) {
+                    invalidateTrial();
                     if (platformGateway != null) platformGateway.resetMotion();
                     runOnUiThread(() -> {
                         if (placement == SensorPlacement.THIGH) {
@@ -211,6 +226,48 @@ public final class MainActivity extends AppCompatActivity {
         if (bleGateway != null) {
             bleGateway.onHostResumed();
         }
+    }
+
+    private void invalidateTrial() {
+        GuidedHinge current = trial;
+        if (current != null) current.fail();
+    }
+
+    private void endTrial() {
+        trial = null;
+        trialHint.removeCallbacks(refreshTrial);
+        trialHint.setVisibility(View.GONE);
+        trialConfirm.setVisibility(View.GONE);
+        trialToggle.setText("试测屈伸方向（仅本机）");
+    }
+
+    private final Runnable refreshTrial = new Runnable() {
+        @Override public void run() {
+            GuidedHinge current = trial;
+            if (current == null) return;
+            current.tick(System.currentTimeMillis());
+            GuidedHinge.Stage stage = current.stage();
+            String hint;
+            switch (stage) {
+                case REST: hint = "保持起始姿势不动 1 秒。试测不上传，也不计入训练。"; break;
+                case FIRST: hint = "第 1 次：按平时的幅度弯曲膝盖，再回到起点。无需用力。"; break;
+                case SECOND: hint = "第 2 次：再重复一次相同动作，回到起点。"; break;
+                case CONFIRM: hint = "回到起点。如果刚才是侧摆或转身，请退出重试。"; break;
+                case PREVIEW:
+                    Double value = current.angle();
+                    hint = value == null ? "试测已中断" : "相对起点变化 " + Math.round(value) + "° · 仅供试测，不是正式测量";
+                    break;
+                default: hint = "试测已停止。请检查连接和佩戴，退出后重新试测。";
+            }
+            if (!hint.contentEquals(trialHint.getText())) trialHint.setText(hint);
+            trialConfirm.setVisibility(stage == GuidedHinge.Stage.CONFIRM ? View.VISIBLE : View.GONE);
+            if (stage != GuidedHinge.Stage.FAILED) trialHint.postDelayed(this, 150);
+        }
+    };
+
+    @Override protected void onPause() {
+        if (trial != null) endTrial();
+        super.onPause();
     }
 
     @Override
@@ -368,6 +425,31 @@ public final class MainActivity extends AppCompatActivity {
         });
         calibration.addView(zeroShank, weightedButton());
         content.addView(calibration);
+        trialToggle = actionButton("试测屈伸方向（仅本机）", 0xFF33443B, view -> {
+            if (trial != null) { endTrial(); return; }
+            if (!thighConnected || !shankConnected) {
+                renderStatus("请先连接大腿和小腿两只设备。");
+                return;
+            }
+            if (stop.isEnabled() || stopInProgress.get() || (evidenceStore != null && evidenceStore.isActive())
+                    || (platformGateway != null && platformGateway.isStartRequested())) {
+                renderStatus("请先结束当前训练，再进行本机试测。");
+                return;
+            }
+            trial = new GuidedHinge(System.currentTimeMillis());
+            trialToggle.setText("退出试测");
+            trialHint.setVisibility(View.VISIBLE);
+            refreshTrial.run();
+        });
+        content.addView(trialToggle);
+        trialHint = banner("", INK, 0xFFE7F4EE);
+        trialHint.setVisibility(View.GONE);
+        content.addView(trialHint);
+        trialConfirm = actionButton("确认刚才两次都是屈伸", 0xFF285641, view -> {
+            if (trial != null) trial.confirm(System.currentTimeMillis());
+        });
+        trialConfirm.setVisibility(View.GONE);
+        content.addView(trialConfirm);
 
         live.addView(sectionTitle("实时佩戴姿态"));
         thighPanel = new LiveSensorPanel(this, "大腿", 0xFF117865);
@@ -581,6 +663,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void startSession() {
+        if (trial != null) endTrial();
         if (stop.isEnabled()) {
             return;
         }
@@ -908,6 +991,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void maybeStartAfterDualConnection() {
+        if (trial != null) return;
         if (!thighConnected || !shankConnected) return;
         GatewayConfig.Validation validation = GatewayConfig.validate(
                 apiUrl.getText().toString(),

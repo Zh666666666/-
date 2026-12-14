@@ -49,7 +49,7 @@ final class MotionWindow {
     }
 
     // Raw ZYX Euler angles in degrees, before per-axis software zeroing.
-    private static double[] orientation(double roll, double pitch, double yaw) {
+    static double[] orientation(double roll, double pitch, double yaw) {
         double x = Math.toRadians(roll)/2, y = Math.toRadians(pitch)/2, z = Math.toRadians(yaw)/2;
         double cx = Math.cos(x), cy = Math.cos(y), cz = Math.cos(z);
         double sx = Math.sin(x), sy = Math.sin(y), sz = Math.sin(z);
