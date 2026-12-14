@@ -24,6 +24,8 @@ public final class NetworkReplay {
         boolean lose = false, lost = false, failed = false;
         int drained = -1;
         for (int t = 0; t < duration + 180000; t++) {
+            int phase = name.equals("dualFlapping") ? t % 60000 : t;
+            boolean disconnected = phase >= down && phase < up;
             if (t < duration && t % (1000 / hz) == 0) {
                 for (int side = 0; side < 2; side++) {
                     if (side == 1 && t >= shankStop) continue;
@@ -50,7 +52,7 @@ public final class NetworkReplay {
                 sending = preview.take(t);
                 int delay = 0;
                 if (!sending.isEmpty()) {
-                    if (t >= down && t < up) delay = 1000;
+                    if (disconnected) delay = 1000;
                     else {
                         delay = previewRtt;
                         previewFinish = t + delay;
@@ -76,7 +78,7 @@ public final class NetworkReplay {
                 due = -1;
                 if (!pending.isEmpty()) {
                     flight = UploadBatch.select(pending, UploadBatch.LIMIT);
-                    failed = t >= down && t < up;
+                    failed = disconnected;
                     lose = !failed && !lost && t >= lostAt;
                     lost |= lose;
                     finish = t + (failed ? 1000 : rtt);
@@ -92,6 +94,7 @@ public final class NetworkReplay {
 
     public static void main(String[] args) {
         int never = Integer.MAX_VALUE;
+        run("dualFlapping", 50, 180000, 200, 10000, 30000, 45000, never, 150);
         run("normal", 20, 60000, 80, 0, 0, never, never);
         run("fast", 50, 60000, 120, 0, 0, never, never);
         run("offline", 50, 120000, 200, 10000, 70000, never, never);

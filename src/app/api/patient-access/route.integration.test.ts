@@ -57,6 +57,32 @@ test("PostgreSQL patient ownership, records, isolation and concurrent actions", 
     const familyA = await user("patient", patientA);
     const familyB = await user("patient", patientB);
 
+    await t.test("concurrent dashboard refresh retains reports only for the assigned patient", async () => {
+      const dashboard = await import("../dashboard/route");
+      const unbound = await user("nurse");
+      const reports = (patientId: string, count: number) => Array.from({ length: count }, (_, index) => ({
+        patientId, patientName: "Synthetic", sessionId: patientId + "-" + index,
+        flexionAngle: 90, activityFrequency: 1, activityDuration: 1,
+        provider: "local", report: "synthetic", recommendation: "synthetic",
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
+      }));
+      await prisma.aiAnalysis.createMany({ data: [...reports(patientA, 20), ...reports(patientB, 2)] });
+      async function check(role: "nurse" | "family", userId: string, owner: string | null) {
+        const response = await asUser(role, userId, dashboard.GET);
+        assert.equal(response.status, 200);
+        const body: import("@/lib/rehab").DashboardData = await response.json();
+        assert.deepEqual(body.patients.map(p => p.id), owner ? [owner] : []);
+        const last = owner === patientA ? 19 : 1;
+        assert.deepEqual(body.aiAnalyses.map(a => [a.patientId, a.sessionId]),
+          owner ? [last, last - 1].map(n => [owner, owner + "-" + n]) : []);
+      }
+      await Promise.all([
+        check("nurse", nurseA, patientA), check("nurse", nurseB, patientB),
+        check("family", familyA, patientA), check("family", familyB, patientB),
+        check("nurse", unbound, null),
+      ]);
+    });
+
     await t.test("email verification creates only a family account and the invitation binds it to one nurse", async (context) => {
       const send = await import("../auth/register/send-code/route");
       const complete = await import("../auth/register/complete/route");
@@ -329,6 +355,7 @@ test("PostgreSQL patient ownership, records, isolation and concurrent actions", 
       }
     });
   } finally {
+    await prisma.aiAnalysis.deleteMany({ where: { patientId: { in: patientIds } } });
     await prisma.emailVerification.deleteMany({ where: { email: { in: registrationEmails } } });
     await prisma.device.deleteMany({ where: { id: { in: deviceIds } } });
     await prisma.patientAccessAudit.deleteMany({ where: { OR: [{ actorUserId: { in: userIds } }, { patientId: { in: patientIds } }] } });

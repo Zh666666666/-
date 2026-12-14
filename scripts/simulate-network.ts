@@ -51,7 +51,9 @@ for (const line of replay().trim().split(/\r?\n/)) {
   const ages: number[] = [];
   let stale = 0;
   const offline = name === "offline" || name === "dualOffline";
-  const duration = offline ? 120000 : name === "dualFull" ? 800000 :
+  const reconnects = [30000, 90000, 150000];
+  const recoveryMs: number[] = [];
+  const duration = name === "dualFlapping" ? 180000 : offline ? 120000 : name === "dualFull" ? 800000 :
     ["overflow", "dualLong"].includes(name) ? 540000 : 60000;
   // SSE schedules a snapshot; model 50 ms for the read, with a 1 s polling fallback.
   for (let t = 0; t < duration; t++) {
@@ -78,6 +80,12 @@ for (const line of replay().trim().split(/\r?\n/)) {
     }
     if (t % 50 || t < 2000) continue;
     const live = isLivePair(shown[0], shown[1], t);
+    if (name === "dualFlapping") {
+      const phase = t % 60000;
+      if (phase >= 12500 && phase < 30000) assert.equal(live, false);
+      const start = reconnects[recoveryMs.length];
+      if (live && t >= start) recoveryMs.push(t - start);
+    }
     if (offline) {
       if (t >= 12500 && t < 70000) assert.equal(live, false);
       if (t >= 70000 && live) recovered = Math.min(recovered, t - 70000);
@@ -98,6 +106,13 @@ for (const line of replay().trim().split(/\r?\n/)) {
   if (name === "dualFixed") assert.ok(p95 > 2000 && stale > 0);
   if (name === "dualLong") assert.ok(stored === 54000 && peak > 50000);
   if (name === "dualSingle") assert.equal(stored, 1800);
+  if (name === "dualFlapping") {
+    assert.equal(stored, 18000);
+    assert.equal(recoveryMs.length, 3);
+    recovered = Math.max(...recoveryMs);
+    assert.ok(recovered <= 2000);
+    assert.ok(peak < 3000);
+  }
   if (name === "dualFull") assert.ok(rejected > 0 && peak === 75000);
   else if (name === "overflow") assert.ok(rejected > 0 && peak === 50000);
   else assert.equal(rejected, 0);
@@ -105,5 +120,5 @@ for (const line of replay().trim().split(/\r?\n/)) {
     p95, unavailablePct: +(100 * stale / (duration - 2000) * 50).toFixed(2) });
   events.length = 0;
 }
-assert.equal(report.length, 13);
+assert.equal(report.length, 14);
 console.table(report);
