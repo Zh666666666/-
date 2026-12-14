@@ -48,6 +48,7 @@ public final class MainActivity extends AppCompatActivity {
     private volatile GuidedHinge trial;
     private TextView trialHint;
     private Button trialConfirm;
+    private Button trialCheck;
     private Button trialToggle;
     private TextView recordStatus;
     private TextView linkState;
@@ -238,6 +239,7 @@ public final class MainActivity extends AppCompatActivity {
         trialHint.removeCallbacks(refreshTrial);
         trialHint.setVisibility(View.GONE);
         trialConfirm.setVisibility(View.GONE);
+        trialCheck.setVisibility(View.GONE);
         trialToggle.setText("试测屈伸方向（仅本机）");
     }
 
@@ -253,12 +255,16 @@ public final class MainActivity extends AppCompatActivity {
                 case FIRST: hint = "第 1 次：按平时的幅度弯曲膝盖，再回到起点。无需用力。"; break;
                 case SECOND: hint = "第 2 次：再重复一次相同动作，回到起点。"; break;
                 case CONFIRM: hint = "回到起点。如果刚才是侧摆或转身，请退出重试。"; break;
+                case CHECKING: hint = "正在核对起点，请保持原来的起始姿势不动 1 秒。"; break;
                 case PREVIEW:
                     Double value = current.angle();
                     hint = value == null ? "试测已中断" : "相对起点变化 " + Math.round(value) + "° · 仅供试测，不是正式测量";
+                    if (current.recentlyChecked(System.currentTimeMillis())) hint = "起点复核通过。" + hint;
                     break;
                 default:
                     switch (current.fault()) {
+                        case BASELINE: hint = "读数与原起点不一致，试测已停止。请检查起始姿势和绑带，退出后重试。"; break;
+                        case UNSTEADY: hint = "没能取得稳定读数。请退出后重新试测。"; break;
                         case SYNC: hint = "两只设备没有同步。请检查连接，退出后重试。"; break;
                         case AXIS: hint = "动作方向发生变化。请检查绑带是否移位，退出后重试。"; break;
                         case TIMEOUT: hint = "本次试测已超时。请退出后重试。"; break;
@@ -270,6 +276,8 @@ public final class MainActivity extends AppCompatActivity {
             trialConfirm.setEnabled(current.ready());
             if (!hint.contentEquals(trialHint.getText())) trialHint.setText(hint);
             trialConfirm.setVisibility(stage == GuidedHinge.Stage.CONFIRM ? View.VISIBLE : View.GONE);
+            trialCheck.setVisibility(stage == GuidedHinge.Stage.PREVIEW ? View.VISIBLE : View.GONE);
+            trialCheck.setEnabled(!current.waiting());
             if (stage != GuidedHinge.Stage.FAILED) trialHint.postDelayed(this, 150);
         }
     };
@@ -459,6 +467,11 @@ public final class MainActivity extends AppCompatActivity {
         });
         trialConfirm.setVisibility(View.GONE);
         content.addView(trialConfirm);
+        trialCheck = actionButton("已回到起始姿势，核对读数", 0xFF33443B, view -> {
+            if (trial != null) trial.checkStart(System.currentTimeMillis());
+        });
+        trialCheck.setVisibility(View.GONE);
+        content.addView(trialCheck);
 
         live.addView(sectionTitle("实时佩戴姿态"));
         thighPanel = new LiveSensorPanel(this, "大腿", 0xFF117865);

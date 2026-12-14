@@ -130,6 +130,57 @@ public class GuidedHingeTest {
         assertNull(trial.angle());
     }
 
+    private void preview(double rotation) {
+        start(rotation);
+        bend(false);
+        bend(false);
+        trial.confirm(now);
+        assertEquals(GuidedHinge.Stage.PREVIEW, trial.stage());
+    }
+
+    @Test public void sameAxisOffsetNeedsIndependentReturnConfirmation() {
+        for (int rotation = -177; rotation < 180; rotation += 3) {
+            preview(rotation);
+            for (int i = 0; i <= 40; i++) pair(i*0.2,0);
+            // A real 8 degree hold and an 8 degree strap shift have identical orientations.
+            for (int i = 0; i < 40; i++) pair(8,0);
+            assertEquals(8, trial.angle(), 0.001);
+            trial.checkStart(now);
+            assertNull(trial.angle());
+            for (int i = 0; i < 20; i++) pair(8,0);
+            assertEquals(GuidedHinge.Fault.BASELINE, trial.fault());
+            pair(0,0);
+            assertNull(trial.angle());
+        }
+    }
+
+    @Test public void successfulRecheckDoesNotMoveZero() {
+        preview(60);
+        trial.checkStart(now);
+        for (int i = 0; i < 20; i++) pair(2 + i%2*0.1,0);
+        assertTrue(trial.recentlyChecked(now));
+        pair(12,0);
+        assertEquals(12, trial.angle(), 0.001);
+        trial.checkStart(now);
+        for (int i = 0; i < 20; i++) pair(-4.5,0);
+        assertEquals(GuidedHinge.Fault.BASELINE, trial.fault());
+    }
+
+    @Test public void recheckRejectsInterruptedOrUnstableWindows() {
+        preview(0);
+        trial.checkStart(now);
+        for (int i = 0; i < 13; i++) pair(0,0);
+        pair(5,0);
+        for (int i = 0; i < 10; i++) pair(0,0);
+        assertNull(trial.angle());
+        trial.tick(now + 300);
+        assertEquals(GuidedHinge.Fault.SYNC, trial.fault());
+        preview(0);
+        trial.checkStart(now);
+        for (int i = 0; i < 170; i++) pair(i%2,0);
+        assertEquals(GuidedHinge.Fault.UNSTEADY, trial.fault());
+    }
+
     @Test public void staleOrOffAxisCannotKeepPreviewAlive() {
         start(0);
         bend(false);

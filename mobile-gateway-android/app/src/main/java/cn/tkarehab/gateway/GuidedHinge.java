@@ -2,8 +2,11 @@ package cn.tkarehab.gateway;
 
 // Local trial only. The wearer, not the IMU, identifies the two calibration bends.
 final class GuidedHinge {
-    enum Stage { REST, FIRST, SECOND, CONFIRM, PREVIEW, FAILED }
-    enum Fault { CONNECTION, TIMEOUT, SYNC, AXIS, TOO_FAST }
+    enum Stage { REST, FIRST, SECOND, CONFIRM, PREVIEW, CHECKING, FAILED }
+    enum Fault { CONNECTION, TIMEOUT, SYNC, AXIS, TOO_FAST, BASELINE, UNSTEADY }
+    private long checkStarted, verifiedAt = -1;
+    private double[] checkPose;
+    private double maxDeviation;
     private Fault fault;
     private boolean waiting;
     private final double[][] previous = new double[2][];
@@ -23,6 +26,19 @@ final class GuidedHinge {
     synchronized boolean waiting() { return waiting; }
     synchronized boolean ready() { return stage == Stage.CONFIRM && !waiting && Math.abs(angle) <= 4; }
     synchronized Fault fault() { return fault; }
+    synchronized boolean recentlyChecked(long now) {
+        return stage == Stage.PREVIEW && verifiedAt >= 0 && now - verifiedAt < 2500;
+    }
+
+    // Only the wearer can establish that the leg has returned to its original posture.
+    synchronized void checkStart(long now) {
+        tick(now);
+        if (stage != Stage.PREVIEW || waiting) return;
+        stage = Stage.CHECKING;
+        checkStarted = now;
+        restSince = -1;
+        pending[0] = pending[1] = null;
+    }
     synchronized void fail() { stop(Fault.CONNECTION); }
     private void stop(Fault reason) {
         if (stage != Stage.FAILED) fault = reason;
@@ -31,6 +47,7 @@ final class GuidedHinge {
     synchronized void tick(long now) {
         if (now - started > 120000) stop(Fault.TIMEOUT);
         else if (now - (lastPair < 0 ? started : lastPair) > (lastPair < 0 ? 3000 : 250)) stop(Fault.SYNC);
+        else if (stage == Stage.CHECKING && now - checkStarted > 8000) stop(Fault.UNSTEADY);
     }
     synchronized void confirm(long now) {
         tick(now);
@@ -85,6 +102,27 @@ final class GuidedHinge {
         double[] q = relative(origin, pose);
         double size = degrees(q);
         if (size > 150) { stop(Fault.AXIS); return; }
+        if (stage == Stage.CHECKING) {
+            if (Math.min(times[0], times[1]) < checkStarted || speeds[0] > 5 || speeds[1] > 5) {
+                restSince = -1;
+                return;
+            }
+            if (restSince < 0 || degrees(relative(checkPose, pose)) > 2) {
+                restSince = now;
+                checkPose = pose;
+                maxDeviation = size;
+                return;
+            }
+            maxDeviation = Math.max(maxDeviation, size);
+            if (now - restSince < 800) return;
+            if (maxDeviation > 4) {
+                stop(Fault.BASELINE);
+                return;
+            }
+            // Verify, never rebase: keep the original zero and learned axis.
+            verifiedAt = now;
+            stage = Stage.PREVIEW;
+        }
         if (stage == Stage.CONFIRM || stage == Stage.PREVIEW) {
             double along = dot(q, firstAxis);
             double residual = Math.sqrt(Math.max(0, dot(q,q) - along*along));
