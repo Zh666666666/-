@@ -1,3 +1,4 @@
+import { measurementVersion } from "./measurement-version";
 import type { SensorSampleItem } from "@/lib/rehab";
 
 type RawProvenance = {
@@ -35,6 +36,7 @@ export function readSampleProvenance(sample: ReceiptSample) {
   const latency = sample.createdAt.getTime() - sample.recordedAt.getTime();
 
   return {
+    ...measurementVersion(raw),
     gatewaySampleId: sample.gatewaySampleId,
     captureSequence: typeof raw.captureSequence === "number" ? raw.captureSequence : null,
     receivedAt: sample.createdAt.toISOString(),
@@ -58,13 +60,16 @@ export function sampleMatchesPayload(
   sample: ReceiptSample,
   payload: Partial<Record<(typeof numericKeys)[number], number | null | undefined>> & {
     gatewaySampleId?: string;
+    raw?: unknown;
     captureSequence?: number;
     placement: SensorSampleItem["placement"];
     recordedAt: Date;
   },
 ) {
   const provenance = readSampleProvenance(sample);
+  const version = measurementVersion(payload.raw);
   if (
+    version.angleVersion !== provenance.angleVersion || version.zeroKey !== provenance.zeroKey ||
     sample.gatewaySampleId !== (payload.gatewaySampleId ?? null)
     || provenance.captureSequence !== (payload.captureSequence ?? null)
     || sample.placement !== payload.placement

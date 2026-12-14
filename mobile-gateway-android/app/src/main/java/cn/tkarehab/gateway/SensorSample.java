@@ -10,6 +10,7 @@ import java.util.TimeZone;
 import java.util.UUID;
 
 final class SensorSample {
+    static final String ANGLE_VERSION = "pitch-difference-v1";
     final String gatewayDeviceId;
     final String gatewaySampleId;
     final String deviceName;
@@ -125,6 +126,8 @@ final class SensorSample {
     JSONObject toUploadJson() throws JSONException {
         JSONObject raw = new JSONObject();
         raw.put("protocol", "WIT_BLE_SDK");
+        raw.put("angleVersion", ANGLE_VERSION);
+        raw.put("zeroGeneration", softwareZero.generation);
         raw.put("transport", "BLE_5_NATIVE");
         raw.put("gatewayDeviceId", gatewayDeviceId);
         raw.put("deviceName", deviceName);
@@ -164,6 +167,8 @@ final class SensorSample {
     JSONObject toEvidenceJson() throws JSONException {
         JSONObject payload = new JSONObject();
         payload.put("id", gatewaySampleId);
+        payload.put("angleVersion", ANGLE_VERSION);
+        payload.put("zeroGeneration", softwareZero.generation);
         payload.put("recordedAt", formatRecordedAt(recordedAtMs));
         payload.put("deviceId", gatewayDeviceId);
         payload.put("deviceName", deviceName);

@@ -236,11 +236,12 @@ export async function POST(request: Request) {
     }),
     prisma.calibrationRecord.findFirst({
       where: {
+        sessionId: session.id,
         patientId,
         placementRevision: session.placementRevision,
       },
       orderBy: { createdAt: "desc" },
-      select: { quality: true, thighDeviceId: true, shankDeviceId: true },
+      select: { quality: true, thighDeviceId: true, shankDeviceId: true, baseline: true },
     }),
     prisma.kneeDataRecord.findMany({
       where: { patientId, source: "MANUAL", recordedAt: { lte: session.endedAt ?? new Date() } },

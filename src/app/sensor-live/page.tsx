@@ -78,6 +78,9 @@ const sourceLabels: Record<string, string> = {
 const qualityReasonLabels: Record<string, string> = {
   NOT_HARDWARE: "当前不是来自真实传感器的数据",
   CALIBRATION_MISSING: "尚未完成双传感器归零",
+  ANGLE_VERSION_CHANGED: "测量算法版本不一致，请使用同一版本重新开始训练",
+  ZERO_CHANGED: "本次记录中的归零设置发生变化，请归零后重新开始训练",
+  BASELINE_CHANGED: "设备读数与本次归零记录不匹配，请核对设备后重新训练",
   CALIBRATION_MISMATCHED: "归零记录与当前大腿/小腿分配不一致，请重新归零",
   CALIBRATION_NOT_GOOD: "本次归零未通过，请重新佩戴并归零",
   TOO_FEW_SYNCHRONIZED_PAIRS: "两只传感器同时采集的数据还不够",

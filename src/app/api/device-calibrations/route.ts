@@ -96,8 +96,10 @@ export async function POST(request: Request) {
     );
   }
 
-  if (body.sessionId && !await prisma.sensorSession.findFirst({ where: { id: body.sessionId, patientId: body.patientId } })) {
-    return NextResponse.json({ error: "Session does not belong to patient" }, { status: 403 });
+  if (body.sessionId && !await prisma.sensorSession.findFirst({
+    where: { id: body.sessionId, patientId: body.patientId, placementRevision: body.placementRevision, status: "ACTIVE" },
+  })) {
+    return NextResponse.json({ error: "No matching active session for this placement" }, { status: 409 });
   }
   const requestedDevices = [body.thighDeviceId, body.shankDeviceId].filter((id): id is string => Boolean(id));
   if (requestedDevices.length && await prisma.device.count({ where: { id: { in: requestedDevices }, ownerPatientId: body.patientId } }) !== new Set(requestedDevices).size) {

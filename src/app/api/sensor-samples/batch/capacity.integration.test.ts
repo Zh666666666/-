@@ -112,11 +112,22 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
     for (const [index, peak] of [110, 60].entries()) {
       const { patient, token, samples } = fixtures[index];
       const session = await prisma.sensorSession.create({ data: { patientId: patient.id } });
+      const conflicts = await (await POST(request(token, [
+        { ...samples[0], sessionId: session.id },
+        { ...samples[0], raw: { ...samples[0].raw, angleVersion: "pitch-difference-v1", zeroGeneration: "raw" } },
+      ]))).json();
+      assert.deepEqual(conflicts.results.map((r: { status: number }) => r.status), [409, 409]);
+      assert.equal(await prisma.sensorSample.count({ where: { sessionId: session.id } }), 0);
       await prisma.calibrationRecord.create({ data: {
         patientId: patient.id, sessionId: session.id, quality: "GOOD",
         thighDeviceId: samples[0].deviceId, shankDeviceId: samples[1].deviceId,
       } });
       const start = Date.now() - 8000;
+      // A newer calibration from a different session must not invalidate this one.
+      await prisma.calibrationRecord.create({ data: {
+        patientId: patient.id, sessionId: samples[0].sessionId, quality: "POOR",
+        thighDeviceId: samples[0].deviceId, shankDeviceId: samples[1].deviceId,
+      } });
       const motion = samples.map((s, i) => ({
         ...s, gatewaySampleId: s.gatewaySampleId + "-cycle", sessionId: session.id,
         recordedAt: new Date(start + Math.floor(i / 2) * 200 + i % 2).toISOString(),

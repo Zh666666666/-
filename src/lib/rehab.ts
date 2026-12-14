@@ -149,6 +149,8 @@ export type SensorSessionItem = {
 };
 
 export type SensorSampleItem = {
+  angleVersion?: string;
+  zeroKey?: string;
   id: string;
   gatewaySampleId?: string | null;
   captureSequence?: number | null;

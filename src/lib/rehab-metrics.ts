@@ -1,3 +1,4 @@
+import { measurementIssue } from "./measurement-version";
 import type { KneeDataPoint, SensorSampleItem } from "@/lib/rehab";
 
 export type MetricRiskLevel = "INSUFFICIENT_DATA" | "STABLE" | "WATCH" | "HIGH";
@@ -71,6 +72,7 @@ type MetricInput = {
   clinicalRecords: KneeDataPoint[];
   targetFlexion?: number | null;
   calibration?: {
+    baseline?: unknown;
     quality: "PENDING" | "GOOD" | "FAIR" | "POOR";
     thighDeviceId: string | null;
     shankDeviceId: string | null;
@@ -345,6 +347,7 @@ function orderedSamples(samples: SensorSampleItem[]) {
 }
 
 export function evidencePairs(samples: SensorSampleItem[]) {
+  if (measurementIssue(samples)) return [];
   const pairs = buildSynchronizedPairs(orderedSamples(samples));
   const count = Math.min(40, pairs.length);
   return Array.from({ length: count }, (_, i) => {
@@ -366,7 +369,8 @@ export function calculateRehabMetrics({
   const owner = patientId ?? (owners.size === 1 ? samples[0].patientId : null);
   const ordered = orderedSamples(samples);
   const candidateAngles = ordered.filter((sample) => typeof sample.flexionAngle === "number");
-  const synchronizedPairs = buildSynchronizedPairs(ordered);
+  const issue = measurementIssue(samples, calibration ? calibration.baseline ?? null : undefined);
+  const synchronizedPairs = issue ? [] : buildSynchronizedPairs(ordered);
   const confidences = synchronizedPairs.map((pair) => pair.confidence);
   const latestTimestamp = ordered.at(-1)?.recordedAt;
   const freshnessSeconds = latestTimestamp
@@ -400,6 +404,7 @@ export function calculateRehabMetrics({
   }
   finishSegment();
   const reasonCodes: string[] = [];
+  if (issue) reasonCodes.push(issue);
   if (patientId && samples.some(s => s.patientId !== patientId)) reasonCodes.push("PATIENT_MISMATCH");
   if (ordered.some(s => !(Date.parse(s.recordedAt) <= now.getTime()))) reasonCodes.push("INVALID_CAPTURE_TIME");
   if (new Set(ordered.map(s => JSON.stringify([s.patientId, s.sessionId, s.placementRevision]))).size > 1) reasonCodes.push("MIXED_SESSION");
@@ -427,6 +432,7 @@ export function calculateRehabMetrics({
   const clinicalEligible = reasonCodes.length === 0;
   const measurementStatus: MeasurementStatus = clinicalEligible
     ? "READY"
+    : issue ? "SETUP_REQUIRED"
     : synchronizedPairs.length < 6 || observationSeconds < 3 || repetitionsBeforeGate < 1
         ? "COLLECTING"
         : "TECHNICAL_ISSUE";

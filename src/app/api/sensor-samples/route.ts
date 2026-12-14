@@ -8,6 +8,7 @@ import { runtimeUnavailableResponse } from "@/lib/api-runtime";
 import { gatewayUnauthorizedResponse, gatewayDeviceUnauthorizedResponse } from "@/lib/gateway-auth";
 import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
+import { measurementIssue, measurementVersion } from "@/lib/measurement-version";
 import { calculateRehabMetrics } from "@/lib/rehab-metrics";
 import { isJsonWithinBytes } from "@/lib/request-limits";
 import { isLivePair } from "@/lib/sensor-freshness";
@@ -225,9 +226,10 @@ export async function GET(request: Request) {
       where: {
         patientId,
         placementRevision: session?.placementRevision ?? 0,
+        sessionId: session?.id ?? null,
       },
       orderBy: { createdAt: "desc" },
-      select: { quality: true, thighDeviceId: true, shankDeviceId: true, placementRevision: true },
+      select: { quality: true, thighDeviceId: true, shankDeviceId: true, placementRevision: true, baseline: true },
     }),
     prisma.kneeDataRecord.findMany({
       where: { patientId, source: "MANUAL", recordedAt: { lte: session?.endedAt ?? new Date() } },
@@ -442,11 +444,11 @@ export async function POST(request: Request) {
       ? await transaction.calibrationRecord.findFirst({
           where: {
             patientId: body.patientId,
-            quality: "GOOD",
+            sessionId: body.sessionId ?? null,
             placementRevision: body.placementRevision,
           },
           orderBy: { createdAt: "desc" },
-          select: { quality: true, thighDeviceId: true, shankDeviceId: true },
+          select: { quality: true, thighDeviceId: true, shankDeviceId: true, baseline: true },
         })
       : null;
     const expectedOppositeDeviceId = oppositePlacement === "THIGH"
@@ -487,6 +489,10 @@ export async function POST(request: Request) {
         ])
       : [null, []];
     const oppositeSample = oppositeCandidates
+      .filter(candidate => !measurementIssue([
+        { placement: body.placement, ...measurementVersion(body.raw) },
+        { placement: candidate.placement, ...measurementVersion(candidate.raw) },
+      ], calibration?.baseline))
       .filter((candidate) => resolveKneeAngleMode(candidate.raw, candidate.confidence) === "DUAL_SENSOR")
       .sort((a, b) => Math.abs(a.recordedAt.getTime() - recordedAt.getTime()) - Math.abs(b.recordedAt.getTime() - recordedAt.getTime()))[0] ?? null;
     const trustedPairAngle = resolveTrustedClinicalPairAngle({
@@ -555,6 +561,14 @@ export async function POST(request: Request) {
 
   if (duplicate && (
     sample.patientId !== body.patientId
+    || sample.deviceId !== (body.deviceId ?? null)
+    || sample.sessionId !== (body.sessionId ?? null)
+    || sample.placementRevision !== body.placementRevision
+    || sample.source !== source
+    || sample.flexionAngle !== (body.flexionAngle ?? null)
+    || sample.extensionAngle !== (body.extensionAngle ?? null)
+    || sample.confidence !== (body.confidence ?? null)
+    || resolveKneeAngleMode(sample.raw, sample.confidence) !== resolveKneeAngleMode(body.raw, body.confidence)
     || !sampleMatchesPayload(sample, { ...body, recordedAt })
   )) {
     return NextResponse.json(

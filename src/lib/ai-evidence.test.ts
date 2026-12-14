@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { buildAiProviderEvidence, canAnalyzeSession, matchesAnalysisSession } from "./ai-evidence";
 import { calculateRehabMetrics, evidencePairs } from "./rehab-metrics";
+import { measurementVersion } from "./measurement-version";
 import { epoch, motion, calibration } from "../../scripts/synthetic-motion";
 
 test("late reports cannot follow a patient or session switch", () => {
@@ -15,6 +16,36 @@ test("late reports cannot follow a patient or session switch", () => {
 
 const samples = motion(50);
 const metrics = calculateRehabMetrics({ samples, clinicalRecords: [], calibration, now: new Date(epoch + 12010) });
+
+test("reordered replay requires one algorithm and one matching zero per leg", () => {
+  const angleVersion = "pitch-difference-v1";
+  const thigh = { zeroGeneration: "a".repeat(36), offset: { roll: 1, pitch: 2, yaw: 3 } };
+  const shank = { zeroGeneration: "b".repeat(36), offset: { roll: 4, pitch: 5, yaw: 6 } };
+  const baseline = { angleVersion, thigh, shank };
+  const versioned = samples.map(s => {
+    const side = s.placement === "THIGH" ? thigh : shank;
+    return { ...s, ...measurementVersion({ angleVersion, zeroGeneration: side.zeroGeneration, softwareZero: side.offset }) };
+  });
+  const evaluate = (frames: typeof versioned, record = baseline) => calculateRehabMetrics({
+    samples: frames, clinicalRecords: [], calibration: { ...calibration, baseline: record }, now: new Date(epoch + 12010),
+  });
+  const good = evaluate([...versioned, ...versioned].reverse());
+  assert.equal(canAnalyzeSession("COMPLETED", good), true);
+  assert.deepEqual(good.training, metrics.training);
+  for (const patch of [{ angleVersion: "other" }, { zeroKey: "other" }, { zeroKey: undefined }]) {
+    const mixed = [...versioned, { ...versioned[0], ...patch }].reverse();
+    const result = evaluate(mixed);
+    assert.equal(result.training.repetitions, null);
+    assert.equal(result.rom.value, null);
+    assert.equal(result.risk.score, null);
+    assert.equal(result.dataQuality.measurementStatus, "SETUP_REQUIRED");
+    assert.equal(canAnalyzeSession("COMPLETED", result), false);
+    assert.deepEqual(evidencePairs(mixed), []);
+  }
+  const wrong = evaluate(versioned, { ...baseline, thigh: shank });
+  assert.ok(wrong.dataQuality.reasonCodes.includes("BASELINE_CHANGED"));
+  assert.equal(canAnalyzeSession("COMPLETED", wrong), false);
+});
 
 test("AI evidence uses whole pairs from both ends, never every other frame", () => {
   const selected = evidencePairs([...samples, ...samples].reverse());

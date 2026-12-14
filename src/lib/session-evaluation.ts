@@ -27,9 +27,9 @@ export async function evaluateSensorSession(sessionId: string) {
       orderBy: { recordedAt: "asc" },
     }),
     prisma.calibrationRecord.findFirst({
-      where: { patientId: session.patientId, placementRevision: session.placementRevision },
+      where: { sessionId, patientId: session.patientId, placementRevision: session.placementRevision },
       orderBy: { createdAt: "desc" },
-      select: { quality: true, thighDeviceId: true, shankDeviceId: true },
+      select: { quality: true, thighDeviceId: true, shankDeviceId: true, baseline: true },
     }),
     prisma.kneeDataRecord.findMany({
       where: { patientId: session.patientId, source: "MANUAL", recordedAt: { lte: session.endedAt ?? new Date() } },

@@ -555,6 +555,7 @@ final class PlatformGateway {
             CalibrationBaseline shank
     ) throws Exception {
         JSONObject baseline = new JSONObject();
+        baseline.put("angleVersion", SensorSample.ANGLE_VERSION);
         baseline.put("thigh", thigh.toJson());
         baseline.put("shank", shank.toJson());
 
@@ -636,6 +637,12 @@ final class PlatformGateway {
                                 + entry.getValue().optLong("placementRevision") + "。"
                 );
             } catch (Exception error) {
+                if (error instanceof HttpStatusException && ((HttpStatusException) error).status == 409) {
+                    pendingCalibrationPayloads.remove(entry.getKey());
+                    persistPendingState();
+                    listener.onStatus("校准与训练或佩戴位置不匹配，已停止重试该校准。请核对设备并重新归零。");
+                    continue;
+                }
                 listener.onStatus(
                         "软件零点已保存在手机，但平台校准登记待重试：" + summarize(error)
                 );
@@ -739,9 +746,13 @@ final class PlatformGateway {
                 .apply();
     }
 
-    private static String calibrationKeyFromPayload(JSONObject payload) throws Exception {
+    static String calibrationKeyFromPayload(JSONObject payload) throws Exception {
         JSONObject baseline = payload.getJSONObject("baseline");
         return payload.getString("patientId") + "\u0000"
+                + payload.getString("sessionId") + "\u0000"
+                + baseline.optString("angleVersion") + "\u0000"
+                + baseline.getJSONObject("thigh").optString("zeroGeneration") + "\u0000"
+                + baseline.getJSONObject("shank").optString("zeroGeneration") + "\u0000"
                 + payload.getLong("placementRevision") + "\u0000"
                 + baseline.getJSONObject("thigh").getJSONObject("offset").toString()
                 + "\u0000"
@@ -879,6 +890,7 @@ final class PlatformGateway {
         final double zeroRoll;
         final double zeroPitch;
         final double zeroYaw;
+        private String generation = "legacy";
 
         CalibrationBaseline(
                 String gatewayDeviceId,
@@ -901,7 +913,7 @@ final class PlatformGateway {
         }
 
         static CalibrationBaseline fromSample(SensorSample sample) {
-            return new CalibrationBaseline(
+            CalibrationBaseline baseline = new CalibrationBaseline(
                     sample.gatewayDeviceId,
                     sample.placementRevision,
                     sample.softwareZero.roll,
@@ -911,6 +923,8 @@ final class PlatformGateway {
                     sample.softwareZero.pitch,
                     sample.softwareZero.yaw
             );
+            baseline.generation = sample.softwareZero.generation;
+            return baseline;
         }
 
         JSONObject toJson() throws Exception {
@@ -924,6 +938,7 @@ final class PlatformGateway {
             offset.put("yaw", zeroYaw);
             JSONObject value = new JSONObject();
             value.put("gatewayDeviceId", gatewayDeviceId);
+            value.put("zeroGeneration", generation);
             value.put("raw", raw);
             value.put("offset", offset);
             return value;
