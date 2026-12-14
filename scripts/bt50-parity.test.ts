@@ -5,7 +5,44 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Euler, Quaternion, Vector3 } from "three";
+import { Hinge } from "./bt50-hinge";
 import { CadenceClock, SagittalProjection } from "./bt50-compensation";
+
+test("arbitrary fixed mounts: confirmed bends identify a relative axis, not anatomical zero", () => {
+  const rad = Math.PI / 180;
+  const y = new Vector3(0, 1, 0);
+  const x = new Vector3(1, 0, 0);
+  for (let n = 0; n < 120; n++) {
+    const upper = new Quaternion().setFromEuler(new Euler(n, n * 0.41, -n * 0.3));
+    const lower = new Quaternion().setFromEuler(new Euler(-n, n * 0.17, n * 0.82));
+    const initial = n % 31;
+    const pose = (degrees: number, axis = y) => upper.clone().invert()
+      .multiply(new Quaternion().setFromAxisAngle(y, initial * rad))
+      .multiply(new Quaternion().setFromAxisAngle(axis, degrees * rad)).multiply(lower);
+    const hinge = new Hinge(pose(0), [pose(35), pose(60)]);
+    for (let degrees = 0; degrees <= 120; degrees += 5) {
+      const estimate = hinge.measure(pose(degrees));
+      assert.ok(estimate !== null && Math.abs(estimate - degrees) < 1e-6);
+      const sway = hinge.measure(pose(degrees, x));
+      assert.ok(sway !== null && Math.abs(sway) < 1e-6);
+    }
+    assert.throws(() => new Hinge(pose(0), [pose(35), pose(60, x)]));
+  }
+});
+
+test("identical sensor trajectories can represent either bend or sway with unknown mounts", () => {
+  const z = new Vector3(0, 0, 1);
+  const turn = new Quaternion().setFromAxisAngle(z, -Math.PI / 2);
+  for (let i = 0; i <= 100; i++) {
+    const angle = 1 - Math.cos(i * Math.PI / 50);
+    const bend = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), angle);
+    const sway = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), angle);
+    // A rotated body frame and compensating mounts preserve both observed orientations.
+    const body = turn.clone().invert();
+    assert.ok(body.clone().multiply(turn).angleTo(new Quaternion()) < 1e-6);
+    assert.ok(body.multiply(sway).multiply(turn).angleTo(bend) < 1e-6);
+  }
+});
 
 test("Java and TypeScript agree on estimates, rejection and recovery boundaries", () => {
   const lines: string[] = [];

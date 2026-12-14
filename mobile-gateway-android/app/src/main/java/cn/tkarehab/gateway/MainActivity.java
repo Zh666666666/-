@@ -350,6 +350,9 @@ public final class MainActivity extends AppCompatActivity {
         content.addView(status);
         content.addView(actionButton("检查蓝牙与权限", 0xFF33443B, view -> runReadinessCheck()));
         content.addView(sectionTitle("佩戴校准"));
+        content.addView(actionButton("保持不动 1 秒，两只设备一起归零", 0xFF285641, view -> {
+            if (requireBleGateway()) bleGateway.setAngleZero(SensorPlacement.THIGH, SensorPlacement.SHANK);
+        }));
         LinearLayout calibration = new LinearLayout(this);
         calibration.setOrientation(LinearLayout.HORIZONTAL);
         Button zeroThigh = actionButton("大腿归零", 0xFF497A62, view -> {
