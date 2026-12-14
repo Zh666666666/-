@@ -1,3 +1,5 @@
+import { dashboardReportsQuery } from "@/lib/dashboard-reports";
+import type { AiAnalysisItem } from "@/lib/rehab";
 import { getDemoDashboardData } from "@/lib/demo-store";
 import { getRuntimeReadiness, isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
@@ -57,11 +59,7 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
       ...includePatientOrder,
       take: 10,
     }),
-    prisma.aiAnalysis.findMany({
-      where: patientWhere,
-      orderBy: { createdAt: "desc" },
-      take: 10,
-    }),
+    prisma.$queryRaw<Array<Omit<AiAnalysisItem, "createdAt"> & { createdAt: Date }>>(dashboardReportsQuery(patientIds)),
     prisma.profile.findMany({ where: { role: "nurse" }, select: { userId: true, name: true } }),
   ]);
 

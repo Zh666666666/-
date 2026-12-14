@@ -574,10 +574,11 @@ export default function SensorLivePage() {
           </Card>
         </section>
 
-        <section className={`grid gap-4 ${showProfessional ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-2"}`} aria-label="本次训练完成情况">
+        <p className="text-sm text-slate-600">以下只统计最近一段动作。随着新动作加入，次数和时长会变化，不是整次训练的累计值。</p>
+        <section className={`grid gap-4 ${showProfessional ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-2"}`} aria-label="最近一段训练情况">
           {[
             ...(showProfessional ? [
-              { label: "本次活动范围", value: metrics?.rom.value, suffix: "°", note: clinicalReady ? "已通过质量核对" : "同步实测预览，可信度较低" },
+              { label: "近期活动范围", value: metrics?.rom.value, suffix: "°", note: clinicalReady ? "已通过质量核对" : "同步实测预览，可信度较低" },
               { label: "最深弯曲角度", value: metrics?.rom.peakFlexion, suffix: "°", note: `训练目标 ${metrics?.rom.targetFlexion ?? "--"}°；仅供护士复核` },
             ] : []),
             { label: showProfessional ? "完成完整屈伸" : "已完成动作", value: metrics?.training.repetitions, suffix: " 次", note: "弯曲后回到起始位置才计一次" },
@@ -921,7 +922,7 @@ export default function SensorLivePage() {
                 本次训练分析
               </CardTitle>
               <p className="mt-2 text-sm text-slate-500">
-                {analysisReady ? "本次训练已具备分析条件，结果供护理人员复核。"
+                {analysisReady ? "将重新核对本次训练已上传的全部双路数据，结果供护理人员复核。"
                   : session?.status === "ABORTED" ? "本次训练已中止，不能生成分析。"
                   : !session ? "等待手机上传本次训练。"
                   : live?.metrics.dataQuality.calibrationStatus !== "GOOD" ? "请先在手机上确认大腿和小腿的设备位置，并完成校准。"

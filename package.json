@@ -32,8 +32,9 @@
     "simulate:timing": "node --import tsx --test scripts/bt50-timing.test.ts scripts/bt50-parity.test.ts",
     "simulate:bt50": "node --import tsx scripts/simulate-bt50.ts",
     "simulate:rehab": "node --import tsx scripts/simulate-rehab.ts",
+    "simulate:reports": "node --import tsx --test scripts/dashboard-reports.test.ts",
     "simulate:patients": "node --import tsx --test scripts/simulate-patients.ts",
-    "test": "npm run test:runtime && npm run gateway:test && npm run api:test && npm run test:live && npm run simulate:rehab && npm run simulate:patients",
+    "test": "npm run test:runtime && npm run gateway:test && npm run api:test && npm run test:live && npm run simulate:rehab && npm run simulate:patients && npm run simulate:reports",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
@@ -42,6 +43,8 @@
     "db:studio": "prisma studio"
   },
   "dependencies": {
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/inter": "^5.3.2",
     "@prisma/adapter-pg": "^7.9.1",
     "@prisma/client": "^7.9.1",
     "@radix-ui/react-dialog": "^1.1.15",
@@ -67,6 +70,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.4.3",
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
