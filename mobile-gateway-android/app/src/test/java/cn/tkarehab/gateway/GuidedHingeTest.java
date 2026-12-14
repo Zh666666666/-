@@ -65,6 +65,71 @@ public class GuidedHingeTest {
         assertEquals(GuidedHinge.Stage.FAILED, trial.stage());
     }
 
+    private void movingPair(double common, double bend, int delay, double speed) {
+        // Rotate the body first, retaining the fixed 27-degree thigh mount.
+        double b = Math.toRadians(common), m = Math.toRadians(27);
+        trial.add(0, "T", 1, now,
+                Math.toDegrees(Math.atan2(Math.sin(b)*Math.sin(m), Math.cos(b))),
+                Math.toDegrees(Math.asin(Math.sin(b)*Math.cos(m))),
+                Math.toDegrees(Math.atan2(Math.sin(m), Math.cos(b)*Math.cos(m))), speed);
+        trial.add(1, "S", 1, now + delay, 0, common + speed * delay / 1000 + bend, 0, speed);
+        now += 100;
+    }
+
+    @Test public void slowBendsWithAlternatingDelay() {
+        start(0);
+        for (int cycle = 0; cycle < 2; cycle++) {
+            for (int i = 0; i <= 100; i++) movingPair(0, Math.min(i,100-i)*0.5, i%2==0 ? 5 : 45, 0);
+        }
+        assertTrue(trial.ready());
+        trial.confirm(now);
+        for (int i = 0; i <= 50; i++) {
+            movingPair(0, i*0.5, 40, 0);
+            assertEquals(i*0.5, trial.angle(), 0.01);
+        }
+    }
+
+    @Test public void commonRotationCannotShowFalseFlexionDuringSkew() {
+        start(0);
+        bend(false);
+        bend(false);
+        trial.confirm(now);
+        movingPair(0, 0, 45, 120);
+        assertTrue(trial.waiting());
+        assertNull(trial.angle());
+        movingPair(12, 0, 3, 120);
+        assertEquals(0.36, trial.angle(), 0.01);
+        for (int i = 0; i < 4; i++) movingPair(24+i*12, 0, 45, 120);
+        assertEquals(GuidedHinge.Fault.SYNC, trial.fault());
+        assertNull(trial.angle());
+    }
+
+    @Test public void confirmationRequiresReturnAndSynchronization() {
+        start(0);
+        bend(false);
+        bend(false);
+        pair(12,0);
+        assertFalse(trial.ready());
+        trial.confirm(now);
+        assertNull(trial.angle());
+        pair(0,0);
+        movingPair(0,0,70,0);
+        assertFalse(trial.ready());
+        trial.confirm(now);
+        assertNull(trial.angle());
+    }
+
+    @Test public void gradualTransverseSlipStopsUntilNewTrial() {
+        start(0);
+        bend(false);
+        bend(false);
+        trial.confirm(now);
+        for (int i = 0; i <= 24; i++) pair(0,i*0.5);
+        pair(0,0);
+        assertEquals(GuidedHinge.Fault.AXIS, trial.fault());
+        assertNull(trial.angle());
+    }
+
     @Test public void staleOrOffAxisCannotKeepPreviewAlive() {
         start(0);
         bend(false);

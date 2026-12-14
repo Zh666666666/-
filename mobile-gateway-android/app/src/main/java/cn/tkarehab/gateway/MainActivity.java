@@ -257,8 +257,17 @@ public final class MainActivity extends AppCompatActivity {
                     Double value = current.angle();
                     hint = value == null ? "试测已中断" : "相对起点变化 " + Math.round(value) + "° · 仅供试测，不是正式测量";
                     break;
-                default: hint = "试测已停止。请检查连接和佩戴，退出后重新试测。";
+                default:
+                    switch (current.fault()) {
+                        case SYNC: hint = "两只设备没有同步。请检查连接，退出后重试。"; break;
+                        case AXIS: hint = "动作方向发生变化。请检查绑带是否移位，退出后重试。"; break;
+                        case TIMEOUT: hint = "本次试测已超时。请退出后重试。"; break;
+                        case TOO_FAST: hint = "动作太快，未能确认方向。请退出后重试。"; break;
+                        default: hint = "连接或佩戴设置已改变。请退出后重试。";
+                    }
             }
+            if (stage != GuidedHinge.Stage.FAILED && current.waiting()) hint = "等待两只设备同步…";
+            trialConfirm.setEnabled(current.ready());
             if (!hint.contentEquals(trialHint.getText())) trialHint.setText(hint);
             trialConfirm.setVisibility(stage == GuidedHinge.Stage.CONFIRM ? View.VISIBLE : View.GONE);
             if (stage != GuidedHinge.Stage.FAILED) trialHint.postDelayed(this, 150);
