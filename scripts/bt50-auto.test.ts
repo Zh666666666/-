@@ -47,6 +47,18 @@ test("prolonged departure invalidates tracking, including a long hold", () => {
   assert.equal(h.state, "drift");
 });
 
+test("continuous return waits 400 ms even with settling noise and a brief exit", () => {
+  const h = trained();
+  const completed: number[] = [];
+  const sequence = [20, 40, 25, 10, 1, 0.9, 1.6, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2];
+  sequence.forEach((degrees, i) => {
+    const at = 8100 + i * 100;
+    h.update(at, rest, pose(degrees));
+    if (h.completed) completed.push(at);
+  });
+  assert.deepEqual(completed, [9200]);
+});
+
 test("timeout works without a new packet", () => {
   const h = trained();
   assert.equal(h.tick(8200), "tracking");

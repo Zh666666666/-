@@ -28,6 +28,7 @@
     "simulate:hinge": "node --import tsx --test scripts/bt50-auto.test.ts && node --import tsx scripts/simulate-bt50.ts --shadow-only",
     "simulate:network": "node --import tsx scripts/simulate-network.ts",
     "simulate:wear": "node --import tsx scripts/simulate-wear.ts",
+    "simulate:align": "node --import tsx --test scripts/bt50-align.test.ts",
     "simulate:bt50": "node --import tsx scripts/simulate-bt50.ts",
     "simulate:rehab": "node --import tsx scripts/simulate-rehab.ts",
     "simulate:patients": "node --import tsx --test scripts/simulate-patients.ts",

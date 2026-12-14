@@ -19,6 +19,7 @@ export class AutoHinge {
   private extreme = 0;
   private peakAt = 0;
   private troughAt = 0;
+  private returnSince?: number;
   private cycleStart?: number;
   // One-update event. Only a full cycle bracketed by observed returns is summarized.
   completed?: { from: number; to: number; peakAt: number; relativePeak: number };
@@ -74,11 +75,14 @@ export class AutoHinge {
       if (value < -1.5) return this.reset("drift");
       if (this.cycleStart === undefined && Math.abs(value) <= 1.5) this.cycleStart = ms;
       if (this.returning) {
+        // Tiny changes to the minimum must not restart a continuous stay in the rest band.
+        if (Math.abs(value) <= 1.5) this.returnSince ??= ms;
+        else this.returnSince = undefined;
         if (value < this.extreme) {
           this.extreme = value;
           this.troughAt = ms;
         }
-        if (value - this.extreme >= 2 || (Math.abs(value) <= 1.5 && ms - this.troughAt >= 400)) {
+        if (value - this.extreme >= 2 || (this.returnSince !== undefined && ms - this.returnSince >= 400)) {
           if (this.extreme > 1.5) return this.reset("drift");
           if (this.cycleStart !== undefined && this.cycleStart < this.peakAt) {
             this.completed = { from: this.cycleStart, to: this.troughAt,
@@ -86,6 +90,7 @@ export class AutoHinge {
           }
           this.cycleStart = this.troughAt;
           this.returning = false;
+          this.returnSince = undefined;
           this.extreme = value;
         }
       } else {
@@ -97,6 +102,7 @@ export class AutoHinge {
           this.crown = this.extreme;
           this.troughAt = ms;
           this.returning = true;
+          this.returnSince = Math.abs(value) <= 1.5 ? ms : undefined;
           this.extreme = value;
         }
       }
