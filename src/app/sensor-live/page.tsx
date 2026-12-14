@@ -36,6 +36,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { endToEndLatency, isLivePair, isTrustedRealtimeSample, REFRESH_MS } from "@/lib/sensor-freshness";
 import { liveGuidance } from "@/lib/training-guidance";
+import { canAnalyzeSession, matchesAnalysisSession } from "@/lib/ai-evidence";
 import type { RehabMetrics } from "@/lib/rehab-metrics";
 import type {
   AiAnalysisItem,
@@ -47,6 +48,7 @@ import type {
 } from "@/lib/rehab";
 
 type LiveSnapshot = {
+  session?: { id: string; status: string } | null;
   patientId: string;
   updatedAt: string;
   sampleCount: number;
@@ -247,11 +249,9 @@ export default function SensorLivePage() {
   const [patientId, setPatientId] = useState<string | null>(null);
   const [patientName, setPatientName] = useState("康复患者");
   const [live, setLive] = useState<LiveSnapshot | null>(null);
-  const [analysis, setAnalysis] = useState<AiAnalysisItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<"CONNECTING" | "LIVE" | "FALLBACK">("CONNECTING");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -321,7 +321,7 @@ export default function SensorLivePage() {
         const latestAnalyses = Object.fromEntries(
           dashboard.patients.map((patient) => [
             patient.id,
-            dashboard.aiAnalyses.filter((item) => item.patientId === patient.id).at(-1) ?? null,
+            dashboard.aiAnalyses.find((item) => item.patientId === patient.id) ?? null,
           ]),
         ) as Record<string, AiAnalysisItem | null>;
         selectedPatientIdRef.current = selectedPatient.id;
@@ -329,7 +329,6 @@ export default function SensorLivePage() {
         setAnalysesByPatient(latestAnalyses);
         setPatientId(selectedPatient.id);
         setPatientName(selectedPatient.name);
-        setAnalysis(latestAnalyses[selectedPatient.id] ?? null);
       } catch (loadError) {
         if (!cancelled) {
           setError(loadError instanceof Error ? loadError.message : "实时看板加载失败");
@@ -424,26 +423,31 @@ export default function SensorLivePage() {
     }));
   }, [live?.clinicalRecords]);
 
+  const session = live?.patientId === patientId ? live?.session : null;
+  const analysisReady = session && live && canAnalyzeSession(session.status, live.metrics);
+  const report = patientId ? analysesByPatient[patientId] ?? null : null;
+  const analysis = matchesAnalysisSession(report, patientId, session?.id) ? report : null;
+
   async function runAnalysis() {
-    if (!patientId) return;
+    if (!patientId || !session || !analysisReady) return;
     setAnalyzing(true);
     setError(null);
-    setMessage(null);
 
     try {
       const response = await fetch("/api/ai-analyses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ patientId }),
+        body: JSON.stringify({ patientId, sessionId: session.id }),
       });
       const payload = (await response.json()) as AiAnalysisItem & { error?: string };
       if (!response.ok) {
         throw new Error(payload.error ?? "分析失败");
       }
-      setAnalysis(payload);
+      if (selectedPatientIdRef.current !== patientId) return;
+      if (!matchesAnalysisSession(payload, patientId, session.id)) throw new Error("分析结果与所选训练不匹配，请刷新页面。");
       setAnalysesByPatient((current) => ({ ...current, [patientId]: payload }));
-      setMessage(`分析完成（${payload.provider}），基于临床趋势记录，不含单传感器临时读数。`);
     } catch (analysisError) {
+      if (selectedPatientIdRef.current !== patientId) return;
       setError(analysisError instanceof Error ? analysisError.message : "分析失败");
     } finally {
       setAnalyzing(false);
@@ -472,8 +476,6 @@ export default function SensorLivePage() {
     setLive(null);
     setLastRefresh(null);
     setError(null);
-    setMessage(null);
-    setAnalysis(analysesByPatient[nextPatientId] ?? null);
     setPatientId(nextPatientId);
   }
 
@@ -545,7 +547,6 @@ export default function SensorLivePage() {
         </header>
 
         {error ? <StatusNotice tone="error">{error}</StatusNotice> : null}
-        {message ? <StatusNotice tone="success">{message}</StatusNotice> : null}
 
         <section className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]" aria-label="家属易懂实时状态">
           <Card className={`border-2 shadow-e1 ${urgentWarning ? "border-red-200 bg-red-50" : stable ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
@@ -917,20 +918,22 @@ export default function SensorLivePage() {
             <div>
               <CardTitle className="flex items-center gap-2 text-xl text-[#12211c]">
                 <BrainCircuit className="size-5 text-emerald-700" />
-                内置分析 API
+                本次训练分析
               </CardTitle>
-              <p className="mt-2 text-sm text-slate-500">仅在双传感器质量门通过后生成康复分析。</p>
+              <p className="mt-2 text-sm text-slate-500">
+                {analysisReady ? "本次训练已具备分析条件，结果供护理人员复核。"
+                  : session?.status === "ABORTED" ? "本次训练已中止，不能生成分析。"
+                  : !session ? "等待手机上传本次训练。"
+                  : live?.metrics.dataQuality.calibrationStatus !== "GOOD" ? "请先在手机上确认大腿和小腿的设备位置，并完成校准。"
+                  : "请检查两只设备是否同步，并确认已记录完整的弯曲和伸直动作。"}
+              </p>
             </div>
-            <Button disabled={!patientId || analyzing || !metrics?.clinicalEligible} onClick={runAnalysis}>
+            <Button disabled={!patientId || analyzing || !analysisReady} onClick={runAnalysis}>
               {analyzing ? <Loader2 className="size-4 animate-spin" /> : <BrainCircuit className="size-4" />}
               {analyzing ? "正在分析" : "运行分析"}
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm leading-6 text-slate-600">
-              调用 <code className="rounded bg-slate-100 px-1.5 py-0.5">POST /api/ai-analyses</code>
-              ，优先使用 HARDWARE 临床记录；无密钥时回退本地规则。分析结果会标明数据来源与可信边界。
-            </p>
             {analysis ? (
               <div className="space-y-3 rounded-2xl border border-[rgba(60,101,82,0.16)] bg-emerald-50/60 p-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -950,7 +953,7 @@ export default function SensorLivePage() {
                 </div>
               </div>
             ) : (
-              <p className="text-sm text-slate-500">尚未生成分析。有临床趋势后点击“运行内置分析”。</p>
+              <p className="text-sm text-slate-500">本次训练暂无分析报告。</p>
             )}
           </CardContent>
         </Card>

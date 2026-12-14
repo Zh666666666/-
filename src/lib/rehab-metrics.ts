@@ -86,6 +86,8 @@ type SynchronizedPair = {
   thighDeviceId: string | null;
   shankDeviceId: string | null;
   representative: SensorSampleItem;
+  thigh: SensorSampleItem;
+  shank: SensorSampleItem;
 };
 
 const round = (value: number, digits = 1) => {
@@ -184,6 +186,8 @@ function buildSynchronizedPairs(samples: SensorSampleItem[]) {
       thighDeviceId: thigh.deviceId,
       shankDeviceId: shank.deviceId,
       representative,
+      thigh,
+      shank,
     });
   }
 
@@ -330,6 +334,25 @@ function resolveProvenance(samples: SensorSampleItem[]): RehabMetrics["provenanc
   return sources.has("HARDWARE") ? "HARDWARE" : sources.has("DEMO") ? "DEMO" : "MIXED";
 }
 
+function orderedSamples(samples: SensorSampleItem[]) {
+  const seen = new Set<string>();
+  return samples.filter(s => {
+    const key = s.gatewaySampleId || s.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt));
+}
+
+export function evidencePairs(samples: SensorSampleItem[]) {
+  const pairs = buildSynchronizedPairs(orderedSamples(samples));
+  const count = Math.min(40, pairs.length);
+  return Array.from({ length: count }, (_, i) => {
+    const index = count === 1 ? 0 : Math.round(i * (pairs.length - 1) / (count - 1));
+    return [pairs[index].thigh, pairs[index].shank];
+  }).flat();
+}
+
 export function calculateRehabMetrics({
   patientId,
   samples,
@@ -341,15 +364,7 @@ export function calculateRehabMetrics({
   const target = clamp(targetFlexion ?? 110, 60, 150);
   const owners = new Set(samples.map(s => s.patientId));
   const owner = patientId ?? (owners.size === 1 ? samples[0].patientId : null);
-  const seen = new Set<string>();
-  const ordered = samples.filter(s => {
-    const key = s.gatewaySampleId || s.id;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).sort((a, b) => (
-    new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime()
-  ));
+  const ordered = orderedSamples(samples);
   const candidateAngles = ordered.filter((sample) => typeof sample.flexionAngle === "number");
   const synchronizedPairs = buildSynchronizedPairs(ordered);
   const confidences = synchronizedPairs.map((pair) => pair.confidence);

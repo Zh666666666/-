@@ -106,6 +106,7 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
     nursingRecords: nursingRecords.map(serializeNursingRecord),
     aiAnalyses: aiAnalyses.map((analysis) => ({
       id: analysis.id,
+      sessionId: analysis.sessionId,
       patientId: analysis.patientId,
       patientName: analysis.patientName,
       flexionAngle: analysis.flexionAngle,
