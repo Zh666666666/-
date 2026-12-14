@@ -292,19 +292,19 @@ function detectPossibleFallImpact(samples: SensorSampleItem[]) {
 
   for (let start = 0; start < hardware.length; start += 1) {
     if ((hardware[start].acceleration as number) >= 0.8) continue;
-    const window = [];
+    const window: typeof hardware = [];
     for (let i = start; i < hardware.length && hardware[i].at - hardware[start].at <= 1200; i++) {
       if (hardware[i].stream === hardware[start].stream) window.push(hardware[i]);
     }
     if (window.length < 3) continue;
     const lowIndex = window.findIndex((sample) => (sample.acceleration as number) < 0.8);
     if (lowIndex < 0) continue;
-    const impactIndex = window.findIndex((sample, index) => (
-      index > lowIndex && (sample.acceleration as number) >= 3
+    const impactIndex = window.findIndex((sample) => (
+      sample.at > window[lowIndex].at && (sample.acceleration as number) >= 3
     ));
     if (impactIndex < 0) continue;
     const rotationIndex = window.findIndex((sample, index) => (
-      index >= impactIndex && (sample.angularVelocity as number) >= 500
+      (index === impactIndex || sample.at > window[impactIndex].at) && (sample.angularVelocity as number) >= 500
     ));
     if (rotationIndex < 0) continue;
 

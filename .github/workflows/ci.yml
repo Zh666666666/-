@@ -23,6 +23,7 @@ jobs:
       - run: npm run simulate:hinge
       - run: npm run simulate:wear
       - run: npm run simulate:align
+      - run: npm run simulate:timing
       - run: npm run simulate:bt50
 
   audit:

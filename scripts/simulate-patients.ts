@@ -44,6 +44,35 @@ for (const patch of [{ deviceId: "replacement" }, { sessionId: "other" }, { pati
   { placementRevision: 3 }]) test("reject stitched impact " + JSON.stringify(patch), () => {
   assert.ok(!evaluate([], impact(patch)).warnings.some(w => w.code === "POSSIBLE_FALL_IMPACT"));
 });
+test("impact review across rates: positive, missing, reversed and simultaneous signals", () => {
+  let hits = 0, missed = 0, correctRejects = 0, falseAlerts = 0;
+  for (const hz of [10, 20, 50]) {
+    for (const seed of [1, 2, 3, 4]) {
+      for (const kind of ["impact", "same-frame", "normal", "missing", "reversed", "same-time", "tied-rotation", "timeout"]) {
+        const samples = motion(hz, 3, 110, seed);
+        const i = 2 * hz + seed;
+        const [a, b, c] = [samples[i], samples[i+2], samples[i+4]];
+        if (kind !== "normal") {
+          a.az = 0.3;
+          b.az = 3.2;
+          c.gx = 600;
+          if (kind === "missing") b.az = 1;
+          if (kind === "reversed") [a.az, b.az] = [b.az, a.az];
+          if (kind === "same-time") b.recordedAt = a.recordedAt;
+          if (kind === "same-frame") { b.gx = 600; c.gx = 0; }
+          if (kind === "tied-rotation") c.recordedAt = b.recordedAt;
+          if (kind === "timeout") c.recordedAt = new Date(Date.parse(a.recordedAt) + 1201).toISOString();
+        }
+        const warned = evaluate([], samples).warnings.some(w => w.code === "POSSIBLE_FALL_IMPACT");
+        if (kind === "impact" || kind === "same-frame") {
+          if (warned) hits++; else missed++;
+        } else if (warned) falseAlerts++;
+        else correctRejects++;
+      }
+    }
+  }
+  assert.deepEqual({ hits, missed, correctRejects, falseAlerts }, { hits: 24, missed: 0, correctRejects: 72, falseAlerts: 0 });
+});
 test("valid impact is a review signal", () => {
   const m = evaluate([], impact());
   assert.equal(m.risk.level, "HIGH");
