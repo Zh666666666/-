@@ -22,7 +22,7 @@ function sequence(hz: number, peak: number, offset: number, mount: number, mode:
   const previous: Quaternion[] = [];
   const calibration = [0, 35, 0, 50];
   for (let i = -calibration.length; i <= 12 * hz; i++) {
-    if (i === 0) inputs.push("reset");
+    if (i === 0) inputs.push("train");
     const phase = Math.PI * i / (2 * hz);
     const pulse = i < 0 ? 0 : (1 - Math.cos(phase)) / 2;
     const truth = i < 0 ? calibration[i + calibration.length] : peak * pulse;
@@ -74,7 +74,7 @@ function replay() {
   const src = "mobile-gateway-android/app/src/main/java/cn/tkarehab/gateway/";
   try {
     execFileSync("javac", ["-d", dir, src + "KneeAngleCalculator.java",
-      src + "SoftwareZeroCalibration.java", "scripts/Bt50Replay.java"]);
+      src + "SoftwareZeroCalibration.java", "scripts/CalibratedHinge.java", "scripts/Bt50Replay.java"]);
     return execFileSync("java", ["-cp", dir, "cn.tkarehab.gateway.Bt50Replay"], {
       input: inputs.join("\n") + "\n", encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
     }).trim().split(/\r?\n/);
@@ -113,14 +113,14 @@ const report = cases.map(({ name, events }) => {
   const hinge = new Hinge(rest, [first, relative()]);
   const change: Quaternion[] = [];
   let maxError = 0, referenceError = 0;
-  const shadow: number[] = [];
+  const shadow: (number | null)[] = [];
   // Fixed simulated bracket specification, not derived from the training trajectory.
   const bracket = new Vector3(0, -1, 0).applyAxisAngle(z, -27 * rad);
   const auto = new AutoHinge(bracket);
   const unknown = new AutoHinge(null);
   const tracked: { ms: number; value: number; truth: number }[] = [];
   const samples = events.slice(8).map(({ side, ms, truth }, index): SensorSampleItem => {
-    const [raw, pitch, angle, confidence, single] = decoded[cursor++].split("|");
+    const [raw, pitch, angle, confidence, single, java] = decoded[cursor++].split("|");
     const values = JSON.parse(raw) as number[];
     const [ax, ay, az, gx, gy, gz, roll, , yaw] = values;
     assert.ok(Math.abs(Math.hypot(ax, ay, az) - 1) < 0.001);
@@ -128,7 +128,10 @@ const report = cases.map(({ name, events }) => {
     auto.tick(ms);
     const measured = change[1] ? hinge.measure(change[0].clone().invert().multiply(change[1])) : 0;
     assert.ok(measured !== null);
-    shadow.push(Math.max(0, measured));
+    const estimate = java === "null" ? null : Number(java);
+    if (single === "true") assert.equal(estimate, null, name + " stale or missing peer");
+    else assert.ok(estimate !== null && Math.abs(estimate - measured) < 1e-6, name + " Java parity at " + ms);
+    shadow.push(estimate === null ? null : Math.max(0, estimate));
     // Compare only same-tick pairs. The web calculation below receives both asynchronous streams.
     if (side) {
       const value = auto.update(ms, change[0], change[1]);
@@ -169,6 +172,7 @@ const report = cases.map(({ name, events }) => {
     assert.ok(tracked[0].ms > 7000, name);
   }
   if (negative) {
+    assert.equal(candidate.training.activeDurationSeconds, 0, name);
     assert.equal(candidate.training.repetitions, 0, name);
     assert.equal(candidate.risk.score, null, name);
     if (name === "still") {
@@ -182,11 +186,15 @@ const report = cases.map(({ name, events }) => {
     }
   } else {
     assert.equal(candidate.training.repetitions, 3, name);
+    assert.ok(Math.abs((candidate.rom.peakFlexion ?? 0) - peak) < 2, name);
+    assert.ok(Math.abs((candidate.training.activeDurationSeconds ?? 0) - 11) <= 1, name);
+    assert.equal(candidate.risk.level, peak === 110 ? "STABLE" : "WATCH", name);
     assert.ok(Math.abs((candidate.rom.value ?? 0) - peak) <= 3, name);
   }
   return { name, frames: samples.length, maxError: +maxError.toFixed(3),
     auto: auto.state, held: held.length,
     shadowROM: candidate.rom.value, shadowReps: candidate.training.repetitions,
+    seconds: candidate.training.activeDurationSeconds, peak: candidate.rom.peakFlexion, shadowRisk: candidate.risk.level,
     referenceError: +referenceError.toFixed(3), rom: m.rom.value, reps: m.training.repetitions,
     risk: m.risk.level, accurate: maxError < 0.1 && (negative || name === "drop" ||
       (m.training.repetitions === 3 && Math.abs((m.rom.value ?? 0) - peak) <= 3)) };

@@ -251,21 +251,27 @@ function countRepetitions(angles: number[]) {
   return repetitions;
 }
 
-function calculateActiveDuration(samples: SensorSampleItem[]) {
-  if (samples.length < 2) return 0;
+function calculateActiveDuration(segment: SynchronizedPair[]) {
+  if (segment.length < 2) return 0;
+  // Whole-leg rotation can have high gyro readings with no change in knee angle.
+  const raw = segment.map(pair => pair.flexionAngle);
+  const angles = movingMedian(raw);
+  // A three-point median flattens genuine turnarounds on sparse streams.
+  // Restore a peak/valley only when both flanks continue over two intervals.
+  for (let i = 2; i + 2 < raw.length; i++) {
+    const before = raw[i] - raw[i - 1];
+    const after = raw[i + 1] - raw[i];
+    if (before * after < 0 && before * (raw[i - 1] - raw[i - 2]) > 0
+      && after * (raw[i + 2] - raw[i + 1]) > 0) angles[i] = raw[i];
+  }
   let activeMs = 0;
-
-  for (let index = 1; index < samples.length; index += 1) {
-    const previous = samples[index - 1];
-    const current = samples[index];
-    const deltaMs = new Date(current.recordedAt).getTime() - new Date(previous.recordedAt).getTime();
-    if (deltaMs <= 0 || deltaMs > 2_000) continue;
-
-    const angleMotion = typeof previous.flexionAngle === "number" && typeof current.flexionAngle === "number"
-      ? Math.abs(current.flexionAngle - previous.flexionAngle)
-      : 0;
-    const gyro = vectorMagnitude(current.gx, current.gy, current.gz) ?? 0;
-    if (angleMotion >= 2 || gyro >= 10) activeMs += deltaMs;
+  let start = 0;
+  for (let end = 1; end < segment.length; end++) {
+    const ms = segment[end].at - segment[start].at;
+    if (ms < 100) continue;
+    const speed = Math.abs(angles[end] - angles[start]) * 1000 / ms;
+    if (ms <= 2000 && speed >= 10 && speed <= 300) activeMs += ms;
+    start = end;
   }
 
   return activeMs / 1000;
@@ -346,12 +352,6 @@ export function calculateRehabMetrics({
   ));
   const candidateAngles = ordered.filter((sample) => typeof sample.flexionAngle === "number");
   const synchronizedPairs = buildSynchronizedPairs(ordered);
-  const pairedSamples = synchronizedPairs.map((pair) => ({
-    ...pair.representative,
-    recordedAt: new Date(pair.at).toISOString(),
-    flexionAngle: pair.flexionAngle,
-    confidence: pair.confidence,
-  }));
   const confidences = synchronizedPairs.map((pair) => pair.confidence);
   const latestTimestamp = ordered.at(-1)?.recordedAt;
   const freshnessSeconds = latestTimestamp
@@ -368,15 +368,22 @@ export function calculateRehabMetrics({
   const pairGapP95Ms = quantile(synchronizedPairs.map((pair) => pair.gapMs), 0.95);
   const calibrationStatus = resolveCalibrationStatus(calibration, synchronizedPairs);
   let repetitionsBeforeGate = 0;
-  let segment: number[] = [];
-  for (const [i, pair] of synchronizedPairs.entries()) {
-    if (i && pair.at - synchronizedPairs[i - 1].at > 2000) {
-      repetitionsBeforeGate += countRepetitions(segment);
-      segment = [];
-    }
-    segment.push(pair.flexionAngle);
+  let activeSeconds = 0;
+  let segment: SynchronizedPair[] = [];
+  function finishSegment() {
+    repetitionsBeforeGate += countRepetitions(segment.map(pair => pair.flexionAngle));
+    activeSeconds += calculateActiveDuration(segment);
+    segment = [];
   }
-  repetitionsBeforeGate += countRepetitions(segment);
+  for (const [i, pair] of synchronizedPairs.entries()) {
+    const prev = synchronizedPairs[i - 1];
+    if (prev && (pair.at - prev.at > 2000 || pair.thighDeviceId !== prev.thighDeviceId
+      || pair.shankDeviceId !== prev.shankDeviceId || pair.representative.patientId !== prev.representative.patientId
+      || pair.representative.sessionId !== prev.representative.sessionId
+      || pair.representative.placementRevision !== prev.representative.placementRevision)) finishSegment();
+    segment.push(pair);
+  }
+  finishSegment();
   const reasonCodes: string[] = [];
   if (patientId && samples.some(s => s.patientId !== patientId)) reasonCodes.push("PATIENT_MISMATCH");
   if (ordered.some(s => !(Date.parse(s.recordedAt) <= now.getTime()))) reasonCodes.push("INVALID_CAPTURE_TIME");
@@ -413,7 +420,7 @@ export function calculateRehabMetrics({
   const minimumFlexion = hasObservableMeasurement ? quantile(angles, 0.05) : null;
   const peakFlexion = hasObservableMeasurement ? quantile(angles, 0.95) : null;
   const rom = minimumFlexion !== null && peakFlexion !== null ? Math.max(0, peakFlexion - minimumFlexion) : null;
-  const activeDurationSeconds = hasObservableMeasurement ? calculateActiveDuration(pairedSamples) : null;
+  const activeDurationSeconds = hasObservableMeasurement ? activeSeconds : null;
   const repetitions = hasObservableMeasurement ? repetitionsBeforeGate : null;
   const cadence = repetitions !== null && activeDurationSeconds !== null && activeDurationSeconds >= 10
     ? repetitions / (activeDurationSeconds / 60)
@@ -550,7 +557,7 @@ export function calculateRehabMetrics({
       repetitions,
       activeDurationSeconds: activeDurationSeconds === null ? null : round(activeDurationSeconds, 0),
       cadencePerMinute: cadence === null ? null : round(cadence),
-      formula: "三点中值滤波后，以动态幅度阈值识别完整屈伸周期；活动时间仅累计相邻2秒内角度变化≥2°或角速度≥10°/s。",
+      formula: "双路膝角经三点中值滤波后识别完整屈伸；按不重叠的 0.1 至 2 秒窗口累计膝角变化速度为 10 至 300°/秒的时间。单独转动设备不作为计时依据。",
     },
     trend: {
       recentFlexion: recentFlexion === null ? null : round(recentFlexion),
