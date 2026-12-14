@@ -1,6 +1,6 @@
 package cn.tkarehab.gateway;
 
-// JVM replay only: the release app cannot use these estimates as patient data.
+// Diagnostic projection only; never substitute for a patient measurement.
 final class MotionShadow {
     static final class Clock {
         private final int period;

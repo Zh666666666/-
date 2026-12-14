@@ -53,8 +53,8 @@ final class PlatformGateway {
     private final Map<String, String> sessionIds = new ConcurrentHashMap<>();
     private final ScheduledExecutorService previewWorker = Executors.newSingleThreadScheduledExecutor();
     private volatile PreviewWindow<JSONObject> preview = new PreviewWindow<>();
-    private final Map<SensorPlacement, TimedPitch> latestPitch =
-            Collections.synchronizedMap(new EnumMap<>(SensorPlacement.class));
+    // Generic straps do not establish a known mechanical axis.
+    private volatile MotionWindow motion = new MotionWindow(false);
     private final Map<SensorPlacement, CalibrationBaseline> calibrationBaselines =
             Collections.synchronizedMap(new EnumMap<>(SensorPlacement.class));
     private final Set<Long> completionPendingRevisions = new HashSet<>();
@@ -102,7 +102,7 @@ final class PlatformGateway {
         this.patientId = patientId;
         this.bearerToken = bearerToken;
         sessionIds.remove(patientId);
-        latestPitch.clear();
+        resetMotion();
         this.startRequested = true;
         unsavedSamples = 0;
         this.active = false;
@@ -137,7 +137,6 @@ final class PlatformGateway {
                 completionPendingRevisions.add(revisionToComplete);
                 scheduleKnownSessionsForCompletion(revisionToComplete);
                 persistPendingState();
-                latestPitch.clear();
                 listener.onStatus(
                         "训练已停止接收新帧；正在补传结束前已加密保存的 " + queue.size() + " 条数据。"
                 );
@@ -154,7 +153,12 @@ final class PlatformGateway {
         return active && !accepting;
     }
 
+    void resetMotion() {
+        motion = new MotionWindow(false);
+    }
+
     void onPlacementRevisionChanged(long revision) {
+        resetMotion();
         preview = new PreviewWindow<>();
         long previousRevision = currentPlacementRevision;
         currentPlacementRevision = revision;
@@ -164,7 +168,6 @@ final class PlatformGateway {
                 scheduleKnownSessionsForCompletion(previousRevision);
                 persistPendingState();
             }
-            latestPitch.clear();
             calibrationBaselines.clear();
             listener.onStatus(
                     "佩戴位置版本已更新为 " + revision
@@ -187,10 +190,10 @@ final class PlatformGateway {
             return;
         }
         String targetPatientId = patientId;
+        MotionWindow window = motion;
         PreviewWindow<JSONObject> lane = preview;
         captureWorker.execute(() -> {
             try {
-                latestPitch.put(sample.placement, new TimedPitch(sample.recordedAtMs, sample.pitch));
                 if (sample.softwareZero.calibrated) {
                     calibrationBaselines.put(
                             sample.placement,
@@ -201,17 +204,10 @@ final class PlatformGateway {
                 JSONObject payload = sample.toUploadJson();
                 payload.put("patientId", targetPatientId);
                 payload.put("source", "HARDWARE");
-                TimedPitch thigh = latestPitch.get(SensorPlacement.THIGH);
-                TimedPitch shank = latestPitch.get(SensorPlacement.SHANK);
-                KneeAngleCalculator.Result angle = null;
-                if (thigh != null && shank != null) {
-                    angle = KneeAngleCalculator.calculate(
-                            thigh.recordedAtMs,
-                            thigh.pitch,
-                            shank.recordedAtMs,
-                            shank.pitch
-                    );
-                }
+                KneeAngleCalculator.Result angle = window.accept(
+                        sample.placement == SensorPlacement.THIGH, sample.gatewayDeviceId,
+                        sample.placementRevision, sample.recordedAtMs, sample.pitch,
+                        sample.rawRoll, sample.rawPitch, sample.rawYaw);
                 if (angle == null) {
                     angle = KneeAngleCalculator.provisionalFromSingle(sample.pitch);
                 }
@@ -867,16 +863,6 @@ final class PlatformGateway {
         HttpStatusException(int status, String message) {
             super(message);
             this.status = status;
-        }
-    }
-
-    private static final class TimedPitch {
-        final long recordedAtMs;
-        final double pitch;
-
-        TimedPitch(long recordedAtMs, double pitch) {
-            this.recordedAtMs = recordedAtMs;
-            this.pitch = pitch;
         }
     }
 

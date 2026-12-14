@@ -158,6 +158,7 @@ public final class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void onConnectionChanged(String address, boolean connected) {
+                    if (platformGateway != null) platformGateway.resetMotion();
                     runOnUiThread(() -> handleConnectionChanged(address, connected));
                 }
 
@@ -187,6 +188,7 @@ public final class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void onSoftwareZeroApplied(SensorPlacement placement) {
+                    if (platformGateway != null) platformGateway.resetMotion();
                     runOnUiThread(() -> {
                         if (placement == SensorPlacement.THIGH) {
                             thighPanel.showSoftwareZero();

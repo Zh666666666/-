@@ -39,7 +39,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
     private final Map<String, BluetoothDevice> discoveredDevices = new HashMap<>();
     private final Map<String, SensorPlacement> placements = new HashMap<>();
     private final Map<String, Long> captureSequences = new HashMap<>();
-    private final Map<String, RawAttitude> latestRawAttitudes = new HashMap<>();
+    private final Map<String, RawAttitude> latestRawAttitudes = new java.util.concurrent.ConcurrentHashMap<>();
     private final SharedPreferences calibrationPreferences;
     private long placementRevision;
     private boolean waitingForPermissions;
@@ -187,6 +187,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
             deviceManager.RemoveDevice(address);
         }
         SensorPlacement previousPlacement = placements.get(address);
+        latestRawAttitudes.remove(address);
         placements.put(address, placement);
         if (previousPlacement != placement) {
             placementRevision += 1L;
@@ -311,6 +312,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
 
     @Override
     public void OnStatusChange(String address, boolean connected) {
+        if (address != null) latestRawAttitudes.remove(address);
         listener.onConnectionChanged(address, connected);
     }
 

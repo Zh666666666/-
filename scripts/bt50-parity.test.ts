@@ -43,7 +43,8 @@ test("Java and TypeScript agree on estimates, rejection and recovery boundaries"
   const dir = mkdtempSync(join(tmpdir(), "motion-parity-"));
   try {
     execFileSync("javac", ["-d", dir, "scripts/MotionReplay.java",
-      "mobile-gateway-android/app/src/test/java/cn/tkarehab/gateway/MotionShadow.java"]);
+      ...["MotionShadow", "MotionWindow", "KneeAngleCalculator"].map(name =>
+        "mobile-gateway-android/app/src/main/java/cn/tkarehab/gateway/" + name + ".java")]);
     const count = execFileSync("java", ["-cp", dir, "cn.tkarehab.gateway.MotionReplay"],
       { input: lines.join("\n"), encoding: "utf8" });
     assert.equal(Number(count), expected);
