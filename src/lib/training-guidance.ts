@@ -26,6 +26,12 @@ export function liveGuidance(metrics: RehabMetrics | null, synced: boolean, hasS
       action: impact ? "请确认有无跌倒或不适，并将情况反馈给护士。" : "请把本次记录和家人的实际感受一起反馈给护士。",
     };
   }
+  if (synced && metrics?.dataQuality.reasonCodes.includes("CALLBACK_DRIFT")) return {
+    tone: "waiting",
+    title: "两只设备的记录逐渐错开了",
+    detail: "手机收到数据的节奏不一致，本次暂不评分。这不代表训练出了问题。",
+    action: "请结束本次记录，重新连接两只设备后再开始。",
+  };
   if (synced && metrics?.dataQuality.measurementStatus === "SETUP_REQUIRED") {
     if (metrics.dataQuality.reasonCodes.includes("RETURN_SHIFT")) return {
       tone: "waiting",

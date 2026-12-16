@@ -90,6 +90,7 @@ const qualityReasonLabels: Record<string, string> = {
   TOO_FEW_SYNCHRONIZED_PAIRS: "两只传感器同时采集的数据还不够",
   OBSERVATION_TOO_SHORT: "训练时间太短，请继续完成至少一次完整屈伸",
   PAIR_SYNC_FAILED: "两只传感器的时间没有对齐，请检查连接后重新训练",
+  CALLBACK_DRIFT: "两路蓝牙回调节奏持续偏离，已暂停统计。请重新连接并开始新记录",
   IRREGULAR_SAMPLING: "采集出现明显中断，请保持手机与传感器连接",
   IMPLAUSIBLE_MOTION: "动作变化超出可信范围，请检查传感器是否松动",
   NO_COMPLETE_MOVEMENT_CYCLE: "尚未识别到一次完整屈伸",

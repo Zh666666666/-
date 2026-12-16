@@ -1,5 +1,6 @@
 import { measurementIssue } from "./measurement-version";
 import { poseIssue } from "./pose-consistency";
+import { callbackDrift } from "./callback-drift";
 import type { KneeDataPoint, SensorSampleItem } from "@/lib/rehab";
 
 export type MetricRiskLevel = "INSUFFICIENT_DATA" | "STABLE" | "WATCH" | "HIGH";
@@ -366,7 +367,9 @@ function orderedSamples(samples: SensorSampleItem[]) {
 
 export function evidencePairs(samples: SensorSampleItem[]) {
   if (measurementIssue(samples)) return [];
-  const pairs = buildSynchronizedPairs(orderedSamples(samples));
+  const ordered = orderedSamples(samples);
+  if (callbackDrift(ordered)) return [];
+  const pairs = buildSynchronizedPairs(ordered);
   if (poseIssue(pairs)) return [];
   const count = Math.min(40, pairs.length);
   return Array.from({ length: count }, (_, i) => {
@@ -391,6 +394,7 @@ export function calculateRehabMetrics({
   const issue = measurementIssue(samples, calibration ? calibration.baseline ?? null : undefined);
   const synchronizedPairs = issue ? [] : buildSynchronizedPairs(ordered);
   const poseProblem = poseIssue(synchronizedPairs);
+  const drifting = !issue && callbackDrift(ordered);
   const confidences = synchronizedPairs.map((pair) => pair.confidence);
   const latestTimestamp = ordered.at(-1)?.recordedAt;
   const freshnessSeconds = latestTimestamp
@@ -430,6 +434,7 @@ export function calculateRehabMetrics({
   const reasonCodes: string[] = [];
   if (issue) reasonCodes.push(issue);
   if (poseProblem) reasonCodes.push(poseProblem);
+  if (drifting) reasonCodes.push("CALLBACK_DRIFT");
   if (returnShift) reasonCodes.push("RETURN_SHIFT");
   if (!calibration && synchronizedPairs[0]?.thigh.angleVersion) reasonCodes.push("CALIBRATION_MISSING");
   if (patientId && samples.some(s => s.patientId !== patientId)) reasonCodes.push("PATIENT_MISMATCH");
@@ -459,12 +464,13 @@ export function calculateRehabMetrics({
   const clinicalEligible = reasonCodes.length === 0;
   const measurementStatus: MeasurementStatus = clinicalEligible
     ? "READY"
+    : drifting ? "TECHNICAL_ISSUE"
     : issue || poseProblem || returnShift || reasonCodes.includes("CALIBRATION_MISSING") ? "SETUP_REQUIRED"
     : synchronizedPairs.length < 6 || observationSeconds < 3 || repetitionsBeforeGate < 1
         ? "COLLECTING"
         : "TECHNICAL_ISSUE";
   const angles = synchronizedPairs.map((pair) => pair.flexionAngle);
-  const hasObservableMeasurement = !poseProblem && !returnShift && synchronizedPairs.length >= 2 && observationSeconds >= 1;
+  const hasObservableMeasurement = !drifting && !poseProblem && !returnShift && synchronizedPairs.length >= 2 && observationSeconds >= 1;
   const minimumFlexion = hasObservableMeasurement ? quantile(angles, 0.05) : null;
   const peakFlexion = hasObservableMeasurement ? quantile(angles, 0.95) : null;
   const rom = minimumFlexion !== null && peakFlexion !== null ? Math.max(0, peakFlexion - minimumFlexion) : null;
