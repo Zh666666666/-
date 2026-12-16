@@ -82,6 +82,7 @@ const qualityReasonLabels: Record<string, string> = {
   ZERO_CHANGED: "本次记录中的归零设置发生变化，请归零后重新开始训练",
   BASELINE_CHANGED: "设备读数与本次归零记录不匹配，请核对设备后重新训练",
   POSE_DISAGREEMENT: "两只设备的相对转动与估算膝角不一致，已暂停统计",
+  RETURN_SHIFT: "连续三次回位角度向同一方向变化，累计超过 6°，请核对动作与佩戴",
   POSE_ZERO_REQUIRED: "缺少设备起始位置，请先给两只设备归零",
   POSE_INCOMPLETE: "缺少完整的三轴姿态读数，请检查两只设备的连接",
   CALIBRATION_MISMATCHED: "归零记录与当前大腿/小腿分配不一致，请重新归零",

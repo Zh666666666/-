@@ -31,6 +31,11 @@ test("reordered replay requires one algorithm and one matching zero per leg", ()
     samples: frames, clinicalRecords: [], calibration: { ...calibration, baseline: record }, now: new Date(epoch + 12010),
   });
   const good = evaluate([...versioned, ...versioned].reverse());
+  const oneCycle = versioned.slice(0, 402);
+  const interrupted = oneCycle.filter(s => Math.abs(Date.parse(s.recordedAt) - epoch - 2000) > 200);
+  assert.equal(evaluate(oneCycle).training.repetitions, 1);
+  assert.equal(evaluate(interrupted).training.repetitions, 0);
+  assert.equal(evaluate(interrupted).risk.score, null);
   const noPose = versioned.map(s => ({ ...s, yaw: null }));
   for (const broken of [noPose, versioned.map(s => ({ ...s, pitch: 0, roll: 0 }))]) {
     const rejected = evaluate(broken);

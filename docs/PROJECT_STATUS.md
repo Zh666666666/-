@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-16：修复大腿高频导致的抢配，新增不同采样率、相位、扰动和偏移的 250 段回放。新版断点分段，连续回位偏移时暂停汇总并提示核对。
+
 2026-12-16：锁文件中三个间接开发依赖 semver 6.3.1 升至 6.3.2，未调整审计级别。
 
 2026-12-16：新版双路上传新增相对姿态交叉核对，矛盾时暂停训练统计、风险分及自动 AI 请求；单点趋势独立核对。安卓试测单侧断流在收帧时也会超时。量化帧回放已覆盖实际 GuidedHinge。
@@ -204,6 +206,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 
 ## 当前状态
 
+2026-12-16：正常 50 段计次与 ROM 在模拟容差内，同轴偏移 50 段暂停评分。时间漂移 50 段中 30 段超差仍获准，未达标。a10697c 云端依赖审计、数据库、构建和 Android 通过，正式测角六项阻断未解除。
+
 2026-12-16：0758cff 的 GitHub Actions 49712409473 数据库测试及应用构建步骤通过，build 最后因独立审计失败而阻断。Android 49712409485 通过。锁文件更新后本地审计通过，正式测角基线仍阻断。
 
 2026-12-16：11 组模拟中，六组错误读数被新版网页核对拒绝，三档标准屈伸保留计次。拒判不是修正角度；正式 Android pitch 差仍有六个阻断，旧版无标签输入不具备此保护。未部署、未实机。上一轮 bd3449d 的 PostgreSQL 及 Android CI 已通过。
@@ -303,7 +307,7 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
 
 ## 下一步任务
 
-复核新锁文件在 CI 的安装和审计结果；继续姿态误判与误拒验证。
+优先解决回调时钟漂移的 30 段漏拒，增加可独立验证的采样时间来源及沿轴缓慢偏移对照；暂不部署。
 
 优先用不同相位、噪声、持续漂移测试三维核对误拒与漏拒，验证独立方向校准的失效条件。实机参考角度、真实断网、重启及长时间采集仍待验证。
 
@@ -1189,6 +1193,8 @@ onClick / fetch / useState / disabled 变更）。
 2026-12-16：npm test、npx tsc --noEmit、npm run lint、npm run build、npm run simulate:hinge、Android verify-debug.ps1 -SkipSdkSync（43 测试、Lint、APK）通过。正式 simulate:bt50 六项基线仍失败；新增 PostgreSQL 矛盾训练不触发 AI 的用例交 CI 验证。详见 docs/SIMULATION.md。
 
 2026-12-16：按审计 GHSA-rfgr-cjwv-66j6 更新 semver 6.x；npm audit --audit-level=moderate 报 0，npm ci --ignore-scripts 后核对三处安装均为 6.3.2，npm run db:generate 成功。
+
+2026-12-16：npm test（含 simulate:pose）、simulate:hinge、npx tsc --noEmit、npm run lint、npm run build 通过，时间漂移回归仅锁定上限，详见 docs/SIMULATION.md。
 
 ## Agent 更新规则
 

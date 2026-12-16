@@ -27,6 +27,12 @@ export function liveGuidance(metrics: RehabMetrics | null, synced: boolean, hasS
     };
   }
   if (synced && metrics?.dataQuality.measurementStatus === "SETUP_REQUIRED") {
+    if (metrics.dataQuality.reasonCodes.includes("RETURN_SHIFT")) return {
+      tone: "waiting",
+      title: "几次动作回到的位置不同",
+      detail: "可能是每次动作幅度不同，也可能是设备位置变了。暂时不评分。",
+      action: "请核对绑带和起始姿势，不必刻意伸直。若调整了设备，请重新归零并开始新记录。",
+    };
     const mismatch = metrics.dataQuality.reasonCodes.includes("POSE_DISAGREEMENT");
     return {
       tone: "waiting",

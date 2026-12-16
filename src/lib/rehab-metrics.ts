@@ -153,36 +153,38 @@ function buildSynchronizedPairs(samples: SensorSampleItem[]) {
   ));
   const thighs = eligible.filter((sample) => sample.placement === "THIGH");
   const shanks = eligible.filter((sample) => sample.placement === "SHANK");
-  const usedShanks = new Set<number>();
-  let first = 0;
   const pairs: SynchronizedPair[] = [];
-
-  for (const thigh of thighs) {
-    const thighAt = new Date(thigh.recordedAt).getTime();
-    let bestIndex = -1;
-    let bestGap = Number.POSITIVE_INFINITY;
-
-    while (first < shanks.length && Date.parse(shanks[first].recordedAt) < thighAt - 200) first++;
-    for (let index = first; index < shanks.length; index++) {
-      const shank = shanks[index];
-      const delta = Date.parse(shank.recordedAt) - thighAt;
-      if (delta > 200) break;
-      if (usedShanks.has(index) || !thigh.deviceId || !shank.deviceId || thigh.deviceId === shank.deviceId) continue;
-      if (thigh.patientId !== shank.patientId || thigh.sessionId !== shank.sessionId || thigh.placementRevision !== shank.placementRevision) continue;
-      const gap = Math.abs(delta);
-      if (gap < bestGap) {
-        bestGap = gap;
-        bestIndex = index;
-      }
+  let i = 0, j = 0;
+  // Mutual nearest neighbours, ordered and one-to-one. A faster stream must
+  // not reserve the next slow sample while a closer reading is still ahead.
+  while (i < thighs.length && j < shanks.length) {
+    const thigh = thighs[i], shank = shanks[j];
+    const thighAt = Date.parse(thigh.recordedAt);
+    const shankAt = Date.parse(shank.recordedAt);
+    const bestGap = Math.abs(thighAt - shankAt);
+    if (thighAt < shankAt && i + 1 < thighs.length
+      && Math.abs(Date.parse(thighs[i + 1].recordedAt) - shankAt) < bestGap) {
+      i++;
+      continue;
     }
-
-    if (bestIndex < 0 || bestGap > 200) continue;
-    const shank = shanks[bestIndex];
-    usedShanks.add(bestIndex);
+    if (shankAt < thighAt && j + 1 < shanks.length
+      && Math.abs(Date.parse(shanks[j + 1].recordedAt) - thighAt) < bestGap) {
+      j++;
+      continue;
+    }
+    if (bestGap > 200 || !thigh.deviceId || !shank.deviceId || thigh.deviceId === shank.deviceId
+      || thigh.patientId !== shank.patientId || thigh.sessionId !== shank.sessionId
+      || thigh.placementRevision !== shank.placementRevision) {
+      if (thighAt <= shankAt) i++;
+      else j++;
+      continue;
+    }
+    i++;
+    j++;
     // The gateway recomputes on each arrival. The earlier estimate can still use the previous peer frame.
-    const representative = Date.parse(shank.recordedAt) >= thighAt ? shank : thigh;
+    const representative = shankAt >= thighAt ? shank : thigh;
     pairs.push({
-      at: Math.max(thighAt, new Date(shank.recordedAt).getTime()),
+      at: Math.max(thighAt, shankAt),
       gapMs: bestGap,
       flexionAngle: representative.flexionAngle as number,
       confidence: Math.min(thigh.confidence as number, shank.confidence as number),
@@ -194,7 +196,7 @@ function buildSynchronizedPairs(samples: SensorSampleItem[]) {
     });
   }
 
-  return pairs.sort((a, b) => a.at - b.at);
+  return pairs;
 }
 
 function samplingRegularity(pairs: SynchronizedPair[]) {
@@ -234,28 +236,43 @@ function resolveCalibrationStatus(
 }
 
 function countRepetitions(angles: number[]) {
-  if (angles.length < 5) return 0;
+  const returns: number[] = [];
+  if (angles.length < 5) return { repetitions: 0, returns };
   const smoothed = movingMedian(angles);
   const low = quantile(smoothed, 0.1) ?? 0;
   const high = quantile(smoothed, 0.9) ?? low;
   const amplitude = high - low;
-  if (amplitude < 15) return 0;
+  if (amplitude < 15) return { repetitions: 0, returns };
 
   const peakThreshold = low + Math.max(15, amplitude * 0.6);
   const returnThreshold = low + Math.max(8, amplitude * 0.3);
   let phase: "start" | "bend" | "return" = "start";
   let repetitions = 0;
+  let valley = Infinity;
 
   for (const angle of smoothed) {
     if (phase === "start" && angle <= returnThreshold) phase = "bend";
-    else if (phase === "bend" && angle >= peakThreshold) phase = "return";
+    else if (phase === "bend" && angle >= peakThreshold) {
+      // Only compare troughs bracketed by peaks, never a partial start or a final hold.
+      if (repetitions) returns.push(valley);
+      phase = "return";
+    } else if (phase === "bend") valley = Math.min(valley, angle);
     else if (phase === "return" && angle <= returnThreshold) {
       repetitions += 1;
+      valley = angle;
       phase = "bend";
     }
   }
 
-  return repetitions;
+  return { repetitions, returns };
+}
+
+function changingReturns(returns: number[]) {
+  return returns.some((value, i) => {
+    if (i < 2) return false;
+    const first = returns[i - 2], middle = returns[i - 1];
+    return Math.abs(value - first) > 6 && (middle - first) * (value - middle) > 0;
+  });
 }
 
 function calculateActiveDuration(segment: SynchronizedPair[]) {
@@ -390,16 +407,20 @@ export function calculateRehabMetrics({
   const pairGapP95Ms = quantile(synchronizedPairs.map((pair) => pair.gapMs), 0.95);
   const calibrationStatus = resolveCalibrationStatus(calibration, synchronizedPairs);
   let repetitionsBeforeGate = 0;
+  let returnShift = false;
   let activeSeconds = 0;
   let segment: SynchronizedPair[] = [];
   function finishSegment() {
-    repetitionsBeforeGate += countRepetitions(segment.map(pair => pair.flexionAngle));
+    const cycle = countRepetitions(segment.map(pair => pair.flexionAngle));
+    repetitionsBeforeGate += cycle.repetitions;
+    if (segment[0]?.thigh.angleVersion && changingReturns(cycle.returns)) returnShift = true;
     activeSeconds += calculateActiveDuration(segment);
     segment = [];
   }
   for (const [i, pair] of synchronizedPairs.entries()) {
     const prev = synchronizedPairs[i - 1];
-    if (prev && (pair.at - prev.at > 2000 || pair.thighDeviceId !== prev.thighDeviceId
+    const maxGap = pair.thigh.angleVersion ? 250 : 2000;
+    if (prev && (pair.at - prev.at > maxGap || pair.thighDeviceId !== prev.thighDeviceId
       || pair.shankDeviceId !== prev.shankDeviceId || pair.representative.patientId !== prev.representative.patientId
       || pair.representative.sessionId !== prev.representative.sessionId
       || pair.representative.placementRevision !== prev.representative.placementRevision)) finishSegment();
@@ -409,6 +430,7 @@ export function calculateRehabMetrics({
   const reasonCodes: string[] = [];
   if (issue) reasonCodes.push(issue);
   if (poseProblem) reasonCodes.push(poseProblem);
+  if (returnShift) reasonCodes.push("RETURN_SHIFT");
   if (!calibration && synchronizedPairs[0]?.thigh.angleVersion) reasonCodes.push("CALIBRATION_MISSING");
   if (patientId && samples.some(s => s.patientId !== patientId)) reasonCodes.push("PATIENT_MISMATCH");
   if (ordered.some(s => !(Date.parse(s.recordedAt) <= now.getTime()))) reasonCodes.push("INVALID_CAPTURE_TIME");
@@ -437,12 +459,12 @@ export function calculateRehabMetrics({
   const clinicalEligible = reasonCodes.length === 0;
   const measurementStatus: MeasurementStatus = clinicalEligible
     ? "READY"
-    : issue || poseProblem || reasonCodes.includes("CALIBRATION_MISSING") ? "SETUP_REQUIRED"
+    : issue || poseProblem || returnShift || reasonCodes.includes("CALIBRATION_MISSING") ? "SETUP_REQUIRED"
     : synchronizedPairs.length < 6 || observationSeconds < 3 || repetitionsBeforeGate < 1
         ? "COLLECTING"
         : "TECHNICAL_ISSUE";
   const angles = synchronizedPairs.map((pair) => pair.flexionAngle);
-  const hasObservableMeasurement = !poseProblem && synchronizedPairs.length >= 2 && observationSeconds >= 1;
+  const hasObservableMeasurement = !poseProblem && !returnShift && synchronizedPairs.length >= 2 && observationSeconds >= 1;
   const minimumFlexion = hasObservableMeasurement ? quantile(angles, 0.05) : null;
   const peakFlexion = hasObservableMeasurement ? quantile(angles, 0.95) : null;
   const rom = minimumFlexion !== null && peakFlexion !== null ? Math.max(0, peakFlexion - minimumFlexion) : null;
