@@ -8,6 +8,7 @@ import { isDemoMode } from "@/lib/env";
 import { serializeSensorSession } from "@/lib/hardware";
 import { prisma } from "@/lib/prisma";
 import { sessionFlexionReview } from "@/lib/rehab-metrics";
+import { canAnalyzeSession } from "@/lib/ai-evidence";
 import { alertCooldownMs } from "@/lib/sensor-ingestion";
 import { evaluateSensorSession, familyStatus, scheduleSensorDataPurge } from "@/lib/session-evaluation";
 
@@ -77,7 +78,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   scheduleSensorDataPurge();
 
   if (finalized.status !== status) return NextResponse.json({ error: "Session already closed" }, { status: 409 });
-  if (newlyFinalized && status === "COMPLETED") {
+  if (newlyFinalized && status === "COMPLETED" && evaluation && canAnalyzeSession(status, evaluation.metrics)) {
     const target = new URL("/api/ai-analyses", request.url);
     void fetch(target, {
       method: "POST",

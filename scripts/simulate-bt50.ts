@@ -7,6 +7,8 @@ import { Euler, Quaternion, Vector3 } from "three";
 import { Hinge } from "./bt50-hinge";
 import { AutoHinge } from "./bt50-auto";
 import { calculateRehabMetrics } from "../src/lib/rehab-metrics";
+import { measurementVersion } from "../src/lib/measurement-version";
+import { canAnalyzeSession } from "../src/lib/ai-evidence";
 import type { SensorSampleItem } from "../src/lib/rehab";
 
 const rad = Math.PI / 180;
@@ -17,18 +19,27 @@ const x = new Vector3(1, 0, 0);
 const z = new Vector3(0, 0, 1);
 type Mode = "bend" | "drop" | "sway" | "twist" | "whole" | "mixed";
 function sequence(hz: number, peak: number, offset: number, mount: number, mode: Mode = "bend") {
-  inputs.push("reset");
+  inputs.push("guide");
   const events = [];
   const previous: Quaternion[] = [];
   const calibration = [0, 35, 0, 50];
-  for (let i = -calibration.length; i <= 12 * hz; i++) {
+  // Exercise the Android trial with actual moving calibration sequences, not four snapshots.
+  const guide = Array.from({length: 6 * hz}, (_, i) => {
+    const seconds = i / hz;
+    if (seconds < 1 || seconds >= 5) return 0;
+    return (seconds < 3 ? 35 : 50) * (1 - Math.cos(Math.PI * (seconds - 1))) / 2;
+  });
+  const start = -calibration.length - guide.length;
+  for (let i = start; i <= 12 * hz; i++) {
+    const guiding = i < -calibration.length;
+    if (i === -calibration.length) inputs.push("reset");
     if (i === 0) inputs.push("train");
     const phase = Math.PI * i / (2 * hz);
     const pulse = i < 0 ? 0 : (1 - Math.cos(phase)) / 2;
-    const truth = i < 0 ? calibration[i + calibration.length] : peak * pulse;
+    const truth = guiding ? guide[i - start] : i < 0 ? calibration[i + calibration.length] : peak * pulse;
     for (const side of [0, 1]) {
       if (mode === "drop" && side && i > 6 * hz) continue;
-      const ms = Math.round(1000 * (i < 0 ? i + calibration.length : i) / hz) + side * 3;
+      const ms = Math.round(1000 * (guiding ? i - start : i < 0 ? i + calibration.length : i) / hz) + side * 3;
       const rotation = new Quaternion().setFromAxisAngle(y, offset * rad);
       if (mode === "whole" || mode === "mixed") {
         rotation.premultiply(new Quaternion().setFromEuler(new Euler(pulse, -0.7 * pulse, pulse / 2)));
@@ -41,7 +52,7 @@ function sequence(hz: number, peak: number, offset: number, mount: number, mode:
       rotation.multiply(new Quaternion().setFromAxisAngle(z, (side ? mount : 27) * rad));
       const e = new Euler().setFromQuaternion(rotation, "ZYX");
       const gravity = new Vector3(0, 0, 1).applyQuaternion(rotation.clone().invert());
-      const step = i > 0 ? previous[side].invert().multiply(rotation) : new Quaternion();
+      const step = i > 0 || (guiding && i > start) ? previous[side].invert().multiply(rotation) : new Quaternion();
       const gyro = new Vector3(step.x, step.y, step.z).normalize()
         .multiplyScalar(step.angleTo(new Quaternion()) * hz / rad);
       previous[side] = rotation;
@@ -53,7 +64,7 @@ function sequence(hz: number, peak: number, offset: number, mount: number, mode:
         packet.writeInt16LE(Math.min(32767, Math.max(-32768, n)), 2 + k * 2);
       });
       inputs.push([side, ms, packet.toString("hex")].join(" "));
-      events.push({ side, ms, truth });
+      if (!guiding) events.push({ side, ms, truth });
     }
   }
   return events;
@@ -74,6 +85,7 @@ function replay() {
   const src = "mobile-gateway-android/app/src/main/java/cn/tkarehab/gateway/";
   try {
     execFileSync("javac", ["-d", dir, src + "KneeAngleCalculator.java",
+      src + "MotionWindow.java", src + "MotionShadow.java", src + "GuidedHinge.java",
       src + "SoftwareZeroCalibration.java", "scripts/CalibratedHinge.java", "scripts/Bt50Replay.java"]);
     return execFileSync("java", ["-cp", dir, "cn.tkarehab.gateway.Bt50Replay"], {
       input: inputs.join("\n") + "\n", encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
@@ -114,13 +126,17 @@ const report = cases.map(({ name, events }) => {
   const change: Quaternion[] = [];
   let maxError = 0, referenceError = 0;
   const shadow: (number | null)[] = [];
+  const zeros: { zeroGeneration: string; offset: {roll: number; pitch: number; yaw: number} }[] = [];
+  const versioned: SensorSampleItem[] = [];
+  let trialError = 0, trialCount = 0, trialState = "";
+  const angleVersion = "pitch-difference-v1";
   // Fixed simulated bracket specification, not derived from the training trajectory.
   const bracket = new Vector3(0, -1, 0).applyAxisAngle(z, -27 * rad);
   const auto = new AutoHinge(bracket);
   const unknown = new AutoHinge(null);
   const tracked: { ms: number; value: number; truth: number }[] = [];
   const samples = events.slice(8).map(({ side, ms, truth }, index): SensorSampleItem => {
-    const [raw, pitch, angle, confidence, single, java] = decoded[cursor++].split("|");
+    const [raw, pitch, angle, confidence, single, java, rollZeroed, yawZeroed, preview, stage, fault] = decoded[cursor++].split("|");
     const values = JSON.parse(raw) as number[];
     const [ax, ay, az, gx, gy, gz, roll, , yaw] = values;
     assert.ok(Math.abs(Math.hypot(ax, ay, az) - 1) < 0.001);
@@ -134,6 +150,10 @@ const report = cases.map(({ name, events }) => {
     shadow.push(estimate === null ? null : Math.max(0, estimate));
     // Compare only same-tick pairs. The web calculation below receives both asynchronous streams.
     if (side) {
+      if (preview !== "null") {
+        trialCount++;
+        trialError = Math.max(trialError, Math.abs(Number(preview) - truth));
+      }
       const value = auto.update(ms, change[0], change[1]);
       assert.equal(unknown.update(ms, change[0], change[1]), null);
       if (value !== null) tracked.push({ ms, value, truth });
@@ -143,7 +163,8 @@ const report = cases.map(({ name, events }) => {
     }
     if (name === "drop" && ms > 6203) assert.equal(single, "true");
     const id = name + "-" + index;
-    return {
+    trialState = stage === "FAILED" ? fault : stage;
+    const frame: SensorSampleItem = {
       id, gatewaySampleId: id, patientId: "sim", sessionId: name, placementRevision: 1,
       deviceId: side ? "S" : "T", placement: side ? "SHANK" : "THIGH", source: "HARDWARE",
       recordedAt: new Date(epoch + ms).toISOString(), roll, pitch: Number(pitch), yaw,
@@ -152,7 +173,30 @@ const report = cases.map(({ name, events }) => {
       kneeAngleMode: single === "true" ? "SINGLE_SENSOR_PROVISIONAL" : "DUAL_SENSOR",
       clinicalEligible: single === "false",
     };
+    zeros[side] ??= { zeroGeneration: "legacy", offset: { roll, pitch: values[7], yaw } };
+    versioned.push({ ...frame, roll: Number(rollZeroed), yaw: Number(yawZeroed),
+      ...measurementVersion({ angleVersion, zeroGeneration: "legacy", softwareZero: zeros[side].offset }) });
+    return frame;
   });
+  const gated = calculateRehabMetrics({ samples: versioned.reverse(), now: new Date(epoch + 12010), clinicalRecords: [],
+    calibration: { quality: "GOOD", thighDeviceId: "T", shankDeviceId: "S",
+      baseline: { angleVersion, thigh: zeros[0], shank: zeros[1] } } });
+  const blocked = gated.dataQuality.reasonCodes.includes("POSE_DISAGREEMENT");
+  const offAxis = ["sway", "twist", "mixed"].includes(name);
+  assert.equal(blocked, offAxis || ["pitch-fold", "rotated-mount", "whole"].includes(name), name);
+  if (blocked) {
+    assert.equal(gated.rom.value, null, name);
+    assert.equal(gated.training.repetitions, null, name);
+    assert.equal(gated.training.activeDurationSeconds, null, name);
+    assert.equal(gated.risk.score, null, name);
+    assert.equal(canAnalyzeSession("COMPLETED", gated), false, name);
+  } else if (name.startsWith("aligned")) {
+    assert.equal(gated.training.repetitions, 3, name);
+    assert.equal(canAnalyzeSession("COMPLETED", gated), true, name);
+  }
+  assert.equal(trialState, offAxis ? "AXIS" : name === "drop" ? "SYNC" : "PREVIEW", name);
+  if (!offAxis) assert.equal(trialCount, events.slice(8).filter(e => e.side).length, name);
+  assert.ok(trialError < 0.05, name + " trial: " + trialError);
   const evaluate = (samples: SensorSampleItem[]) => calculateRehabMetrics({ samples, now: new Date(epoch + 12010), clinicalRecords: [],
     calibration: { quality: "GOOD", thighDeviceId: "T", shankDeviceId: "S" } });
   const m = evaluate(samples);
@@ -192,6 +236,7 @@ const report = cases.map(({ name, events }) => {
     assert.ok(Math.abs((candidate.rom.value ?? 0) - peak) <= 3, name);
   }
   return { name, frames: samples.length, maxError: +maxError.toFixed(3),
+    blocked, trialState, trialCount, trialError: +trialError.toFixed(3),
     auto: auto.state, held: held.length,
     shadowROM: candidate.rom.value, shadowReps: candidate.training.repetitions,
     seconds: candidate.training.activeDurationSeconds, peak: candidate.rom.peakFlexion, shadowRisk: candidate.risk.level,

@@ -4,6 +4,7 @@ import test from "node:test";
 import { buildAiProviderEvidence, canAnalyzeSession, matchesAnalysisSession } from "./ai-evidence";
 import { calculateRehabMetrics, evidencePairs } from "./rehab-metrics";
 import { measurementVersion } from "./measurement-version";
+import { liveGuidance } from "./training-guidance";
 import { epoch, motion, calibration } from "../../scripts/synthetic-motion";
 
 test("late reports cannot follow a patient or session switch", () => {
@@ -30,6 +31,24 @@ test("reordered replay requires one algorithm and one matching zero per leg", ()
     samples: frames, clinicalRecords: [], calibration: { ...calibration, baseline: record }, now: new Date(epoch + 12010),
   });
   const good = evaluate([...versioned, ...versioned].reverse());
+  const noPose = versioned.map(s => ({ ...s, yaw: null }));
+  for (const broken of [noPose, versioned.map(s => ({ ...s, pitch: 0, roll: 0 }))]) {
+    const rejected = evaluate(broken);
+    assert.equal(rejected.rom.value, null);
+    assert.equal(rejected.training.repetitions, null);
+    assert.equal(rejected.risk.score, null);
+    assert.equal(canAnalyzeSession("COMPLETED", rejected), false);
+    assert.deepEqual(evidencePairs(broken), []);
+    assert.equal(liveGuidance(rejected, true, true).tone, "waiting");
+  }
+  assert.equal(evaluate(noPose).dataQuality.reasonCodes[0], "POSE_INCOMPLETE");
+  const staleAngle = versioned.map(s => ({ ...s, flexionAngle: 0 }));
+  const blocked = evaluate(staleAngle);
+  assert.equal(blocked.dataQuality.reasonCodes[0], "POSE_DISAGREEMENT");
+  assert.match(liveGuidance(blocked, true, true).title, /读数对不上/);
+  const noRecord = calculateRehabMetrics({ samples: versioned, clinicalRecords: [], now: new Date(epoch + 12010) });
+  assert.equal(noRecord.risk.score, null);
+  assert.ok(noRecord.dataQuality.reasonCodes.includes("CALIBRATION_MISSING"));
   assert.equal(canAnalyzeSession("COMPLETED", good), true);
   assert.deepEqual(good.training, metrics.training);
   for (const patch of [{ angleVersion: "other" }, { zeroKey: "other" }, { zeroKey: undefined }]) {

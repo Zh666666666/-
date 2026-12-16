@@ -81,6 +81,9 @@ const qualityReasonLabels: Record<string, string> = {
   ANGLE_VERSION_CHANGED: "测量算法版本不一致，请使用同一版本重新开始训练",
   ZERO_CHANGED: "本次记录中的归零设置发生变化，请归零后重新开始训练",
   BASELINE_CHANGED: "设备读数与本次归零记录不匹配，请核对设备后重新训练",
+  POSE_DISAGREEMENT: "两只设备的相对转动与估算膝角不一致，已暂停统计",
+  POSE_ZERO_REQUIRED: "缺少设备起始位置，请先给两只设备归零",
+  POSE_INCOMPLETE: "缺少完整的三轴姿态读数，请检查两只设备的连接",
   CALIBRATION_MISMATCHED: "归零记录与当前大腿/小腿分配不一致，请重新归零",
   CALIBRATION_NOT_GOOD: "本次归零未通过，请重新佩戴并归零",
   TOO_FEW_SYNCHRONIZED_PAIRS: "两只传感器同时采集的数据还不够",
@@ -643,7 +646,7 @@ export default function SensorLivePage() {
           </Card>
           <Card className="border-[var(--hairline)] bg-white shadow-e2">
             <CardContent className="space-y-2 p-5">
-              <p className="text-sm font-semibold text-slate-500">{realtimeQualified ? "最新膝角" : "最近读数（非实时）"}</p>
+              <p className="text-sm font-semibold text-slate-500">{realtimeQualified ? "网关估算角度（预览）" : "最近读数（非实时）"}</p>
               <p className="text-2xl font-semibold text-[#12211c]">{formatNumber(latest?.flexionAngle)}°</p>
               <p className="text-xs text-slate-500">
                 网关预览置信度 {formatNumber(typeof latest?.confidence === "number" ? latest.confidence * 100 : null, 0)}%

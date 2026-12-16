@@ -26,6 +26,15 @@ export function liveGuidance(metrics: RehabMetrics | null, synced: boolean, hasS
       action: impact ? "请确认有无跌倒或不适，并将情况反馈给护士。" : "请把本次记录和家人的实际感受一起反馈给护士。",
     };
   }
+  if (synced && metrics?.dataQuality.measurementStatus === "SETUP_REQUIRED") {
+    const mismatch = metrics.dataQuality.reasonCodes.includes("POSE_DISAGREEMENT");
+    return {
+      tone: "waiting",
+      title: mismatch ? "这次角度读数对不上" : "请先核对两只设备",
+      detail: mismatch ? "设备记录的转动和估算角度不一致。这不代表身体出现异常。" : "本次设备设置或读数不完整，暂时无法评价训练。",
+      action: "请检查大腿和小腿设备的位置及绑带，结束本次记录，重新归零后再开始。",
+    };
+  }
   if (!synced || !metrics || familyStatus(metrics) !== "NORMAL") {
     return {
       tone: "waiting",

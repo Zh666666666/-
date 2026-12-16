@@ -1,4 +1,5 @@
 import { measurementIssue } from "./measurement-version";
+import { poseIssue } from "./pose-consistency";
 import type { KneeDataPoint, SensorSampleItem } from "@/lib/rehab";
 
 export type MetricRiskLevel = "INSUFFICIENT_DATA" | "STABLE" | "WATCH" | "HIGH";
@@ -349,6 +350,7 @@ function orderedSamples(samples: SensorSampleItem[]) {
 export function evidencePairs(samples: SensorSampleItem[]) {
   if (measurementIssue(samples)) return [];
   const pairs = buildSynchronizedPairs(orderedSamples(samples));
+  if (poseIssue(pairs)) return [];
   const count = Math.min(40, pairs.length);
   return Array.from({ length: count }, (_, i) => {
     const index = count === 1 ? 0 : Math.round(i * (pairs.length - 1) / (count - 1));
@@ -371,6 +373,7 @@ export function calculateRehabMetrics({
   const candidateAngles = ordered.filter((sample) => typeof sample.flexionAngle === "number");
   const issue = measurementIssue(samples, calibration ? calibration.baseline ?? null : undefined);
   const synchronizedPairs = issue ? [] : buildSynchronizedPairs(ordered);
+  const poseProblem = poseIssue(synchronizedPairs);
   const confidences = synchronizedPairs.map((pair) => pair.confidence);
   const latestTimestamp = ordered.at(-1)?.recordedAt;
   const freshnessSeconds = latestTimestamp
@@ -405,6 +408,8 @@ export function calculateRehabMetrics({
   finishSegment();
   const reasonCodes: string[] = [];
   if (issue) reasonCodes.push(issue);
+  if (poseProblem) reasonCodes.push(poseProblem);
+  if (!calibration && synchronizedPairs[0]?.thigh.angleVersion) reasonCodes.push("CALIBRATION_MISSING");
   if (patientId && samples.some(s => s.patientId !== patientId)) reasonCodes.push("PATIENT_MISMATCH");
   if (ordered.some(s => !(Date.parse(s.recordedAt) <= now.getTime()))) reasonCodes.push("INVALID_CAPTURE_TIME");
   if (new Set(ordered.map(s => JSON.stringify([s.patientId, s.sessionId, s.placementRevision]))).size > 1) reasonCodes.push("MIXED_SESSION");
@@ -432,12 +437,12 @@ export function calculateRehabMetrics({
   const clinicalEligible = reasonCodes.length === 0;
   const measurementStatus: MeasurementStatus = clinicalEligible
     ? "READY"
-    : issue ? "SETUP_REQUIRED"
+    : issue || poseProblem || reasonCodes.includes("CALIBRATION_MISSING") ? "SETUP_REQUIRED"
     : synchronizedPairs.length < 6 || observationSeconds < 3 || repetitionsBeforeGate < 1
         ? "COLLECTING"
         : "TECHNICAL_ISSUE";
   const angles = synchronizedPairs.map((pair) => pair.flexionAngle);
-  const hasObservableMeasurement = synchronizedPairs.length >= 2 && observationSeconds >= 1;
+  const hasObservableMeasurement = !poseProblem && synchronizedPairs.length >= 2 && observationSeconds >= 1;
   const minimumFlexion = hasObservableMeasurement ? quantile(angles, 0.05) : null;
   const peakFlexion = hasObservableMeasurement ? quantile(angles, 0.95) : null;
   const rom = minimumFlexion !== null && peakFlexion !== null ? Math.max(0, peakFlexion - minimumFlexion) : null;
@@ -563,7 +568,7 @@ export function calculateRehabMetrics({
       calibrationStatus,
       measurementStatus,
       reasonCodes,
-      formula: "Q=25×成对置信度+20×双路配对覆盖+15×新鲜度+10×成对样本量+10×观察时长+10×采样连续性+10×动作合理性；真实硬件、配对误差≤200ms、至少6对/3秒且出现完整屈伸周期用于决定置信度。软件零点校准会提高可比性，但不作为是否生成结果的硬门槛。",
+      formula: "Q=25×成对置信度+20×双路配对覆盖+15×新鲜度+10×成对样本量+10×观察时长+10×采样连续性+10×动作合理性；新版双路角度还需核对归零记录与三维相对转动，分数高不代表测角准确。",
     },
     rom: {
       value: rom === null ? null : round(rom),

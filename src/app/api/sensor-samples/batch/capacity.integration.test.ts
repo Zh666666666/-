@@ -33,7 +33,11 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
   try {
     const fixtures: Array<{
       patient: { id: string }; session: { id: string }; token: string;
-      samples: Array<{ deviceId: string; gatewaySampleId: string; patientId: string; captureSequence: number; roll: number; recordedAt: string }>;
+      samples: Array<{
+        deviceId: string; gatewaySampleId: string; patientId: string; sessionId: string;
+        captureSequence: number; roll: number; recordedAt: string;
+        raw: { syntheticCapacityTest: boolean; kneeAngleMode: string };
+      }>;
     }> = [];
     for (let index = 0; index < 4; index += 1) {
       const patient = await prisma.patient.create({ data: {
@@ -109,7 +113,11 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
     assert.equal(await prisma.alertLog.count({ where: { patientId: { in: patientIds } } }), 0);
     const { PATCH } = await import("../../sensor-sessions/[id]/route");
     const ai = t.mock.method(globalThis, "fetch", async () => Response.json({}));
-    for (const [index, peak] of [110, 60].entries()) {
+    for (const [index, peak] of [110, 60, 60].entries()) {
+      const inconsistent = index === 2;
+      const zero = { roll: 0, pitch: 0, yaw: 0 };
+      const side = { offset: zero, zeroGeneration: "legacy" };
+      const angleVersion = "pitch-difference-v1";
       const { patient, token, samples } = fixtures[index];
       const session = await prisma.sensorSession.create({ data: { patientId: patient.id } });
       const conflicts = await (await POST(request(token, [
@@ -120,6 +128,7 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
       assert.equal(await prisma.sensorSample.count({ where: { sessionId: session.id } }), 0);
       await prisma.calibrationRecord.create({ data: {
         patientId: patient.id, sessionId: session.id, quality: "GOOD",
+        baseline: { angleVersion, thigh: side, shank: side },
         thighDeviceId: samples[0].deviceId, shankDeviceId: samples[1].deviceId,
       } });
       const start = Date.now() - 8000;
@@ -132,7 +141,8 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
         ...s, gatewaySampleId: s.gatewaySampleId + "-cycle", sessionId: session.id,
         recordedAt: new Date(start + Math.floor(i / 2) * 200 + i % 2).toISOString(),
         confidence: 0.95, flexionAngle: peak * (1 - Math.cos(Math.floor(i / 2) * Math.PI / 10)) / 2,
-        raw: { syntheticCapacityTest: true, kneeAngleMode: "DUAL_SENSOR" },
+        roll: 0, pitch: !inconsistent && i % 2 ? peak * (1 - Math.cos(Math.floor(i / 2) * Math.PI / 10)) / 2 : 0,
+        raw: { syntheticCapacityTest: true, kneeAngleMode: "DUAL_SENSOR", angleVersion, zeroGeneration: "legacy", softwareZero: zero },
       }));
       assert.equal((await (await POST(request(token, motion))).json()).accepted, 80);
       const alerts = () => prisma.alertLog.count({ where: { patientId: patient.id, type: "ROM_LOW" } });
@@ -141,10 +151,14 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
         method: "PATCH", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ status: "COMPLETED" }),
       }), { params: Promise.resolve({ id: session.id }) });
       const result = await (await finish()).json();
-      assert.equal(result.summary.metrics.training.repetitions, 2);
-      assert.equal(result.summary.metrics.clinicalEligible, true);
+      assert.equal(result.summary.metrics.training.repetitions, inconsistent ? null : 2);
+      assert.equal(result.summary.metrics.clinicalEligible, !inconsistent);
+      if (inconsistent) {
+        assert.ok(result.summary.metrics.dataQuality.reasonCodes.includes("POSE_DISAGREEMENT"));
+        assert.equal(result.summary.metrics.risk.score, null);
+      }
       assert.deepEqual(await (await finish()).json(), result);
-      assert.equal(await alerts(), peak === 60 ? 1 : 0);
+      assert.equal(await alerts(), peak === 60 && !inconsistent ? 1 : 0);
     }
     assert.equal(ai.mock.callCount(), 2);
     ai.mock.restore();

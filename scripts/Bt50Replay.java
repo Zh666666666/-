@@ -49,14 +49,27 @@ public final class Bt50Replay {
         double[][][] calibration = new double[4][2][];
         int pose = 0;
         CalibratedHinge hinge = null;
+        GuidedHinge trial = null;
+        boolean guiding = false;
+        long trialBase = 0;
         String line;
         while ((line = input.readLine()) != null) {
+            if (line.equals("guide")) {
+                trial = new GuidedHinge(0);
+                guiding = true;
+                continue;
+            }
             if (line.equals("reset") || line.equals("train")) {
+                guiding = false;
                 zero = new SoftwareZeroCalibration[2];
                 current = new double[2][];
                 if (line.equals("train")) {
                     if (pose != 4) throw new AssertionError("Expected four paired poses");
                     hinge = new CalibratedHinge(calibration);
+                    trial.confirm(trialBase);
+                    if (trial.stage() != GuidedHinge.Stage.PREVIEW) {
+                        throw new AssertionError("Trial calibration rejected: " + trial.stage() + "/" + trial.fault());
+                    }
                 } else {
                     calibration = new double[4][2][];
                     hinge = null;
@@ -76,8 +89,17 @@ public final class Bt50Replay {
             for (int i = 0; i < v.length; i++) {
                 v[i] = bytes.getShort() * (i < 3 ? 16.0 : i < 6 ? 2000.0 : 180.0) / 32768;
             }
-            if (zero[side] == null) zero[side] = new SoftwareZeroCalibration(v[6], v[7], v[8]);
             last[side] = Long.parseLong(fields[1]);
+            if (guiding || hinge != null) {
+                long at = last[side] + (guiding ? 0 : trialBase);
+                trial.add(side, side == 0 ? "T" : "S", 1, at, v[6], v[7], v[8],
+                        Math.hypot(v[3], Math.hypot(v[4], v[5])));
+                if (guiding) {
+                    trialBase = at + 10;
+                    continue;
+                }
+            }
+            if (zero[side] == null) zero[side] = new SoftwareZeroCalibration(v[6], v[7], v[8]);
             current[side] = java.util.Arrays.copyOfRange(v, 6, 9);
             if (hinge == null) {
                 calibration[pose][side] = current[side];
@@ -90,7 +112,9 @@ public final class Bt50Replay {
             boolean single = a == null;
             if (single) a = KneeAngleCalculator.provisionalFromSingle(pitch[side]);
             System.out.println(java.util.Arrays.toString(v) + "|" + pitch[side] + "|"
-                    + a.flexion + "|" + a.confidence + "|" + single + "|" + candidate);
+                    + a.flexion + "|" + a.confidence + "|" + single + "|" + candidate
+                    + "|" + zero[side].calibratedRoll(v[6]) + "|" + zero[side].calibratedYaw(v[8])
+                    + "|" + trial.angle() + "|" + trial.stage() + "|" + trial.fault());
         }
     }
 }

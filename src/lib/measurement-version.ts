@@ -8,7 +8,7 @@ function object(value: unknown): Record<string, unknown> {
 function zeroKey(generation: unknown, offsets: unknown) {
   const { roll, pitch, yaw } = object(offsets);
   if (typeof generation !== "string" || !/^(raw|legacy|[a-f0-9-]{36})$/.test(generation)
-    || ![roll, pitch, yaw].every(v => typeof v === "number" && Number.isFinite(v))) return "invalid";
+    || ![roll, pitch, yaw].every(v => typeof v === "number" && Math.abs(v) <= 180)) return "invalid";
   return JSON.stringify([generation, roll, pitch, yaw]);
 }
 
@@ -28,7 +28,8 @@ export function measurementIssue(samples: Frame[], baseline?: unknown) {
   let version: string | undefined;
   for (const sample of samples) {
     if (sample.placement !== "THIGH" && sample.placement !== "SHANK") continue;
-    if (sample.angleVersion === "unsupported" || (keys.size && version !== sample.angleVersion)) return "ANGLE_VERSION_CHANGED";
+    if ((sample.angleVersion !== undefined && sample.angleVersion !== "pitch-difference-v1")
+      || (keys.size && version !== sample.angleVersion)) return "ANGLE_VERSION_CHANGED";
     version = sample.angleVersion;
     if (sample.zeroKey === "invalid" || (keys.has(sample.placement) && keys.get(sample.placement) !== sample.zeroKey)) {
       return "ZERO_CHANGED";

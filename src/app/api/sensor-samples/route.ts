@@ -158,8 +158,15 @@ function serializeSensorSample(sample: {
 }
 
 function demoSampleMatchesPayload(sample: SensorSampleItem, body: z.infer<typeof sensorSampleSchema>) {
+  const version = measurementVersion(body.raw);
   const numericKeys = ["roll", "pitch", "yaw", "ax", "ay", "az", "gx", "gy", "gz"] as const;
   return sample.gatewaySampleId === (body.gatewaySampleId ?? null)
+    && sample.angleVersion === version.angleVersion && sample.zeroKey === version.zeroKey
+    && sample.patientId === body.patientId && sample.sessionId === (body.sessionId ?? null)
+    && sample.deviceId === (body.deviceId ?? null) && sample.placementRevision === body.placementRevision
+    && sample.flexionAngle === (body.flexionAngle ?? null) && sample.confidence === (body.confidence ?? null)
+    && sample.extensionAngle === (body.extensionAngle ?? null)
+    && sample.kneeAngleMode === resolveKneeAngleMode(body.raw, body.confidence)
     && sample.captureSequence === (body.captureSequence ?? null)
     && sample.placement === body.placement
     && sample.recordedAt === (body.recordedAt ?? sample.recordedAt)
@@ -497,6 +504,8 @@ export async function POST(request: Request) {
       .sort((a, b) => Math.abs(a.recordedAt.getTime() - recordedAt.getTime()) - Math.abs(b.recordedAt.getTime() - recordedAt.getTime()))[0] ?? null;
     const trustedPairAngle = resolveTrustedClinicalPairAngle({
       current: {
+        ...measurementVersion(body.raw),
+        roll: body.roll, pitch: body.pitch, yaw: body.yaw,
         source,
         placement: body.placement,
         deviceId: body.deviceId,
@@ -506,6 +515,8 @@ export async function POST(request: Request) {
         kneeAngleMode: currentMode,
       },
       opposite: oppositeSample ? {
+        ...measurementVersion(oppositeSample.raw),
+        roll: oppositeSample.roll, pitch: oppositeSample.pitch, yaw: oppositeSample.yaw,
         source: oppositeSample.source,
         placement: oppositeSample.placement,
         deviceId: oppositeSample.deviceId,

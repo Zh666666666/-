@@ -56,6 +56,8 @@ final class GuidedHinge {
 
     synchronized void add(int side, String device, long version, long at,
                           double roll, double pitch, double yaw, double speed) {
+        // A surviving stream must also expire a stale peer if the UI timer is delayed.
+        tick(at);
         if (stage == Stage.FAILED) return;
         int other = 1 - side;
         if (at < started || version < 0 || (revision >= 0 && revision != version)
@@ -76,8 +78,6 @@ final class GuidedHinge {
         speeds[side] = Math.max(speed, observed);
         if (pending[other] == null) return;
         long now = Math.max(at, times[other]);
-        tick(now);
-        if (stage == Stage.FAILED) return;
         // A common rotation can look like flexion when the two captures are staggered.
         long skew = Math.abs(at - times[other]);
         int earlier = at < times[other] ? side : other;

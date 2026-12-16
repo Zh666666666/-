@@ -181,6 +181,20 @@ public class GuidedHingeTest {
         assertEquals(GuidedHinge.Fault.UNSTEADY, trial.fault());
     }
 
+    @Test public void singleSurvivingStreamExpiresPreviewWithoutUiTimer() {
+        for (int side = 0; side <= 1; side++) {
+            preview(0);
+            pair(12,0);
+            for (int i = 0; i < 8; i++) {
+                trial.add(side, side == 0 ? "T" : "S", 1, now, 0,0,0,0);
+                now += 50;
+            }
+            assertEquals(GuidedHinge.Fault.SYNC, trial.fault());
+            pair(0,0);
+            assertNull(trial.angle());
+        }
+    }
+
     @Test public void staleOrOffAxisCannotKeepPreviewAlive() {
         start(0);
         bend(false);
