@@ -39,6 +39,24 @@ const goodCalibration = {
   shankDeviceId: "device-shank",
 };
 
+test("training duration ignores gyro-only motion, isolated spikes and discontinuous pairs", () => {
+  const duration = (samples: SensorSampleItem[]) => calculateRehabMetrics({
+    samples, calibration: goodCalibration, clinicalRecords: [],
+    now: new Date(Date.UTC(2026, 6, 14, 10, 0, 9)),
+  }).training.activeDurationSeconds;
+  assert.equal(duration(pairedSamples([0, 0, 0, 90, 0, 0, 0])), 0);
+  assert.equal(duration(pairedSamples([0, 30, 60, 90, 60, 30, 0])), 6);
+  const step = pairedSamples([0, 0, 0, 80, 80, 80]);
+  assert.equal(duration(step), 1);
+  for (const change of [{ sessionId: "next" }, { placementRevision: 2 }, { deviceId: "replacement" }]) {
+    assert.equal(duration(step.map((s, i) => i < 6 || ("deviceId" in change && s.placement === "THIGH")
+      ? s : { ...s, ...change })), 0);
+  }
+  assert.equal(duration(step.map((s, i) => i < 6 ? s : {
+    ...s, recordedAt: new Date(Date.parse(s.recordedAt) + 3000).toISOString(),
+  })), 0);
+});
+
 function pairedSamples(angles: number[]) {
   const base = Date.UTC(2026, 6, 14, 10, 0, 0);
   return angles.flatMap((angle, index) => [

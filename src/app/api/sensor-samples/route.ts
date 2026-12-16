@@ -5,12 +5,14 @@ import { z } from "zod";
 import { addDemoSensorSample, getDemoSensorLiveSnapshot } from "@/lib/demo-store";
 import { ensureDemoPatients } from "@/lib/data";
 import { runtimeUnavailableResponse } from "@/lib/api-runtime";
-import { gatewayUnauthorizedResponse } from "@/lib/gateway-auth";
+import { gatewayUnauthorizedResponse, gatewayDeviceUnauthorizedResponse } from "@/lib/gateway-auth";
 import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
+import { measurementIssue, measurementVersion } from "@/lib/measurement-version";
 import { calculateRehabMetrics } from "@/lib/rehab-metrics";
 import { isJsonWithinBytes } from "@/lib/request-limits";
-import { assessKneeRecord, type SensorSampleItem } from "@/lib/rehab";
+import { isLivePair } from "@/lib/sensor-freshness";
+import type { SensorSampleItem } from "@/lib/rehab";
 import { resolveSensorDataSource, sensorDataSources } from "@/lib/sample-provenance";
 import { publishSensorLiveEvent } from "@/lib/sensor-live-broker";
 import { requestCanAccessPatient } from "@/lib/server-access";
@@ -21,7 +23,6 @@ import {
   sampleMatchesPayload,
 } from "@/lib/sensor-receipt";
 import {
-  alertCooldownMs,
   clinicalRecordIntervalMs,
   isClinicalKneeAngle,
   resolveTrustedClinicalPairAngle,
@@ -157,8 +158,15 @@ function serializeSensorSample(sample: {
 }
 
 function demoSampleMatchesPayload(sample: SensorSampleItem, body: z.infer<typeof sensorSampleSchema>) {
+  const version = measurementVersion(body.raw);
   const numericKeys = ["roll", "pitch", "yaw", "ax", "ay", "az", "gx", "gy", "gz"] as const;
   return sample.gatewaySampleId === (body.gatewaySampleId ?? null)
+    && sample.angleVersion === version.angleVersion && sample.zeroKey === version.zeroKey
+    && sample.patientId === body.patientId && sample.sessionId === (body.sessionId ?? null)
+    && sample.deviceId === (body.deviceId ?? null) && sample.placementRevision === body.placementRevision
+    && sample.flexionAngle === (body.flexionAngle ?? null) && sample.confidence === (body.confidence ?? null)
+    && sample.extensionAngle === (body.extensionAngle ?? null)
+    && sample.kneeAngleMode === resolveKneeAngleMode(body.raw, body.confidence)
     && sample.captureSequence === (body.captureSequence ?? null)
     && sample.placement === body.placement
     && sample.recordedAt === (body.recordedAt ?? sample.recordedAt)
@@ -196,7 +204,7 @@ export async function GET(request: Request) {
     sessionId: session.id,
     placementRevision: session.placementRevision,
   } : { patientId, sessionId: null };
-  const [samples, metricThigh, metricShank, clinicalRecords, patient, calibration] = await Promise.all([
+  const [samples, metricThigh, metricShank, clinicalRecords, patient, calibration, manual] = await Promise.all([
     prisma.sensorSample.findMany({
       where: sampleWhere,
       orderBy: { recordedAt: "desc" },
@@ -225,9 +233,14 @@ export async function GET(request: Request) {
       where: {
         patientId,
         placementRevision: session?.placementRevision ?? 0,
+        sessionId: session?.id ?? null,
       },
       orderBy: { createdAt: "desc" },
-      select: { quality: true, thighDeviceId: true, shankDeviceId: true, placementRevision: true },
+      select: { quality: true, thighDeviceId: true, shankDeviceId: true, placementRevision: true, baseline: true },
+    }),
+    prisma.kneeDataRecord.findMany({
+      where: { patientId, source: "MANUAL", recordedAt: { lte: session?.endedAt ?? new Date() } },
+      orderBy: { recordedAt: "desc" }, take: 12,
     }),
   ]);
 
@@ -243,16 +256,12 @@ export async function GET(request: Request) {
   };
   const latest = serialized[0] ?? null;
   const now = Date.now();
-  const isFresh = (sample: SensorSampleItem | null) => {
-    if (!sample) return false;
-    const timestamp = new Date(sample.recordedAt).getTime();
-    return Number.isFinite(timestamp) && now - timestamp <= 3_000;
-  };
-  const dualActive = isFresh(latestByPlacement.THIGH) && isFresh(latestByPlacement.SHANK);
+  const dualActive = isLivePair(latestByPlacement.THIGH, latestByPlacement.SHANK, now);
   const serializedClinicalRecords = clinicalRecords.map(serializeKneeRecord).reverse();
   const metrics = calculateRehabMetrics({
+    patientId,
     samples: metricSamples,
-    clinicalRecords: serializedClinicalRecords,
+    clinicalRecords: manual.map(serializeKneeRecord),
     targetFlexion: patient?.targetFlexion,
     calibration,
   });
@@ -285,7 +294,7 @@ export async function POST(request: Request) {
   const unavailable = runtimeUnavailableResponse();
   if (unavailable) return unavailable;
 
-  const unauthorized = gatewayUnauthorizedResponse(request);
+  const unauthorized = await gatewayUnauthorizedResponse(request, body.patientId);
   if (unauthorized) return unauthorized;
 
   if (isDemoMode()) {
@@ -328,6 +337,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ ...result, receipt });
   }
 
+  if (!body.deviceId || !body.sessionId) {
+    return NextResponse.json({ error: "Device and session are required", code: "DEVICE_SESSION_REQUIRED" }, { status: 400 });
+  }
+  const forbidden = await gatewayDeviceUnauthorizedResponse(request, body.deviceId, body.patientId);
+  if (forbidden) return forbidden;
   await ensureDemoPatients();
 
   const session = body.sessionId
@@ -420,8 +434,8 @@ export async function POST(request: Request) {
     }
 
     if (body.deviceId) {
-      await transaction.device.update({
-        where: { id: body.deviceId },
+      await transaction.device.updateMany({
+        where: { id: body.deviceId, OR: [{ lastSeenAt: null }, { lastSeenAt: { lte: recordedAt } }] },
         data: {
           batteryLevel: body.batteryLevel ?? undefined,
           signalStrength: body.signalStrength ?? undefined,
@@ -437,11 +451,11 @@ export async function POST(request: Request) {
       ? await transaction.calibrationRecord.findFirst({
           where: {
             patientId: body.patientId,
-            quality: "GOOD",
+            sessionId: body.sessionId ?? null,
             placementRevision: body.placementRevision,
           },
           orderBy: { createdAt: "desc" },
-          select: { quality: true, thighDeviceId: true, shankDeviceId: true },
+          select: { quality: true, thighDeviceId: true, shankDeviceId: true, baseline: true },
         })
       : null;
     const expectedOppositeDeviceId = oppositePlacement === "THIGH"
@@ -482,10 +496,16 @@ export async function POST(request: Request) {
         ])
       : [null, []];
     const oppositeSample = oppositeCandidates
+      .filter(candidate => !measurementIssue([
+        { placement: body.placement, ...measurementVersion(body.raw) },
+        { placement: candidate.placement, ...measurementVersion(candidate.raw) },
+      ], calibration?.baseline))
       .filter((candidate) => resolveKneeAngleMode(candidate.raw, candidate.confidence) === "DUAL_SENSOR")
       .sort((a, b) => Math.abs(a.recordedAt.getTime() - recordedAt.getTime()) - Math.abs(b.recordedAt.getTime() - recordedAt.getTime()))[0] ?? null;
     const trustedPairAngle = resolveTrustedClinicalPairAngle({
       current: {
+        ...measurementVersion(body.raw),
+        roll: body.roll, pitch: body.pitch, yaw: body.yaw,
         source,
         placement: body.placement,
         deviceId: body.deviceId,
@@ -495,6 +515,8 @@ export async function POST(request: Request) {
         kneeAngleMode: currentMode,
       },
       opposite: oppositeSample ? {
+        ...measurementVersion(oppositeSample.raw),
+        roll: oppositeSample.roll, pitch: oppositeSample.pitch, yaw: oppositeSample.yaw,
         source: oppositeSample.source,
         placement: oppositeSample.placement,
         deviceId: oppositeSample.deviceId,
@@ -540,39 +562,8 @@ export async function POST(request: Request) {
         })
       : null;
 
-    const assessment = kneeRecord && kneeRecord.flexionAngle < 78
-      ? assessKneeRecord({
-          flexionAngle: kneeRecord.flexionAngle,
-          activityFrequency: 99,
-          activityDuration: 99,
-          painScore: 0,
-        })
-      : null;
-    const recentDuplicateAlert = kneeRecord && assessment
-      ? await transaction.alertLog.findFirst({
-          where: {
-            patientId: kneeRecord.patientId,
-            type: assessment.type,
-            status: { not: "RESOLVED" },
-            createdAt: { gte: new Date(Date.now() - alertCooldownMs) },
-          },
-          select: { id: true },
-        })
-      : null;
-    const alert = kneeRecord && assessment && !recentDuplicateAlert
-      ? await transaction.alertLog.create({
-          data: {
-            patientId: kneeRecord.patientId,
-            type: assessment.type,
-            severity: assessment.severity,
-            title: assessment.title,
-            message: assessment.message,
-            metric: assessment.metric,
-            value: assessment.value,
-            threshold: assessment.threshold,
-          },
-        })
-      : null;
+    // Individual extension frames cannot establish a session's peak flexion.
+    const alert = null;
 
     return { sample, kneeRecord, alert, duplicate: false };
   });
@@ -581,6 +572,14 @@ export async function POST(request: Request) {
 
   if (duplicate && (
     sample.patientId !== body.patientId
+    || sample.deviceId !== (body.deviceId ?? null)
+    || sample.sessionId !== (body.sessionId ?? null)
+    || sample.placementRevision !== body.placementRevision
+    || sample.source !== source
+    || sample.flexionAngle !== (body.flexionAngle ?? null)
+    || sample.extensionAngle !== (body.extensionAngle ?? null)
+    || sample.confidence !== (body.confidence ?? null)
+    || resolveKneeAngleMode(sample.raw, sample.confidence) !== resolveKneeAngleMode(body.raw, body.confidence)
     || !sampleMatchesPayload(sample, { ...body, recordedAt })
   )) {
     return NextResponse.json(

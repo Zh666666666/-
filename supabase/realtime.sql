@@ -1,54 +1,87 @@
-alter publication supabase_realtime add table public.profiles;
-alter publication supabase_realtime add table public.ai_analyses;
-alter publication supabase_realtime add table public.appointments;
-alter publication supabase_realtime add table public.patients;
-alter publication supabase_realtime add table public.knee_data_records;
-alter publication supabase_realtime add table public.nursing_records;
-alter publication supabase_realtime add table public.alert_logs;
-alter publication supabase_realtime add table public.devices;
-alter publication supabase_realtime add table public.device_bindings;
-alter publication supabase_realtime add table public.sensor_sessions;
-alter publication supabase_realtime add table public.sensor_samples;
-alter publication supabase_realtime add table public.calibration_records;
+-- Backend-only security baseline and cleanup for legacy allow-all policies.
+-- Run as the database owner after Prisma migrations. See docs/SUPABASE_SECURITY.md.
+-- This project reserves the entire public schema for trusted server access.
+BEGIN;
+SET LOCAL lock_timeout = '10s';
+SET LOCAL statement_timeout = '120s';
 
-alter table public.profiles enable row level security;
-alter table public.ai_analyses enable row level security;
-alter table public.appointments enable row level security;
-alter table public.patients enable row level security;
-alter table public.knee_data_records enable row level security;
-alter table public.nursing_records enable row level security;
-alter table public.alert_logs enable row level security;
-alter table public.devices enable row level security;
-alter table public.device_bindings enable row level security;
-alter table public.sensor_sessions enable row level security;
-alter table public.sensor_samples enable row level security;
-alter table public.calibration_records enable row level security;
+-- Schema denial also protects future tables, views and RPCs, irrespective of
+-- the object creator's default grants. Do not restore client schema USAGE.
+REVOKE ALL PRIVILEGES ON SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES ON ALL ROUTINES IN SCHEMA public FROM PUBLIC, anon, authenticated;
 
-create policy "anon read profiles" on public.profiles for select using (true);
-create policy "anon insert profiles" on public.profiles for insert with check (true);
-create policy "anon update profiles" on public.profiles for update using (true) with check (true);
-create policy "anon read ai analyses" on public.ai_analyses for select using (true);
-create policy "anon insert ai analyses" on public.ai_analyses for insert with check (true);
-create policy "anon read appointments" on public.appointments for select using (true);
-create policy "anon insert appointments" on public.appointments for insert with check (true);
-create policy "anon update appointments" on public.appointments for update using (true) with check (true);
-create policy "anon read patients" on public.patients for select using (true);
-create policy "anon read knee data" on public.knee_data_records for select using (true);
-create policy "anon insert knee data" on public.knee_data_records for insert with check (true);
-create policy "anon read nursing records" on public.nursing_records for select using (true);
-create policy "anon insert nursing records" on public.nursing_records for insert with check (true);
-create policy "anon read alerts" on public.alert_logs for select using (true);
-create policy "anon update alerts" on public.alert_logs for update using (true) with check (true);
-create policy "anon read devices" on public.devices for select using (true);
-create policy "anon insert devices" on public.devices for insert with check (true);
-create policy "anon update devices" on public.devices for update using (true) with check (true);
-create policy "anon read device bindings" on public.device_bindings for select using (true);
-create policy "anon insert device bindings" on public.device_bindings for insert with check (true);
-create policy "anon update device bindings" on public.device_bindings for update using (true) with check (true);
-create policy "anon read sensor sessions" on public.sensor_sessions for select using (true);
-create policy "anon insert sensor sessions" on public.sensor_sessions for insert with check (true);
-create policy "anon update sensor sessions" on public.sensor_sessions for update using (true) with check (true);
-create policy "anon read sensor samples" on public.sensor_samples for select using (true);
-create policy "anon insert sensor samples" on public.sensor_samples for insert with check (true);
-create policy "anon read calibration records" on public.calibration_records for select using (true);
-create policy "anon insert calibration records" on public.calibration_records for insert with check (true);
+-- Defaults apply only to the executing migration role. Schema denial above
+-- remains the boundary for objects created by other roles as well.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  REVOKE ALL PRIVILEGES ON TABLES FROM PUBLIC, anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  REVOKE ALL PRIVILEGES ON SEQUENCES FROM PUBLIC, anon, authenticated;
+
+DO $security$
+DECLARE
+  relation record;
+  legacy_policy record;
+  client_role text;
+BEGIN
+  -- Catalog-driven coverage includes all Prisma tables, _prisma_migrations,
+  -- gateway_credentials (including token_hash), and any later public tables.
+  FOR relation IN
+    SELECT c.oid, c.relname
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', relation.relname);
+    -- Remove policies by catalog identity, including renamed/custom policies.
+    FOR legacy_policy IN SELECT polname FROM pg_policy WHERE polrelid = relation.oid
+    LOOP
+      EXECUTE format('DROP POLICY %I ON public.%I', legacy_policy.polname, relation.relname);
+    END LOOP;
+  END LOOP;
+
+  -- RLS alone is insufficient for Realtime DELETE events. Stop publishing
+  -- public rows entirely; the browser already polls authenticated server APIs.
+  FOR relation IN
+    SELECT c.relname
+    FROM pg_publication_rel pr
+    JOIN pg_publication p ON p.oid = pr.prpubid
+    JOIN pg_class c ON c.oid = pr.prrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE p.pubname = 'supabase_realtime' AND n.nspname = 'public'
+  LOOP
+    EXECUTE format('ALTER PUBLICATION supabase_realtime DROP TABLE public.%I', relation.relname);
+  END LOOP;
+
+  -- ALL TABLES / schema-wide publications need explicit operator review.
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime' AND puballtables)
+    OR EXISTS (SELECT 1 FROM pg_publication_tables
+               WHERE pubname = 'supabase_realtime' AND schemaname = 'public') THEN
+    RAISE EXCEPTION 'public is still published; narrow supabase_realtime and rerun the security baseline';
+  END IF;
+
+  -- Detect inherited grants and insufficient REVOKE authority before committing.
+  FOREACH client_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    IF has_schema_privilege(client_role, 'public', 'USAGE')
+      OR has_schema_privilege(client_role, 'public', 'CREATE')
+      OR EXISTS (SELECT 1 FROM pg_roles
+                 WHERE rolname = client_role AND (rolsuper OR rolbypassrls)) THEN
+      RAISE EXCEPTION 'Client role % still has privileged access; review role memberships/grantors', client_role;
+    END IF;
+    FOR relation IN
+      SELECT c.oid, c.relname FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+    LOOP
+      IF has_table_privilege(client_role, relation.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+        OR has_any_column_privilege(client_role, relation.oid, 'SELECT,INSERT,UPDATE,REFERENCES') THEN
+        RAISE EXCEPTION 'Client role % retains privileges on public.%', client_role, relation.relname;
+      END IF;
+    END LOOP;
+  END LOOP;
+END
+$security$;
+
+-- No FORCE RLS: the trusted Prisma table owner must retain backend access.
+-- No changes to auth/storage schemas or service_role's explicit grants.
+COMMIT;

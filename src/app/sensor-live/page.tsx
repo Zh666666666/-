@@ -34,6 +34,9 @@ import { SensorAttitudeScene } from "@/components/sensor-attitude-scene";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { endToEndLatency, isLivePair, isTrustedRealtimeSample, REFRESH_MS } from "@/lib/sensor-freshness";
+import { liveGuidance } from "@/lib/training-guidance";
+import { canAnalyzeSession, matchesAnalysisSession } from "@/lib/ai-evidence";
 import type { RehabMetrics } from "@/lib/rehab-metrics";
 import type {
   AiAnalysisItem,
@@ -45,6 +48,7 @@ import type {
 } from "@/lib/rehab";
 
 type LiveSnapshot = {
+  session?: { id: string; status: string } | null;
   patientId: string;
   updatedAt: string;
   sampleCount: number;
@@ -74,11 +78,19 @@ const sourceLabels: Record<string, string> = {
 const qualityReasonLabels: Record<string, string> = {
   NOT_HARDWARE: "当前不是来自真实传感器的数据",
   CALIBRATION_MISSING: "尚未完成双传感器归零",
+  ANGLE_VERSION_CHANGED: "测量算法版本不一致，请使用同一版本重新开始训练",
+  ZERO_CHANGED: "本次记录中的归零设置发生变化，请归零后重新开始训练",
+  BASELINE_CHANGED: "设备读数与本次归零记录不匹配，请核对设备后重新训练",
+  POSE_DISAGREEMENT: "两只设备的相对转动与估算膝角不一致，已暂停统计",
+  RETURN_SHIFT: "连续三次回位角度向同一方向变化，累计超过 6°，请核对动作与佩戴",
+  POSE_ZERO_REQUIRED: "缺少设备起始位置，请先给两只设备归零",
+  POSE_INCOMPLETE: "缺少完整的三轴姿态读数，请检查两只设备的连接",
   CALIBRATION_MISMATCHED: "归零记录与当前大腿/小腿分配不一致，请重新归零",
   CALIBRATION_NOT_GOOD: "本次归零未通过，请重新佩戴并归零",
   TOO_FEW_SYNCHRONIZED_PAIRS: "两只传感器同时采集的数据还不够",
   OBSERVATION_TOO_SHORT: "训练时间太短，请继续完成至少一次完整屈伸",
   PAIR_SYNC_FAILED: "两只传感器的时间没有对齐，请检查连接后重新训练",
+  CALLBACK_DRIFT: "两路蓝牙回调节奏持续偏离，已暂停统计。请重新连接并开始新记录",
   IRREGULAR_SAMPLING: "采集出现明显中断，请保持手机与传感器连接",
   IMPLAUSIBLE_MOTION: "动作变化超出可信范围，请检查传感器是否松动",
   NO_COMPLETE_MOVEMENT_CYCLE: "尚未识别到一次完整屈伸",
@@ -106,24 +118,6 @@ function formatNumber(value: number | null | undefined, digits = 1) {
 function formatLatency(value: number | null | undefined) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "--";
   return value < 1_000 ? `${Math.round(value)} ms` : `${(value / 1_000).toFixed(2)} s`;
-}
-
-function endToEndLatency(sample: SensorSampleItem | null | undefined, nowMs: number) {
-  if (!sample) return null;
-  const capturedAt = new Date(sample.recordedAt).getTime();
-  if (!Number.isFinite(capturedAt)) return null;
-  return Math.max(0, nowMs - capturedAt);
-}
-
-function isTrustedRealtimeSample(sample: SensorSampleItem | null | undefined, nowMs: number) {
-  const latency = endToEndLatency(sample, nowMs);
-  return Boolean(
-    sample?.source === "HARDWARE"
-    && sample.gatewaySampleId
-    && sample.ingestIntegrity === "MATCHED"
-    && latency !== null
-    && latency <= 2_000,
-  );
 }
 
 function ProvenanceRow({
@@ -167,12 +161,6 @@ function ProvenanceRow({
       </Badge>
     </div>
   );
-}
-
-function modeLabel(mode: string | null | undefined, dualActive: boolean) {
-  if (mode === "DUAL_SENSOR" || dualActive) return "双传感器可信";
-  if (mode === "SINGLE_SENSOR_PROVISIONAL") return "单传感器临时";
-  return "等待样本";
 }
 
 function riskLabel(level: RehabMetrics["risk"]["level"]) {
@@ -227,13 +215,15 @@ function AxisGrid({
 }
 
 function SensorCard({
+  nowMs,
   placement,
   sample,
 }: {
+  nowMs: number;
   placement: DevicePlacement;
   sample: SensorSampleItem | null | undefined;
 }) {
-  const online = Boolean(sample);
+  const online = isTrustedRealtimeSample(sample, nowMs);
 
   return (
     <Card className="border-[var(--hairline)] bg-white shadow-e2">
@@ -245,7 +235,7 @@ function SensorCard({
           </CardTitle>
           <Badge variant={online ? "success" : "outline"} className="gap-1">
             <Wifi className="size-3" />
-            {online ? "有实时帧" : "暂无数据"}
+            {online ? "实时更新" : sample ? "上次读数" : "暂无数据"}
           </Badge>
         </div>
         <p className="text-sm text-slate-500">
@@ -267,11 +257,9 @@ export default function SensorLivePage() {
   const [patientId, setPatientId] = useState<string | null>(null);
   const [patientName, setPatientName] = useState("康复患者");
   const [live, setLive] = useState<LiveSnapshot | null>(null);
-  const [analysis, setAnalysis] = useState<AiAnalysisItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<"CONNECTING" | "LIVE" | "FALLBACK">("CONNECTING");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -341,7 +329,7 @@ export default function SensorLivePage() {
         const latestAnalyses = Object.fromEntries(
           dashboard.patients.map((patient) => [
             patient.id,
-            dashboard.aiAnalyses.filter((item) => item.patientId === patient.id).at(-1) ?? null,
+            dashboard.aiAnalyses.find((item) => item.patientId === patient.id) ?? null,
           ]),
         ) as Record<string, AiAnalysisItem | null>;
         selectedPatientIdRef.current = selectedPatient.id;
@@ -349,7 +337,6 @@ export default function SensorLivePage() {
         setAnalysesByPatient(latestAnalyses);
         setPatientId(selectedPatient.id);
         setPatientName(selectedPatient.name);
-        setAnalysis(latestAnalyses[selectedPatient.id] ?? null);
       } catch (loadError) {
         if (!cancelled) {
           setError(loadError instanceof Error ? loadError.message : "实时看板加载失败");
@@ -393,11 +380,11 @@ export default function SensorLivePage() {
     const eventSource = new EventSource(`/api/sensor-samples/stream?patientId=${encodeURIComponent(patientId)}`);
     eventSource.onopen = () => setStreamState("LIVE");
     eventSource.addEventListener("sample", () => {
-      if (streamRefreshRef.current) clearTimeout(streamRefreshRef.current);
+      if (streamRefreshRef.current) return;
       streamRefreshRef.current = setTimeout(() => {
         streamRefreshRef.current = null;
         void loadLive(patientId).catch(() => setStreamState("FALLBACK"));
-      }, 180);
+      }, REFRESH_MS);
     });
     eventSource.onerror = () => setStreamState("FALLBACK");
 
@@ -411,6 +398,7 @@ export default function SensorLivePage() {
       cancelled = true;
       clearInterval(timer);
       if (streamRefreshRef.current) clearTimeout(streamRefreshRef.current);
+      streamRefreshRef.current = null;
       eventSource.close();
       if (liveRequestRef.current?.patientId === patientId) {
         liveRequestRef.current.controller.abort();
@@ -443,26 +431,31 @@ export default function SensorLivePage() {
     }));
   }, [live?.clinicalRecords]);
 
+  const session = live?.patientId === patientId ? live?.session : null;
+  const analysisReady = session && live && canAnalyzeSession(session.status, live.metrics);
+  const report = patientId ? analysesByPatient[patientId] ?? null : null;
+  const analysis = matchesAnalysisSession(report, patientId, session?.id) ? report : null;
+
   async function runAnalysis() {
-    if (!patientId) return;
+    if (!patientId || !session || !analysisReady) return;
     setAnalyzing(true);
     setError(null);
-    setMessage(null);
 
     try {
       const response = await fetch("/api/ai-analyses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ patientId }),
+        body: JSON.stringify({ patientId, sessionId: session.id }),
       });
       const payload = (await response.json()) as AiAnalysisItem & { error?: string };
       if (!response.ok) {
         throw new Error(payload.error ?? "分析失败");
       }
-      setAnalysis(payload);
+      if (selectedPatientIdRef.current !== patientId) return;
+      if (!matchesAnalysisSession(payload, patientId, session.id)) throw new Error("分析结果与所选训练不匹配，请刷新页面。");
       setAnalysesByPatient((current) => ({ ...current, [patientId]: payload }));
-      setMessage(`分析完成（${payload.provider}），基于临床趋势记录，不含单传感器临时读数。`);
     } catch (analysisError) {
+      if (selectedPatientIdRef.current !== patientId) return;
       setError(analysisError instanceof Error ? analysisError.message : "分析失败");
     } finally {
       setAnalyzing(false);
@@ -470,39 +463,17 @@ export default function SensorLivePage() {
   }
 
   const latest = live?.latest ?? null;
-  const dualActive = Boolean(live?.dualActive);
-  const clinicalReady = Boolean(live?.metrics?.clinicalEligible);
   const metrics = live?.metrics ?? null;
-  const hasUsableReading = (metrics?.dataQuality.synchronizedPairs ?? 0) >= 2;
   const thighSample = live?.latestByPlacement?.THIGH;
   const shankSample = live?.latestByPlacement?.SHANK;
-  const realtimeQualified = isTrustedRealtimeSample(thighSample, nowMs)
-    && isTrustedRealtimeSample(shankSample, nowMs);
-  const urgentWarning = metrics?.warnings.find((warning) => warning.severity === "HIGH") ?? null;
-  const measurementStatus = metrics?.dataQuality.measurementStatus ?? "COLLECTING";
-  const hasObservedTraining = typeof metrics?.rom.value === "number"
-    || typeof metrics?.training.activeDurationSeconds === "number";
-  const familySafetyTitle = urgentWarning
-    ? "请先确认家人是否安全"
-    : clinicalReady
-      ? "本次监测未发现明显异常"
-      : hasObservedTraining || hasUsableReading
-        ? "动作数据已收到，结论仍待核对"
-        : "正在接收本次训练数据";
-  const familySafetyDetail = urgentWarning
-    ? urgentWarning.action
-    : clinicalReady
-      ? "可以继续按护士给出的方案训练；如出现明显疼痛、肿胀或不适，请暂停并联系护士。"
-      : hasObservedTraining || hasUsableReading
-        ? "下方数值来自两只传感器的同步实测；质量门未通过前仅作训练预览，不触发风险结论。"
-        : "先保持两只设备连接，并缓慢完成一次弯曲再伸直；系统不会把不完整数据当成结论。";
-  const nextAction = measurementStatus === "TECHNICAL_ISSUE"
-      ? "数据存在不同步或异常跳变，请暂停使用本次结果并检查蓝牙连接。"
-      : measurementStatus === "COLLECTING"
-        ? dualActive
-          ? "两只设备已经连接，请缓慢完成至少一次完整的弯曲再伸直。"
-          : "还需要连接大腿和小腿两只设备，当前读数只作实时观察。"
-        : "数据质量已经满足训练监测要求，可以查看本次完成情况。";
+  const onlineCount = [thighSample, shankSample].filter(s => isTrustedRealtimeSample(s, nowMs)).length;
+  const realtimeQualified = isLivePair(thighSample, shankSample, nowMs);
+  const dualActive = onlineCount === 2;
+  const clinicalReady = realtimeQualified && Boolean(metrics?.clinicalEligible);
+  const guidance = liveGuidance(metrics, realtimeQualified, Boolean(latest));
+  const urgentWarning = guidance.tone === "urgent";
+  const stable = guidance.tone === "stable";
+  const { title: familySafetyTitle, detail: familySafetyDetail, action: nextAction } = guidance;
 
   function selectPatient(nextPatientId: string) {
     selectedPatientIdRef.current = nextPatientId;
@@ -513,8 +484,6 @@ export default function SensorLivePage() {
     setLive(null);
     setLastRefresh(null);
     setError(null);
-    setMessage(null);
-    setAnalysis(analysesByPatient[nextPatientId] ?? null);
     setPatientId(nextPatientId);
   }
 
@@ -578,7 +547,7 @@ export default function SensorLivePage() {
               </div>
               <div className="grid grid-cols-3 gap-2 text-center text-[0.6875rem] text-[#dbe5df]">
                 <span className="rounded-md border border-white/[0.06] bg-white/[0.07] px-2 py-1.5"><b className="block text-sm text-white">{streamState === "LIVE" ? "实时" : streamState === "FALLBACK" ? "轮询" : "连接中"}</b>传输方式</span>
-                <span className="rounded-md border border-white/[0.06] bg-white/[0.07] px-2 py-1.5"><b className="block text-sm text-white">{dualActive ? "2 只" : latest ? "1 只" : "0 只"}</b>设备数据</span>
+                <span className="rounded-md border border-white/[0.06] bg-white/[0.07] px-2 py-1.5"><b className="block text-sm text-white">{onlineCount} 只</b>实时设备</span>
                 <span className="rounded-md border border-white/[0.06] bg-white/[0.07] px-2 py-1.5"><b className="block text-sm text-white">{clinicalReady ? "可用" : "等待"}</b>训练评估</span>
               </div>
             </div>
@@ -586,13 +555,12 @@ export default function SensorLivePage() {
         </header>
 
         {error ? <StatusNotice tone="error">{error}</StatusNotice> : null}
-        {message ? <StatusNotice tone="success">{message}</StatusNotice> : null}
 
         <section className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]" aria-label="家属易懂实时状态">
-          <Card className={`border-2 shadow-e1 ${urgentWarning ? "border-red-200 bg-red-50" : clinicalReady ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+          <Card className={`border-2 shadow-e1 ${urgentWarning ? "border-red-200 bg-red-50" : stable ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
             <CardContent className="p-5 md:p-6">
               <div className="flex items-start gap-3">
-                {urgentWarning ? <AlertTriangle className="mt-1 size-6 shrink-0 text-red-700" /> : clinicalReady ? <ShieldCheck className="mt-1 size-6 shrink-0 text-emerald-700" /> : <ShieldAlert className="mt-1 size-6 shrink-0 text-amber-700" />}
+                {urgentWarning ? <AlertTriangle className="mt-1 size-6 shrink-0 text-red-700" /> : stable ? <ShieldCheck className="mt-1 size-6 shrink-0 text-emerald-700" /> : <ShieldAlert className="mt-1 size-6 shrink-0 text-amber-700" />}
                 <div>
                   <p className="text-sm font-medium text-slate-500">现在是否需要注意</p>
                   <h2 className="mt-1 text-2xl font-semibold text-[#12211c]">{familySafetyTitle}</h2>
@@ -608,16 +576,17 @@ export default function SensorLivePage() {
               <p className="mt-2 text-lg font-semibold leading-8 text-[#12211c]">{nextAction}</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Badge variant={realtimeQualified ? "success" : "warning"}>{realtimeQualified ? "两只设备上传正常" : dualActive ? "两只设备有数据，正在追赶实时" : "等待两只设备实时数据"}</Badge>
-                <Badge variant={clinicalReady ? "success" : "outline"}>{clinicalReady ? "本次结果可信" : hasUsableReading ? "数据已收到，暂不能判断" : "数据不足，暂不判断"}</Badge>
+                <Badge variant={stable ? "success" : "outline"}>{stable ? "未触发提醒" : guidance.tone === "waiting" ? "等待数据" : "请核对记录"}</Badge>
               </div>
             </CardContent>
           </Card>
         </section>
 
-        <section className={`grid gap-4 ${showProfessional ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-2"}`} aria-label="本次训练完成情况">
+        <p className="text-sm text-slate-600">以下只统计最近一段动作。随着新动作加入，次数和时长会变化，不是整次训练的累计值。</p>
+        <section className={`grid gap-4 ${showProfessional ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-2"}`} aria-label="最近一段训练情况">
           {[
             ...(showProfessional ? [
-              { label: "本次活动范围", value: metrics?.rom.value, suffix: "°", note: clinicalReady ? "已通过质量核对" : "同步实测预览，可信度较低" },
+              { label: "近期活动范围", value: metrics?.rom.value, suffix: "°", note: clinicalReady ? "已通过质量核对" : "同步实测预览，可信度较低" },
               { label: "最深弯曲角度", value: metrics?.rom.peakFlexion, suffix: "°", note: `训练目标 ${metrics?.rom.targetFlexion ?? "--"}°；仅供护士复核` },
             ] : []),
             { label: showProfessional ? "完成完整屈伸" : "已完成动作", value: metrics?.training.repetitions, suffix: " 次", note: "弯曲后回到起始位置才计一次" },
@@ -667,19 +636,19 @@ export default function SensorLivePage() {
           </p>
         </section>
 
-        <SensorAttitudeScene thigh={thighSample} shank={shankSample} />
+        <SensorAttitudeScene key={patientId} thigh={thighSample} shank={shankSample} />
 
         <div className="grid gap-4 md:grid-cols-4">
           <Card className="min-w-0 border-[var(--hairline)] bg-white shadow-e2">
             <CardContent className="space-y-2 p-5">
               <p className="text-sm font-semibold text-slate-500">传感器模式</p>
-              <p className="text-2xl font-semibold text-[#12211c]">{modeLabel(live?.mode, dualActive)}</p>
-              <p className="text-xs text-slate-500">{dualActive ? "大腿+小腿均有帧" : "当前按单传感器处理"}</p>
+              <p className="text-2xl font-semibold text-[#12211c]">{realtimeQualified ? "双路同步" : dualActive ? "等待配对" : onlineCount ? "单路实时" : "等待更新"}</p>
+              <p className="text-xs text-slate-500">{realtimeQualified ? "大腿和小腿均在更新" : "暂不能用作双路实时判断"}</p>
             </CardContent>
           </Card>
           <Card className="border-[var(--hairline)] bg-white shadow-e2">
             <CardContent className="space-y-2 p-5">
-              <p className="text-sm font-semibold text-slate-500">最新膝角</p>
+              <p className="text-sm font-semibold text-slate-500">{realtimeQualified ? "网关估算角度（预览）" : "最近读数（非实时）"}</p>
               <p className="text-2xl font-semibold text-[#12211c]">{formatNumber(latest?.flexionAngle)}°</p>
               <p className="text-xs text-slate-500">
                 网关预览置信度 {formatNumber(typeof latest?.confidence === "number" ? latest.confidence * 100 : null, 0)}%
@@ -703,11 +672,11 @@ export default function SensorLivePage() {
           </Card>
         </div>
 
-        {!clinicalReady ? (
+        {!metrics?.clinicalEligible ? (
           <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <ShieldAlert className="mt-0.5 size-5 shrink-0" />
             <p>
-              当前质量门未通过。网站仍保留 Acc/Gyro/Angle、3D 和同帧凭证用于排查，但不会输出活动范围、训练次数或关注优先级。需要真实硬件、匹配的 GOOD 校准、200ms 内双路配对、连续采样和至少一次完整屈伸。
+              暂时无法评估。请确认两只设备都在更新并已正确佩戴。下方保留最近读数供核对，不代表当前训练结论。
             </p>
           </div>
         ) : null}
@@ -848,16 +817,16 @@ export default function SensorLivePage() {
                     <p className="mt-2 text-sm leading-6 text-amber-950">{warning.evidence}</p>
                     <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">处置：{warning.action}</p>
                   </div>
-                )) : !metrics?.clinicalEligible ? (
+                )) : !stable ? (
                   <div className="flex min-h-36 flex-col items-center justify-center text-center">
                     <ShieldAlert className="size-8 text-amber-700" />
-                    <p className="mt-3 font-medium text-[#12211c]">暂时无法判断</p>
-                    <p className="mt-1 max-w-md text-sm leading-6 text-slate-500">当前测量质量不足，因此系统不会显示“无异常”。请先完成设备连接、校准和一次完整屈伸。</p>
+                    <p className="mt-3 font-medium text-[#12211c]">{familySafetyTitle}</p>
+                    <p className="mt-1 max-w-md text-sm leading-6 text-slate-500">{familySafetyDetail}</p>
                   </div>
                 ) : (
                   <div className="flex min-h-36 flex-col items-center justify-center text-center">
                     <ShieldCheck className="size-8 text-emerald-700" />
-                    <p className="mt-3 font-medium text-[#12211c]">本次监测未发现明显异常</p>
+                    <p className="mt-3 font-medium text-[#12211c]">{familySafetyTitle}</p>
                     <p className="mt-1 text-sm text-slate-500">仍需结合家人感受和护士评估；明显疼痛或肿胀时请暂停。</p>
                   </div>
                 )}
@@ -891,8 +860,8 @@ export default function SensorLivePage() {
         </section>
 
         <div className="grid gap-5 xl:grid-cols-2">
-          <SensorCard placement="THIGH" sample={live?.latestByPlacement?.THIGH} />
-          <SensorCard placement="SHANK" sample={live?.latestByPlacement?.SHANK} />
+          <SensorCard nowMs={nowMs} placement="THIGH" sample={thighSample} />
+          <SensorCard nowMs={nowMs} placement="SHANK" sample={shankSample} />
         </div>
 
         <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
@@ -958,20 +927,22 @@ export default function SensorLivePage() {
             <div>
               <CardTitle className="flex items-center gap-2 text-xl text-[#12211c]">
                 <BrainCircuit className="size-5 text-emerald-700" />
-                内置分析 API
+                本次训练分析
               </CardTitle>
-              <p className="mt-2 text-sm text-slate-500">仅在双传感器质量门通过后生成康复分析。</p>
+              <p className="mt-2 text-sm text-slate-500">
+                {analysisReady ? "将重新核对本次训练已上传的全部双路数据，结果供护理人员复核。"
+                  : session?.status === "ABORTED" ? "本次训练已中止，不能生成分析。"
+                  : !session ? "等待手机上传本次训练。"
+                  : live?.metrics.dataQuality.calibrationStatus !== "GOOD" ? "请先在手机上确认大腿和小腿的设备位置，并完成校准。"
+                  : "请检查两只设备是否同步，并确认已记录完整的弯曲和伸直动作。"}
+              </p>
             </div>
-            <Button disabled={!patientId || analyzing || !clinicalReady} onClick={runAnalysis}>
+            <Button disabled={!patientId || analyzing || !analysisReady} onClick={runAnalysis}>
               {analyzing ? <Loader2 className="size-4 animate-spin" /> : <BrainCircuit className="size-4" />}
               {analyzing ? "正在分析" : "运行分析"}
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm leading-6 text-slate-600">
-              调用 <code className="rounded bg-slate-100 px-1.5 py-0.5">POST /api/ai-analyses</code>
-              ，优先使用 HARDWARE 临床记录；无密钥时回退本地规则。分析结果会标明数据来源与可信边界。
-            </p>
             {analysis ? (
               <div className="space-y-3 rounded-2xl border border-[rgba(60,101,82,0.16)] bg-emerald-50/60 p-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -991,7 +962,7 @@ export default function SensorLivePage() {
                 </div>
               </div>
             ) : (
-              <p className="text-sm text-slate-500">尚未生成分析。有临床趋势后点击“运行内置分析”。</p>
+              <p className="text-sm text-slate-500">本次训练暂无分析报告。</p>
             )}
           </CardContent>
         </Card>

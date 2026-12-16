@@ -7,6 +7,13 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class SoftwareZeroCalibrationTest {
+    @Test public void sameAnglesNewGenerationAndStableReplay() {
+        SoftwareZeroCalibration a = new SoftwareZeroCalibration(0, 1, 2);
+        assertEquals(a.generation, SoftwareZeroCalibration.decode(a.encode()).generation);
+        org.junit.Assert.assertNotEquals(a.generation, new SoftwareZeroCalibration(0, 1, 2).generation);
+        assertEquals("legacy", SoftwareZeroCalibration.decode("0,1,2").generation);
+        assertEquals("raw", SoftwareZeroCalibration.decode("NaN,1,2").generation);
+    }
     @Test
     public void appliesPersistentOffsetsAndWrapsAtOneEightyDegrees() {
         SoftwareZeroCalibration zero = new SoftwareZeroCalibration(179, -30, -179);

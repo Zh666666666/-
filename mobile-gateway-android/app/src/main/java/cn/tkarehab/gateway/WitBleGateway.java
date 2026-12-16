@@ -39,7 +39,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
     private final Map<String, BluetoothDevice> discoveredDevices = new HashMap<>();
     private final Map<String, SensorPlacement> placements = new HashMap<>();
     private final Map<String, Long> captureSequences = new HashMap<>();
-    private final Map<String, RawAttitude> latestRawAttitudes = new HashMap<>();
+    private final Map<String, StableZero> windows = new HashMap<>();
     private final SharedPreferences calibrationPreferences;
     private long placementRevision;
     private boolean waitingForPermissions;
@@ -187,6 +187,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
             deviceManager.RemoveDevice(address);
         }
         SensorPlacement previousPlacement = placements.get(address);
+        synchronized (windows) { windows.clear(); }
         placements.put(address, placement);
         if (previousPlacement != placement) {
             placementRevision += 1L;
@@ -205,28 +206,27 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
         }
     }
 
-    void setAngleZero(SensorPlacement placement) {
-        for (Map.Entry<String, SensorPlacement> entry : placements.entrySet()) {
-            if (entry.getValue() == placement) {
-                RawAttitude latest = latestRawAttitudes.get(entry.getKey());
-                if (latest == null) {
-                    listener.onError("尚未收到 " + placementLabel(placement) + " 姿态帧，请保持连接后重试。", null);
+    void setAngleZero(SensorPlacement... requested) {
+        synchronized (windows) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            SharedPreferences.Editor editor = calibrationPreferences.edit();
+            for (SensorPlacement placement : requested) {
+                String address = null;
+                for (Map.Entry<String, SensorPlacement> entry : placements.entrySet()) {
+                    if (entry.getValue() == placement) address = entry.getKey();
+                }
+                StableZero window = windows.get(address);
+                SoftwareZeroCalibration zero = window == null ? null : window.baseline(now);
+                if (zero == null) {
+                    listener.onStatus(placementLabel(placement) + "读数还不稳定。请检查连接，保持不动 1 秒再试。原设置未更改。");
                     return;
                 }
-                SoftwareZeroCalibration zero = new SoftwareZeroCalibration(
-                        latest.roll,
-                        latest.pitch,
-                        latest.yaw
-                );
-                calibrationPreferences.edit()
-                        .putString(zeroKey(entry.getKey()), zero.encode())
-                        .apply();
-                listener.onSoftwareZeroApplied(placement);
-                listener.onStatus(placementLabel(placement) + " 软件归零已保存；原始角度仍会随样本上传。");
-                return;
+                editor.putString(zeroKey(address), zero.encode());
             }
+            editor.apply();
+            for (SensorPlacement placement : requested) listener.onSoftwareZeroApplied(placement);
         }
-        listener.onError("请先把 " + placementLabel(placement) + " 传感器扫描并连接。", null);
+        listener.onStatus((requested.length == 2 ? "两只设备" : placementLabel(requested[0])) + "已归零，当前姿势作为起点。");
     }
 
     void stop() {
@@ -243,7 +243,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
         deviceManager.RemoveDeviceFindListener(this);
         placements.clear();
         discoveredDevices.clear();
-        latestRawAttitudes.clear();
+        synchronized (windows) { windows.clear(); }
     }
 
     @Override
@@ -279,13 +279,20 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
         long captureSequence = captureSequences.getOrDefault(address, 0L) + 1L;
         captureSequences.put(address, captureSequence);
 
-        double rawRoll = readKey(device, "AngX");
-        double rawPitch = readKey(device, "AngY");
-        double rawYaw = readKey(device, "AngZ");
-        latestRawAttitudes.put(address, new RawAttitude(rawRoll, rawPitch, rawYaw));
-        SoftwareZeroCalibration zero = SoftwareZeroCalibration.decode(
-                calibrationPreferences.getString(zeroKey(address), "")
-        );
+        Double rawRoll = device.GetData("AngX"), rawPitch = device.GetData("AngY"), rawYaw = device.GetData("AngZ");
+        Double gx = device.GetData("AsX"), gy = device.GetData("AsY"), gz = device.GetData("AsZ");
+        SoftwareZeroCalibration zero;
+        synchronized (windows) {
+            if (rawRoll == null || rawPitch == null || rawYaw == null || gx == null || gy == null || gz == null
+                    || !Double.isFinite(rawRoll + rawPitch + rawYaw + gx + gy + gz)) {
+                windows.remove(address);
+                return;
+            }
+            windows.computeIfAbsent(address, key -> new StableZero()).add(
+                    android.os.SystemClock.elapsedRealtime(), rawRoll, rawPitch, rawYaw,
+                    Math.sqrt(gx*gx + gy*gy + gz*gz));
+            zero = SoftwareZeroCalibration.decode(calibrationPreferences.getString(zeroKey(address), ""));
+        }
 
         SensorSample sample = new SensorSample(
                 "BLE-" + address.replace(":", ""),
@@ -301,9 +308,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
                 readKey(device, "AccX"),
                 readKey(device, "AccY"),
                 readKey(device, "AccZ"),
-                readKey(device, "AsX"),
-                readKey(device, "AsY"),
-                readKey(device, "AsZ"),
+                gx, gy, gz,
                 readBattery(device)
         );
         listener.onReading(sample);
@@ -311,6 +316,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
 
     @Override
     public void OnStatusChange(String address, boolean connected) {
+        synchronized (windows) { windows.remove(address); }
         listener.onConnectionChanged(address, connected);
     }
 
@@ -335,15 +341,5 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
         return "zero-" + address;
     }
 
-    private static final class RawAttitude {
-        final double roll;
-        final double pitch;
-        final double yaw;
 
-        RawAttitude(double roll, double pitch, double yaw) {
-            this.roll = roll;
-            this.pitch = pitch;
-            this.yaw = yaw;
-        }
-    }
 }

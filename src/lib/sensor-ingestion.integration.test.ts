@@ -37,7 +37,7 @@ test("a large provisional single-sensor backlog does not create clinical records
   assert.deepEqual(countHardwareState(), before);
 });
 
-test("trusted dual-sensor samples are time-throttled and ROM alerts are deduplicated", () => {
+test("low instantaneous dual-sensor frames never trigger a session ROM alert", () => {
   const before = countHardwareState();
   const startedAt = Date.parse("2026-07-13T12:00:00.000Z");
   let createdRecords = 0;
@@ -66,9 +66,9 @@ test("trusted dual-sensor samples are time-throttled and ROM alerts are deduplic
   }
 
   assert.equal(createdRecords, 2);
-  assert.ok(createdAlerts <= 1);
+  assert.equal(createdAlerts, 0);
 
   const after = countHardwareState();
   assert.equal(after.records - before.records, 2);
-  assert.ok(after.alerts - before.alerts <= 1);
+  assert.equal(after.alerts, before.alerts);
 });

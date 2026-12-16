@@ -9,9 +9,50 @@ permissions:
   contents: read
 
 jobs:
+  bt50:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run simulate:network
+      - run: npm run simulate:hinge
+      - run: npm run simulate:wear
+      - run: npm run simulate:align
+      - run: npm run simulate:timing
+      - run: npm run simulate:bt50
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=moderate
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: isolated-ci-test-only
+          POSTGRES_DB: tka_patient_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d tka_patient_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
 
     steps:
       - name: Check out repository
@@ -34,14 +75,40 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Audit production and development dependencies
-        run: npm audit --audit-level=moderate
-
       - name: Run runtime, gateway, and ingestion regression tests
         run: npm test
 
       - name: Lint application
         run: npm run lint
 
+      - name: Operational and security regression checks
+        run: |
+          npm run test:ops
+          sh deploy/tests/operations-shell.test.sh
+
+      - name: Migrate isolated integration database
+        env:
+          DATABASE_URL: postgresql://test:isolated-ci-test-only@127.0.0.1:5432/tka_patient_test
+        run: npm run db:deploy
+
+      - name: Concurrent synthetic ingestion and replay verification
+        env:
+          PATIENT_TEST_DATABASE_URL: postgresql://test:isolated-ci-test-only@127.0.0.1:5432/tka_patient_test
+        run: node --import tsx --test src/app/api/sensor-samples/batch/capacity.integration.test.ts
+
+      - name: Verify multi-account ownership against PostgreSQL
+        env:
+          PATIENT_TEST_DATABASE_URL: postgresql://test:isolated-ci-test-only@127.0.0.1:5432/tka_patient_test
+        run: node --import tsx --test src/app/api/patient-access/route.integration.test.ts src/lib/sensor-live-broker.integration.test.ts
+
       - name: Build application
         run: npm run build
+
+      - name: Restore synthetic database into an isolated disposable container
+        run: |
+          docker exec ${{ job.services.postgres.id }} pg_dump -U test -d tka_patient_test -Fc > "$RUNNER_TEMP/tka-restore-test.dump"
+          sh deploy/restore-drill.sh "$RUNNER_TEMP/tka-restore-test.dump"
+          rm -f "$RUNNER_TEMP/tka-restore-test.dump"
+
+      - name: Require dependency audit for the build check
+        run: npm audit --audit-level=moderate

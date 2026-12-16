@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { poseIssue } from "./pose-consistency";
+import { measurementVersion } from "./measurement-version";
 
 import {
   alertCooldownMs,
@@ -71,4 +73,32 @@ test("materializes an angle only from a calibrated synchronized hardware pair", 
 
 test("keeps alert cooldown at thirty minutes", () => {
   assert.equal(alertCooldownMs, 30 * 60_000);
+});
+
+test("versioned single-point trends check both poses and use the later estimate", () => {
+  const frame = {
+    source: "HARDWARE", confidence: 0.99, kneeAngleMode: "DUAL_SENSOR",
+    ...measurementVersion({ angleVersion: "pitch-difference-v1", zeroGeneration: "legacy",
+      softwareZero: { roll: 0, pitch: 0, yaw: 170 } }),
+    roll: 0, pitch: 0, yaw: 0,
+  };
+  const upper = { ...frame, deviceId: "t", placement: "THIGH", flexionAngle: 10, recordedAt: new Date(0) };
+  const lower = { ...frame, deviceId: "s", placement: "SHANK", flexionAngle: 35, pitch: 35, recordedAt: new Date(30) };
+  const options = { currentBindingMatches: true, calibration: { quality: "GOOD", thighDeviceId: "t", shankDeviceId: "s" } };
+  assert.equal(resolveTrustedClinicalPairAngle({ ...options, current: upper, opposite: lower }), 35);
+  assert.equal(resolveTrustedClinicalPairAngle({ ...options, current: lower, opposite: upper }), 35);
+  for (const patch of [{ pitch: 0 }, { roll: null }, { angleVersion: undefined }, { zeroKey: "invalid" }]) {
+    assert.equal(resolveTrustedClinicalPairAngle({ ...options, current: { ...lower, ...patch }, opposite: upper }), null);
+  }
+});
+
+test("relative pose gate distinguishes sustained disagreement, spikes and common rotation", () => {
+  const sensor = { angleVersion: "pitch-difference-v1", zeroKey: '["legacy",0,0,170]', roll: 20, pitch: 15, yaw: 20 };
+  assert.equal(poseIssue([{ thigh: sensor, shank: { ...sensor, yaw: -340 }, flexionAngle: 0 }]), "POSE_INCOMPLETE");
+  const check = (angles: number[]) => poseIssue(angles.map(flexionAngle => ({ thigh: sensor, shank: sensor, flexionAngle })));
+  assert.equal(check([0, 0, 0]), null);
+  assert.equal(check([0, 8, 8, 0]), null);
+  assert.equal(check([0, 8, 8, 8, 0]), "POSE_DISAGREEMENT");
+  assert.equal(check([8, 0, 8, 0, 8]), "POSE_DISAGREEMENT");
+  assert.equal(check([0, 16, 0]), "POSE_DISAGREEMENT");
 });

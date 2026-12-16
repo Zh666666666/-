@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { Activity, AlertTriangle, BatteryCharging, BookOpenCheck, CalendarClock, CheckCircle2, ChevronRight, FileText, HeartHandshake, HeartPulse, Home, Radio, Smartphone, Sparkles, UserPlus } from "lucide-react";
 
 import { MetricEducationDialog, type MetricEducationKey } from "@/components/metric-education-dialog";
+import { ManualTrainingRecord } from "@/components/manual-training-record";
+import { endToEndLatency, isLivePair } from "@/lib/sensor-freshness";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -173,17 +175,31 @@ export default function FamilyPage() {
     };
   }, [patient]);
 
+  const activePatientId = patient?.id;
   useEffect(() => {
-    if (!patient) return;
-
-    const patientId = patient.id;
+    if (!activePatientId) return;
+    const patientId = activePatientId;
+    const controller = new AbortController();
+    let pending = false;
     let eventSource: EventSource | null = null;
 
     async function refreshSensorLive() {
-      const response = await fetch(`/api/sensor-samples?patientId=${encodeURIComponent(patientId)}&limit=20`, { cache: "no-store" });
-      if (!response.ok) return;
-      setSensorLive((await response.json()) as SensorLiveSummary);
-      setSensorNow(Date.now());
+      if (pending || controller.signal.aborted) return;
+      pending = true;
+      try {
+        const response = await fetch(`/api/sensor-samples?patientId=${encodeURIComponent(patientId)}&limit=20`, {
+          cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]),
+        });
+        const data = response.ok ? await response.json() as SensorLiveSummary : null;
+        if (!controller.signal.aborted) {
+          setSensorLive(data);
+          setSensorNow(Date.now());
+        }
+      } catch {
+        if (!controller.signal.aborted) setSensorLive(null);
+      } finally {
+        pending = false;
+      }
     }
 
     void refreshSensorLive();
@@ -195,9 +211,10 @@ export default function FamilyPage() {
     return () => {
       window.clearInterval(pollTimer);
       window.clearInterval(clockTimer);
+      controller.abort();
       eventSource?.close();
     };
-  }, [patient]);
+  }, [activePatientId]);
 
   useEffect(() => {
     if (!patient || !isClientDemoMode) {
@@ -247,11 +264,13 @@ export default function FamilyPage() {
     };
   }, [patient]);
 
-  const latestHardwareSample = sensorLive?.latest ?? null;
-  const hardwareFrameAge = latestHardwareSample ? Math.max(0, sensorNow - new Date(latestHardwareSample.recordedAt).getTime()) : null;
-  const hardwareOnline = latestHardwareSample?.source === "HARDWARE" && hardwareFrameAge !== null && hardwareFrameAge <= 2_500;
+  const latestHardwareSample = sensorLive?.latest?.patientId === activePatientId ? sensorLive?.latest : null;
+  const thigh = sensorLive?.latestByPlacement?.THIGH;
+  const shank = sensorLive?.latestByPlacement?.SHANK;
+  const hardwareOnline = thigh?.patientId === activePatientId && isLivePair(thigh, shank, sensorNow);
+  const hardwareFrameAge = Math.max(endToEndLatency(thigh, sensorNow) ?? 0, endToEndLatency(shank, sensorNow) ?? 0);
   const stateLabel = hardwareOnline
-    ? `实时同步 ${(hardwareFrameAge! / 1000).toFixed(1)}s`
+    ? `实时同步 ${(hardwareFrameAge / 1000).toFixed(1)}s`
     : latestHardwareSample?.source === "HARDWARE"
       ? "硬件数据已延迟"
       : uploadState === "syncing"
@@ -260,16 +279,19 @@ export default function FamilyPage() {
           ? "等待重试"
           : "等待 App 实时上传";
   const fallbackRecord = latestRecord ?? recentRecords[0] ?? null;
-  const flexion = latestHardwareSample?.flexionAngle ?? fallbackRecord?.flexionAngle ?? null;
-  const measurementAt = latestHardwareSample?.recordedAt ?? fallbackRecord?.recordedAt ?? null;
-  const flexionLabel = hardwareOnline ? "当前膝盖弯曲角度" : flexion === null ? "等待首次测量" : "上次测量的弯曲角度";
+  const preview = hardwareOnline && latestHardwareSample?.kneeAngleMode === "DUAL_SENSOR" &&
+    [thigh?.gatewaySampleId, shank?.gatewaySampleId].includes(latestHardwareSample.gatewaySampleId)
+    ? latestHardwareSample.flexionAngle : null;
+  const flexion = preview ?? fallbackRecord?.flexionAngle ?? null;
+  const measurementAt = preview != null ? latestHardwareSample?.recordedAt : fallbackRecord?.recordedAt;
+  const flexionLabel = preview != null ? "双设备弯曲角度预览" : flexion === null ? "等待首次测量" : "上次记录的弯曲角度";
   const flexionDisplay = flexion === null ? "--" : `${flexion.toFixed(0)}°`;
   const frequency = latestRecord?.activityFrequency ?? recentRecords[0]?.activityFrequency ?? 0;
   const extension = latestRecord?.extensionAngle ?? recentRecords[0]?.extensionAngle ?? 0;
   const duration = latestRecord?.activityDuration ?? recentRecords[0]?.activityDuration ?? 0;
   const battery = latestRecord?.batteryLevel ?? recentRecords.find((record) => record.batteryLevel !== null)?.batteryLevel ?? null;
   const latestAnalysis = aiAnalyses[0] ?? null;
-  const latestAlert = alerts[0] ?? null;
+  const latestAlert = alerts.find(alert => alert.status !== "RESOLVED") ?? alerts[0] ?? null;
   const latestGuidance = nursingRecords[0] ?? null;
   const honorific = (patient?.age ?? 0) >= 70 ? "爷爷/奶奶" : "家人";
   const encouragement = latestRecord
@@ -317,7 +339,7 @@ export default function FamilyPage() {
             <div className="px-4 py-3.5 md:px-6 md:py-4">
               <p className="text-[0.6875rem] font-medium tracking-[0.04em] text-[var(--subtle-foreground)]">{flexionLabel}</p>
               <p className="tabular mt-1.5 text-[1.625rem] font-semibold leading-none tracking-normal text-[#3c6552] md:text-[2rem]">{flexionDisplay}</p>
-              {!hardwareOnline && measurementAt ? (
+              {preview == null && measurementAt ? (
                 <p className="mt-1.5 truncate text-[0.6875rem] text-[var(--subtle-foreground)]">测于 {formatTime(measurementAt)}</p>
               ) : null}
             </div>
@@ -394,7 +416,7 @@ export default function FamilyPage() {
                   <MetricEducationDialog metric="flexion">
                     <button className={cn(quietPanelClass, "interactive-surface group p-4 text-left hover:bg-white md:p-6") }>
                       <div className="flex items-center justify-between text-sm text-[#576860]">
-                        <span>今天最关键指标</span>
+                        <span>{flexionLabel}</span>
                         <Activity className="size-5 text-[#497a62]" />
                       </div>
                       <p className="tabular mt-3 text-5xl font-semibold tracking-normal text-[#3c6552] md:mt-5 md:text-6xl">{flexionDisplay}</p>
@@ -501,9 +523,9 @@ export default function FamilyPage() {
                 </div>
 
                 <div className="grid gap-4 md:grid-cols-4">
-                  <MetricCard icon={Activity} metric="extension" label="伸直度" value={`${extension.toFixed(0)}°`} tone="text-[#2f6076]" />
-                  <MetricCard icon={HeartPulse} metric="frequency" label="活动频次" value={`${frequency} 次`} tone="text-[#3c6552]" />
-                  <MetricCard icon={CheckCircle2} metric="duration" label="训练时长" value={`${duration} 分钟`} tone="text-[#8f6427]" />
+                  <MetricCard icon={Activity} metric="extension" label="伸直度" value={fallbackRecord ? `${extension.toFixed(0)}°` : "未记录"} tone="text-[#2f6076]" />
+                  <MetricCard icon={HeartPulse} metric="frequency" label="活动频次" value={fallbackRecord ? `${frequency} 次` : "未记录"} tone="text-[#3c6552]" />
+                  <MetricCard icon={CheckCircle2} metric="duration" label="训练时长" value={fallbackRecord ? `${duration} 分钟` : "未记录"} tone="text-[#8f6427]" />
                   <MetricCard icon={BatteryCharging} metric="battery" label="传感器电量" value={battery === null ? "暂未读取" : `${battery}%`} tone="text-[#3c6552]" />
                 </div>
               </CardContent>
@@ -513,7 +535,7 @@ export default function FamilyPage() {
               <CardHeader className="flex flex-row items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold text-[#8f6427]">测量记录</p>
-                  <CardTitle className="display-md mt-2 text-xl md:text-2xl">最近自动上传</CardTitle>
+                  <CardTitle className="display-md mt-2 text-xl md:text-2xl">最近训练记录</CardTitle>
                 </div>
                 {patient ? (
                   <Button asChild size="sm" variant="outline">
@@ -524,6 +546,12 @@ export default function FamilyPage() {
                 ) : null}
               </CardHeader>
               <CardContent className="space-y-3">
+                {patient && !isClientDemoMode ? (
+                  <ManualTrainingRecord key={patient.id} patientId={patient.id} onSaved={(record, alert) => {
+                    setRecentRecords(rows => [record, ...rows.filter(row => row.id !== record.id)].slice(0, 5));
+                    if (alert) setAlerts(rows => [alert, ...rows.filter(row => row.id !== alert.id)]);
+                  }} />
+                ) : null}
                 {recentRecords.length === 0 ? (
                   <p className="rounded-xl bg-white/70 p-5 text-[#576860]">等待第一条智能护膝数据。</p>
                 ) : (
@@ -540,7 +568,7 @@ export default function FamilyPage() {
                       <div className="grid grid-cols-3 gap-2 text-center text-sm">
                         <span className="rounded-2xl bg-[#e2ede6] px-2 py-2 text-[#3c6552]">频次 {record.activityFrequency}</span>
                         <span className="rounded-2xl bg-[#f2ebdf] px-2 py-2 text-[#2f6076]">时长 {record.activityDuration}m</span>
-                        <span className="rounded-2xl bg-[#fbf1dd] px-2 py-2 text-[#6f4c1c]">疼痛 {record.painScore}/10</span>
+                        <span className="rounded-2xl bg-[#fbf1dd] px-2 py-2 text-[#6f4c1c]">疼痛 {record.source === "MANUAL" ? record.painScore + "/10" : "未填"}</span>
                       </div>
                     </div>
                   ))

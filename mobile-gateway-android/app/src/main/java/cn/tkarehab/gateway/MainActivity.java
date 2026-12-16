@@ -45,6 +45,12 @@ public final class MainActivity extends AppCompatActivity {
     private final Set<String> renderedDevices = new HashSet<>();
     private LinearLayout devices;
     private TextView status;
+    private volatile GuidedHinge trial;
+    private TextView trialHint;
+    private Button trialConfirm;
+    private Button trialCheck;
+    private Button trialToggle;
+    private TextView recordStatus;
     private TextView linkState;
     private TextView sampleSummary;
     private TextView sessionState;
@@ -87,6 +93,7 @@ public final class MainActivity extends AppCompatActivity {
         // Render the operational UI first so a later SDK/keystore failure cannot
         // blank the process before the user sees anything. Then clear the
         // incomplete-launch flag so the next cold start does not false-alarm.
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(createContent());
         try {
             MasterKey masterKey = new MasterKey.Builder(this)
@@ -156,11 +163,21 @@ public final class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void onConnectionChanged(String address, boolean connected) {
+                    invalidateTrial();
+                    if (platformGateway != null) platformGateway.resetMotion();
                     runOnUiThread(() -> handleConnectionChanged(address, connected));
                 }
 
                 @Override
                 public void onReading(SensorSample sample) {
+                    GuidedHinge current = trial;
+                    if (current != null) {
+                        current.add(sample.placement == SensorPlacement.THIGH ? 0 : 1, sample.gatewayDeviceId,
+                                sample.placementRevision, sample.recordedAtMs, sample.rawRoll, sample.rawPitch,
+                                sample.rawYaw, Math.sqrt(sample.gx*sample.gx + sample.gy*sample.gy + sample.gz*sample.gz));
+                        renderLiveReading(sample);
+                        return;
+                    }
                     renderLiveReading(sample);
                     queueEvidenceSample(sample);
                     if (platformGateway != null) {
@@ -180,11 +197,14 @@ public final class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void onPlacementRevisionChanged(long revision) {
+                    invalidateTrial();
                     runOnUiThread(() -> handlePlacementRevisionChanged(revision));
                 }
 
                 @Override
                 public void onSoftwareZeroApplied(SensorPlacement placement) {
+                    invalidateTrial();
+                    if (platformGateway != null) platformGateway.resetMotion();
                     runOnUiThread(() -> {
                         if (placement == SensorPlacement.THIGH) {
                             thighPanel.showSoftwareZero();
@@ -207,6 +227,64 @@ public final class MainActivity extends AppCompatActivity {
         if (bleGateway != null) {
             bleGateway.onHostResumed();
         }
+    }
+
+    private void invalidateTrial() {
+        GuidedHinge current = trial;
+        if (current != null) current.fail();
+    }
+
+    private void endTrial() {
+        trial = null;
+        trialHint.removeCallbacks(refreshTrial);
+        trialHint.setVisibility(View.GONE);
+        trialConfirm.setVisibility(View.GONE);
+        trialCheck.setVisibility(View.GONE);
+        trialToggle.setText("试测屈伸方向（仅本机）");
+    }
+
+    private final Runnable refreshTrial = new Runnable() {
+        @Override public void run() {
+            GuidedHinge current = trial;
+            if (current == null) return;
+            current.tick(System.currentTimeMillis());
+            GuidedHinge.Stage stage = current.stage();
+            String hint;
+            switch (stage) {
+                case REST: hint = "保持起始姿势不动 1 秒。试测不上传，也不计入训练。"; break;
+                case FIRST: hint = "第 1 次：按平时的幅度弯曲膝盖，再回到起点。无需用力。"; break;
+                case SECOND: hint = "第 2 次：再重复一次相同动作，回到起点。"; break;
+                case CONFIRM: hint = "回到起点。如果刚才是侧摆或转身，请退出重试。"; break;
+                case CHECKING: hint = "正在核对起点，请保持原来的起始姿势不动 1 秒。"; break;
+                case PREVIEW:
+                    Double value = current.angle();
+                    hint = value == null ? "试测已中断" : "相对起点变化 " + Math.round(value) + "° · 仅供试测，不是正式测量";
+                    if (current.recentlyChecked(System.currentTimeMillis())) hint = "起点复核通过。" + hint;
+                    break;
+                default:
+                    switch (current.fault()) {
+                        case BASELINE: hint = "读数与原起点不一致，试测已停止。请检查起始姿势和绑带，退出后重试。"; break;
+                        case UNSTEADY: hint = "没能取得稳定读数。请退出后重新试测。"; break;
+                        case SYNC: hint = "两只设备没有同步。请检查连接，退出后重试。"; break;
+                        case AXIS: hint = "动作方向发生变化。请检查绑带是否移位，退出后重试。"; break;
+                        case TIMEOUT: hint = "本次试测已超时。请退出后重试。"; break;
+                        case TOO_FAST: hint = "动作太快，未能确认方向。请退出后重试。"; break;
+                        default: hint = "连接或佩戴设置已改变。请退出后重试。";
+                    }
+            }
+            if (stage != GuidedHinge.Stage.FAILED && current.waiting()) hint = "等待两只设备同步…";
+            trialConfirm.setEnabled(current.ready());
+            if (!hint.contentEquals(trialHint.getText())) trialHint.setText(hint);
+            trialConfirm.setVisibility(stage == GuidedHinge.Stage.CONFIRM ? View.VISIBLE : View.GONE);
+            trialCheck.setVisibility(stage == GuidedHinge.Stage.PREVIEW ? View.VISIBLE : View.GONE);
+            trialCheck.setEnabled(!current.waiting());
+            if (stage != GuidedHinge.Stage.FAILED) trialHint.postDelayed(this, 150);
+        }
+    };
+
+    @Override protected void onPause() {
+        if (trial != null) endTrial();
+        super.onPause();
     }
 
     @Override
@@ -239,105 +317,116 @@ public final class MainActivity extends AppCompatActivity {
         bleGateway.onPermissionsResult(granted);
     }
 
+    private static final int INK = 0xFF103C38;
+    private static final int PAPER = 0xFFF4F8F7;
+    private static final int MINT = 0xFFCBF875;
+    private FitDiagram fitDiagram;
+    private TextView upperLabel, lowerLabel;
+    private final Button[] tabs = new Button[3];
+    private final ScrollView[] pages = new ScrollView[3];
+    private Button toggleSettings;
+
+    private LinearLayout column() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        return box;
+    }
+
+    private TextView label(String title, int size, int color) {
+        TextView view = new TextView(this);
+        view.setText(title);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return view;
+    }
+
+    private void selectPage(int selected) {
+        for (int i = 0; i < tabs.length; i++) {
+            boolean active = selected == i;
+            pages[i].setVisibility(active ? View.VISIBLE : View.GONE);
+            tabs[i].setSelected(active);
+            tabs[i].setBackground(rounded(active ? INK : 0x00000000, dp(18)));
+            tabs[i].setTextColor(active ? 0xFFFFFFFF : 0xFF476461);
+            tabs[i].getCompoundDrawables()[0].setTint(active ? MINT : 0xFF476461);
+        }
+        if (selected != 2) {
+            getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .hideSoftInputFromWindow(tabs[0].getWindowToken(), 0);
+        }
+    }
+
     private View createContent() {
-        int padding = dp(16);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setBackgroundColor(0xFFF7F4EC);
-        content.setPadding(padding, padding, padding, padding);
+        int padding = dp(18);
+        LinearLayout screen = column();
+        screen.setBackgroundColor(PAPER);
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(screen, (v, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                    | androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                    | androidx.core.view.WindowInsetsCompat.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
 
+        LinearLayout nav = new LinearLayout(this);
+        nav.setPadding(padding, dp(10), padding, dp(10));
+        screen.addView(nav);
+        String[] labels = {"设备", "姿态", "记录"};
+        int[] icons = {R.drawable.ic_bluetooth, R.drawable.ic_activity, R.drawable.ic_controls};
+        LinearLayout[] bodies = {column(), column(), column()};
+        for (int i = 0; i < tabs.length; i++) {
+            final int index = i;
+            Button tab = actionButton(labels[i], INK, v -> selectPage(index));
+            tab.setPadding(dp(6), dp(8), dp(6), dp(8));
+            centerIcon(tab, icons[i]);
+            tabs[i] = tab;
+            nav.addView(tab, weightedButton());
+            pages[i] = new ScrollView(this);
+            bodies[i].setPadding(padding, dp(4), padding, dp(24));
+            pages[i].addView(bodies[i]);
+            screen.addView(pages[i], new LinearLayout.LayoutParams(-1, 0, 1));
+        }
+        LinearLayout content = bodies[0];
+        LinearLayout live = bodies[1];
+        LinearLayout records = bodies[2];
         LinearLayout hero = new LinearLayout(this);
-        hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setBackground(gradient(0xFF1B3129, 0xFF0B1512, dp(20)));
-        hero.setPadding(dp(18), dp(18), dp(18), dp(20));
-        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        heroParams.bottomMargin = dp(12);
-        hero.setLayoutParams(heroParams);
-
-        // 衬线斜体眉题：与网页端的编辑级点缀保持同一气质
-        TextView eyebrow = new TextView(this);
-        eyebrow.setText("TKA CARE OS · GATEWAY");
-        eyebrow.setTextSize(11);
-        eyebrow.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC));
-        eyebrow.setLetterSpacing(0.18f);
-        eyebrow.setTextColor(0xFFEDD3A3);
-        hero.addView(eyebrow);
-
-        TextView title = new TextView(this);
-        title.setText("膝关节居家训练");
-        title.setTextSize(26);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        title.setTextColor(0xFFF7F3EA);
-        title.setPadding(0, dp(8), 0, 0);
-        hero.addView(title);
-
-        TextView description = new TextView(this);
-        description.setText("连接大腿与小腿传感器后，App 会自动验证平台并开始实时上传。\n每帧先加密保存，再等待服务器一致性回执。");
-        description.setTextColor(0x99FFFFFF);
-        description.setTextSize(13);
-        description.setLineSpacing(dp(3), 1f);
-        description.setPadding(0, dp(8), 0, 0);
-        hero.addView(description);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setBackground(gradient(0xFF103B39, 0xFF146659, dp(24)));
+        hero.setPadding(dp(18), dp(18), dp(8), dp(18));
+        LinearLayout summary = column();
+        summary.addView(label("TKA Care   /   居家训练", 13, MINT));
+        linkState = label("连接传感器", 23, 0xFFFFFFFF);
+        linkState.setPadding(0, dp(10), 0, dp(16));
+        summary.addView(linkState);
+        upperLabel = label("大腿   未连接", 15, 0xFFCCE4DF);
+        lowerLabel = label("小腿   未连接", 15, 0xFFCCE4DF);
+        lowerLabel.setPadding(0, dp(8), 0, 0);
+        summary.addView(upperLabel);
+        summary.addView(lowerLabel);
+        hero.addView(summary, new LinearLayout.LayoutParams(0, -2, 1.3f));
+        fitDiagram = new FitDiagram(this);
+        hero.addView(fitDiagram, new LinearLayout.LayoutParams(0, dp(166), 1));
         content.addView(hero);
-
-        linkState = banner(
-                "连接状态：未连接传感器",
-                0xFF6F4C1C,
-                0xFFFBF1DD
-        );
-        stabilizeLines(linkState, 1);
-        content.addView(linkState);
-
-        TextView steps = banner(
-                "使用步骤\n1. 在平台设置中绑定正式域名、患者 ID 与 Token  2. 扫描并连接大腿/小腿  3. 双路连接后自动记录并上传",
-                0xFF12211C,
-                0xFFFFFFFF
-        );
-        content.addView(steps);
-
-        syncState = banner(
-                "网页同步：等待双传感器连接。连接成功后自动验证患者与 Token，并开始上传。",
-                0xFF6F4C1C,
-                0xFFFBF1DD
-        );
-        stabilizeLines(syncState, 3);
-        content.addView(syncState);
-
-        sampleSummary = banner(
-                "实时帧数：0\n转动传感器后，3D 姿态与波形应持续变化。",
-                0xFF12211C,
-                0xFFE6EFF3
-        );
-        stabilizeLines(sampleSummary, 5);
-        content.addView(sampleSummary);
-
-        content.addView(sectionTitle("佩戴姿态（转动传感器应同步变化）"));
-        thighPanel = new LiveSensorPanel(this, "大腿", 0xFF497A62);
-        shankPanel = new LiveSensorPanel(this, "小腿", 0xFF2F6076);
-        content.addView(thighPanel.view());
-        content.addView(shankPanel.view());
-        content.addView(actionButton("显示专业数据", 0xFF33443B, view -> {
-            advancedVisible = !advancedVisible;
-            thighPanel.setAdvancedVisible(advancedVisible);
-            shankPanel.setAdvancedVisible(advancedVisible);
-            ((Button) view).setText(advancedVisible ? "收起专业数据" : "显示专业数据");
-        }));
-
-        content.addView(sectionTitle("连接与佩戴"));
-
-        content.addView(actionButton("检查手机是否准备好", 0xFF33443B, view -> runReadinessCheck()));
-        content.addView(actionButton("扫描附近传感器", 0xFF497A62, view -> {
-            if (!requireBleGateway()) {
-                return;
-            }
+        content.addView(sectionTitle("附近的设备"));
+        Button scan = actionButton("扫描附近传感器", 0xFF007668, view -> {
+            if (!requireBleGateway()) return;
             renderedDevices.clear();
             devices.removeAllViews();
             bleGateway.requestPermissionsAndScan();
+        });
+        centerIcon(scan, R.drawable.ic_scan);
+        content.addView(scan);
+        devices = column();
+        content.addView(devices);
+        status = banner("请打开两只传感器，扫描后分别选择大腿和小腿。", INK, 0xFFFFFFFF);
+        status.setMinLines(2);
+        content.addView(status);
+        content.addView(actionButton("检查蓝牙与权限", 0xFF33443B, view -> runReadinessCheck()));
+        content.addView(sectionTitle("佩戴校准"));
+        content.addView(actionButton("保持不动 1 秒，两只设备一起归零", 0xFF285641, view -> {
+            if (requireBleGateway()) bleGateway.setAngleZero(SensorPlacement.THIGH, SensorPlacement.SHANK);
         }));
-
         LinearLayout calibration = new LinearLayout(this);
         calibration.setOrientation(LinearLayout.HORIZONTAL);
         Button zeroThigh = actionButton("大腿归零", 0xFF497A62, view -> {
@@ -353,47 +442,69 @@ public final class MainActivity extends AppCompatActivity {
         });
         calibration.addView(zeroShank, weightedButton());
         content.addView(calibration);
+        trialToggle = actionButton("试测屈伸方向（仅本机）", 0xFF33443B, view -> {
+            if (trial != null) { endTrial(); return; }
+            if (!thighConnected || !shankConnected) {
+                renderStatus("请先连接大腿和小腿两只设备。");
+                return;
+            }
+            if (stop.isEnabled() || stopInProgress.get() || (evidenceStore != null && evidenceStore.isActive())
+                    || (platformGateway != null && platformGateway.isStartRequested())) {
+                renderStatus("请先结束当前训练，再进行本机试测。");
+                return;
+            }
+            trial = new GuidedHinge(System.currentTimeMillis());
+            trialToggle.setText("退出试测");
+            trialHint.setVisibility(View.VISIBLE);
+            refreshTrial.run();
+        });
+        content.addView(trialToggle);
+        trialHint = banner("", INK, 0xFFE7F4EE);
+        trialHint.setVisibility(View.GONE);
+        content.addView(trialHint);
+        trialConfirm = actionButton("确认刚才两次都是屈伸", 0xFF285641, view -> {
+            if (trial != null) trial.confirm(System.currentTimeMillis());
+        });
+        trialConfirm.setVisibility(View.GONE);
+        content.addView(trialConfirm);
+        trialCheck = actionButton("已回到起始姿势，核对读数", 0xFF33443B, view -> {
+            if (trial != null) trial.checkStart(System.currentTimeMillis());
+        });
+        trialCheck.setVisibility(View.GONE);
+        content.addView(trialCheck);
 
-        content.addView(sectionTitle("扫描到的设备"));
-        devices = new LinearLayout(this);
-        devices.setOrientation(LinearLayout.VERTICAL);
-        content.addView(devices);
+        live.addView(sectionTitle("实时佩戴姿态"));
+        thighPanel = new LiveSensorPanel(this, "大腿", 0xFF117865);
+        shankPanel = new LiveSensorPanel(this, "小腿", 0xFF3169A5);
+        live.addView(thighPanel.view());
+        live.addView(shankPanel.view());
+        live.addView(actionButton("显示专业数据", 0xFF33443B, view -> {
+            advancedVisible = !advancedVisible;
+            sampleSummary.setVisibility(advancedVisible ? View.VISIBLE : View.GONE);
+            thighPanel.setAdvancedVisible(advancedVisible);
+            shankPanel.setAdvancedVisible(advancedVisible);
+            ((Button) view).setText(advancedVisible ? "收起专业数据" : "显示专业数据");
+        }));
+        sampleSummary = banner("等待传感器数据", INK, 0xFFFFFFFF);
+        sampleSummary.setMinLines(5);
+        sampleSummary.setVisibility(View.GONE);
+        live.addView(sampleSummary);
 
-        content.addView(sectionTitle("开始训练"));
-        sessionState = banner("采集状态：未开始（仅预览实时数据）", 0xFF6F4C1C, 0xFFFBF1DD);
-        stabilizeLines(sessionState, 1);
-        content.addView(sessionState);
+        content.addView(sectionTitle("网页同步"));
+        syncState = banner("等待连接。首次使用请在「记录」中设置平台。", INK, 0xFFFFFFFF);
+        syncState.setMinLines(3);
+        content.addView(syncState);
 
-        localEvidenceState = banner(
-                "本地证据：暂无任务。连接 BT50 后即可开始，样本会加密保存在手机。",
-                0xFF12211C,
-                0xFFFFFFFF
-        );
-        stabilizeLines(localEvidenceState, 3);
-        content.addView(localEvidenceState);
-
-        sessionActions = new LinearLayout(this);
-        sessionActions.setOrientation(LinearLayout.HORIZONTAL);
-        sessionActions.setBackgroundColor(0xFFFFFFFF);
-        sessionActions.setPadding(padding, dp(8), padding, dp(8));
-        sessionActions.setElevation(dp(8));
-        start = actionButton("开始记录并上传", 0xFF27684D, view -> startSession());
-        sessionActions.addView(start, weightedButton());
-        stop = actionButton("结束本次训练", 0xFFB04338, view -> stopSession());
-        stop.setEnabled(false);
-        sessionActions.addView(stop, weightedButton());
-
-        exportEvidence = actionButton("导出最近证据包", 0xFF33443B, view -> exportLatestEvidence());
-        exportEvidence.setEnabled(false);
-        content.addView(exportEvidence);
-
-        content.addView(sectionTitle("管理员设置"));
-        Button toggleSettings = actionButton("展开平台设置", 0xFF33443B, view -> {
+        records.addView(sectionTitle("平台连接"));
+        recordStatus = banner("连接后可在这里查看上传状态。", INK, 0xFFFFFFFF);
+        recordStatus.setMinLines(2);
+        records.addView(recordStatus);
+        toggleSettings = actionButton("展开平台设置", 0xFF33443B, view -> {
             boolean show = platformSettings.getVisibility() != View.VISIBLE;
             platformSettings.setVisibility(show ? View.VISIBLE : View.GONE);
             ((Button) view).setText(show ? "收起平台设置" : "展开平台设置");
         });
-        content.addView(toggleSettings);
+        records.addView(toggleSettings);
 
         platformSettings = new LinearLayout(this);
         platformSettings.setOrientation(LinearLayout.VERTICAL);
@@ -413,41 +524,42 @@ public final class MainActivity extends AppCompatActivity {
         );
         apiToken = labeledInput(
                 platformSettings,
-                "Bearer Token（加密保存在本机）",
+                "上传密钥（Token）",
                 "用于验证并上传真实传感器帧",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
         );
 
         Button testConnection = actionButton("测试平台连接", 0xFF2F6076, view -> testPlatformConnection());
         platformSettings.addView(testConnection);
-        content.addView(platformSettings);
-
-        content.addView(sectionTitle("运行信息"));
-        status = banner(
-                "先在平台设置完成一次验证，再扫描并连接两只 BT50。双路连接后会自动记录并上传；网络异常时样本留在加密队列。",
+        records.addView(platformSettings);
+        records.addView(sectionTitle("本机训练记录"));
+        localEvidenceState = banner(
+                "本地证据：暂无任务。连接 BT50 后即可开始，样本会加密保存在手机。",
                 0xFF12211C,
                 0xFFFFFFFF
         );
-        stabilizeLines(status, 3);
-        content.addView(status);
-
-        ScrollView scrollView = new ScrollView(this);
-        scrollView.setFillViewport(true);
-        scrollView.setBackgroundColor(0xFFF7F4EC);
-        scrollView.addView(content);
-
-        LinearLayout screen = new LinearLayout(this);
-        screen.setOrientation(LinearLayout.VERTICAL);
-        screen.setBackgroundColor(0xFFF7F4EC);
-        screen.addView(scrollView, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1
-        ));
-        screen.addView(sessionActions, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-        ));
+        localEvidenceState.setMinLines(3);
+        records.addView(localEvidenceState);
+        exportEvidence = actionButton("导出最近证据包", 0xFF33443B, view -> exportLatestEvidence());
+        exportEvidence.setEnabled(false);
+        records.addView(exportEvidence);
+        sessionState = label("尚未开始训练", 14, INK);
+        sessionState.setGravity(Gravity.CENTER);
+        sessionState.setPadding(dp(12), dp(6), dp(12), dp(6));
+        screen.addView(sessionState);
+        sessionActions = new LinearLayout(this);
+        sessionActions.setOrientation(LinearLayout.HORIZONTAL);
+        sessionActions.setBackgroundColor(0xFFFFFFFF);
+        sessionActions.setPadding(padding, dp(8), padding, dp(8));
+        sessionActions.setElevation(dp(8));
+        start = actionButton("开始训练", 0xFF007668, view -> startSession());
+        centerIcon(start, R.drawable.ic_play);
+        sessionActions.addView(start, weightedButton());
+        stop = actionButton("结束训练", 0xFFB04338, view -> stopSession());
+        stop.setEnabled(false);
+        sessionActions.addView(stop, weightedButton());
+        screen.addView(sessionActions);
+        selectPage(0);
         return screen;
     }
 
@@ -457,7 +569,7 @@ public final class MainActivity extends AppCompatActivity {
         title.setTextSize(17);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setTextColor(0xFF12211C);
-        title.setLetterSpacing(0.01f);
+        title.setLetterSpacing(0);
         title.setPadding(0, dp(18), 0, dp(8));
         return title;
     }
@@ -479,18 +591,37 @@ public final class MainActivity extends AppCompatActivity {
         return view;
     }
 
-    private static void stabilizeLines(TextView view, int lines) {
-        view.setMinLines(lines);
-        view.setMaxLines(lines);
-        view.setGravity(Gravity.CENTER_VERTICAL);
+
+
+    private void centerIcon(Button button, int icon) {
+        button.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
+        button.getCompoundDrawables()[0].mutate();
+        button.setCompoundDrawablePadding(dp(6));
+        button.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            int used = (int) Math.ceil(button.getPaint().measureText(button.getText().toString()))
+                    + button.getCompoundDrawables()[0].getIntrinsicWidth() + button.getCompoundDrawablePadding();
+            int inset = Math.max(dp(3), (r - l - used) / 2 - dp(1));
+            button.setPadding(inset, button.getPaddingTop(), inset, button.getPaddingBottom());
+        });
     }
 
     private Button actionButton(String text, int color, View.OnClickListener listener) {
         Button button = new Button(this);
         button.setText(text);
-        button.setTextColor(0xFFFFFFFF);
+        boolean secondary = color == 0xFF33443B;
+        int[][] states = {{-android.R.attr.state_enabled}, {}};
+        button.setTextColor(new android.content.res.ColorStateList(states,
+                new int[]{0xFF596C69, secondary ? INK : 0xFFFFFFFF}));
+        button.setMinimumHeight(dp(48));
+        button.setTextSize(15);
+        button.setLetterSpacing(0);
+        button.setStateListAnimator(null);
         button.setAllCaps(false);
-        button.setBackground(rounded(color, dp(14)));
+        GradientDrawable fill = rounded(color, dp(14));
+        fill.setColor(new android.content.res.ColorStateList(states,
+                new int[]{0xFFE7ECEB, secondary ? 0xFFDFEEEB : color}));
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x30000000), fill, null));
         button.setOnClickListener(listener);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -554,6 +685,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void startSession() {
+        if (trial != null) endTrial();
         if (stop.isEnabled()) {
             return;
         }
@@ -566,7 +698,9 @@ public final class MainActivity extends AppCompatActivity {
             return;
         }
         if (connectedThighAddress.isEmpty() && connectedShankAddress.isEmpty()) {
-            renderStatus("请先扫描并连接至少一只真实 BT50 传感器，再开始本地采集。");
+            selectPage(0);
+            pages[0].smoothScrollTo(0, 0);
+            renderStatus("请先扫描并连接至少一只传感器。");
             return;
         }
         try {
@@ -784,10 +918,10 @@ public final class MainActivity extends AppCompatActivity {
             }
             connectedThighAddress = address;
             thighConnected = false;
-            thighPanel.markConnected(name + "（连接中）", address);
+            thighPanel.markConnecting(name, address);
             updateLinkState();
             bleGateway.assignAndConnect(address, SensorPlacement.THIGH);
-            renderStatus(name + " 正在连接为大腿传感器。连接后绿色卡片应出现 3D 姿态与波形。");
+            renderStatus("正在连接大腿传感器：" + name);
         });
         actions.addView(thigh, weightedButton());
         Button shank = actionButton("设为小腿", 0xFF2F6076, view -> {
@@ -801,10 +935,10 @@ public final class MainActivity extends AppCompatActivity {
             }
             connectedShankAddress = address;
             shankConnected = false;
-            shankPanel.markConnected(name + "（连接中）", address);
+            shankPanel.markConnecting(name, address);
             updateLinkState();
             bleGateway.assignAndConnect(address, SensorPlacement.SHANK);
-            renderStatus(name + " 正在连接为小腿传感器。连接后蓝色卡片应出现 3D 姿态与波形。");
+            renderStatus("正在连接小腿传感器：" + name);
         });
         actions.addView(shank, weightedButton());
         row.addView(actions);
@@ -845,27 +979,14 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void updateLinkState() {
-        if (thighConnected && shankConnected) {
-            linkState.setText("连接状态：大腿 + 小腿 均已连接 · 正在自动启动上传");
-            linkState.setTextColor(0xFF27684D);
-            linkState.setBackground(hairlineCard(0xFFE6F2EA, dp(16)));
-        } else if (thighConnected) {
-            linkState.setText("连接状态：大腿已连接，小腿未连接");
-            linkState.setTextColor(0xFF3C6552);
-            linkState.setBackground(hairlineCard(0xFFE2EDE6, dp(16)));
-        } else if (shankConnected) {
-            linkState.setText("连接状态：小腿已连接，大腿未连接");
-            linkState.setTextColor(0xFF2F6076);
-            linkState.setBackground(hairlineCard(0xFFE6EFF3, dp(16)));
-        } else if (!connectedThighAddress.isEmpty() || !connectedShankAddress.isEmpty()) {
-            linkState.setText("连接状态：正在连接已分配的传感器…");
-            linkState.setTextColor(0xFF6F4C1C);
-            linkState.setBackground(hairlineCard(0xFFFBF1DD, dp(16)));
-        } else {
-            linkState.setText("连接状态：未连接传感器");
-            linkState.setTextColor(0xFF6F4C1C);
-            linkState.setBackground(hairlineCard(0xFFFBF1DD, dp(16)));
-        }
+        int count = (thighConnected ? 1 : 0) + (shankConnected ? 1 : 0);
+        linkState.setText(count == 2 ? "已连接 2 / 2" : count == 1 ? "已连接 1 / 2"
+                : connectedThighAddress.isEmpty() && connectedShankAddress.isEmpty() ? "连接传感器" : "正在连接");
+        upperLabel.setText(thighConnected ? "大腿   已连接" : "大腿   未连接");
+        lowerLabel.setText(shankConnected ? "小腿   已连接" : "小腿   未连接");
+        upperLabel.setTextColor(thighConnected ? MINT : 0xFFCCE4DF);
+        lowerLabel.setTextColor(shankConnected ? MINT : 0xFFCCE4DF);
+        fitDiagram.setConnected(thighConnected, shankConnected);
     }
 
     private void handlePlacementRevisionChanged(long revision) {
@@ -892,6 +1013,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void maybeStartAfterDualConnection() {
+        if (trial != null) return;
         if (!thighConnected || !shankConnected) return;
         GatewayConfig.Validation validation = GatewayConfig.validate(
                 apiUrl.getText().toString(),
@@ -900,6 +1022,8 @@ public final class MainActivity extends AppCompatActivity {
         if (!validation.valid) {
             syncState.setText("网页同步：双传感器已连接，但平台配置不完整。请展开平台设置填写正式域名与患者 ID。");
             platformSettings.setVisibility(View.VISIBLE);
+            toggleSettings.setText("收起平台设置");
+            selectPage(2);
             renderStatus(validation.message);
             return;
         }
@@ -921,19 +1045,22 @@ public final class MainActivity extends AppCompatActivity {
 
     private LinearLayout.LayoutParams weightedButton() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
-        params.rightMargin = dp(6);
+        params.setMargins(dp(3), 0, dp(3), 0);
         return params;
     }
 
     private void renderStatus(String message) {
-        runOnUiThread(() -> status.setText(message));
+        runOnUiThread(() -> {
+            status.setText(message);
+            recordStatus.setText(message);
+        });
     }
 
     private void renderUploadReceipt(UploadReceipt receipt) {
         runOnUiThread(() -> {
             String location = receipt.placement == SensorPlacement.THIGH ? "大腿" : "小腿";
             syncState.setText(
-                    "网页同步：已确认一致"
+                    "上次服务器回执 · 数据一致"
                             + "\n" + location + "样本 #" + receipt.captureSequence
                             + " · 编号 …" + receipt.shortId()
                             + "\n手机采集 → 服务器 " + receipt.ingestLatencyMs + " ms"
@@ -991,10 +1118,9 @@ public final class MainActivity extends AppCompatActivity {
                             + "  Y " + format(sample.pitch)
                             + "  Z " + format(sample.yaw)
                             + "\n传感器电量：" + (sample.batteryLevel == null ? "设备暂未返回" : sample.batteryLevel + "%")
-                            + "\n3D 姿态与波形应随转动变化"
             );
             if (stop.isEnabled()) {
-                sessionState.setText("采集状态：本地记录中（实时帧 " + liveSampleCount + "）");
+                sessionState.setText("正在记录   ·   " + liveSampleCount + " 帧");
             }
         });
     }

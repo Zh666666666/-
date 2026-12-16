@@ -1,8 +1,11 @@
+import { poseIssue } from "./pose-consistency";
+import type { SensorSampleItem } from "./rehab";
+
 export const minimumClinicalConfidence = 0.7;
 export const clinicalRecordIntervalMs = 10_000;
 export const alertCooldownMs = 30 * 60_000;
 
-type ClinicalPairSample = {
+type ClinicalPairSample = Partial<Pick<SensorSampleItem, "roll" | "pitch" | "yaw" | "zeroKey" | "angleVersion">> & {
   source: string;
   placement: string;
   deviceId: string | null | undefined;
@@ -68,6 +71,13 @@ export function resolveTrustedClinicalPairAngle({
     return null;
   }
 
+  if (current.angleVersion || opposite.angleVersion) {
+    if (current.angleVersion !== "pitch-difference-v1" || current.angleVersion !== opposite.angleVersion) return null;
+    const flexionAngle = currentAt >= oppositeAt ? current.flexionAngle : opposite.flexionAngle;
+    const thigh = isThighToShank ? current : opposite;
+    const shank = isThighToShank ? opposite : current;
+    return poseIssue([{ thigh, shank, flexionAngle }]) ? null : flexionAngle;
+  }
   return (current.flexionAngle + opposite.flexionAngle) / 2;
 }
 

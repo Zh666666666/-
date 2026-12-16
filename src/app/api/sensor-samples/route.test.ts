@@ -64,8 +64,11 @@ test("accepts a queued hardware upload exactly once", async () => {
   assert.equal(getDemoSensorLiveSnapshot(patientId).sampleCount, 1);
   assert.equal(getDemoDashboardData().records.length, initialRecordCount);
 
-  const conflicting = await upload({ ...payload, captureSequence: 18 });
-  assert.equal(conflicting.status, 409);
+  for (const change of [{ captureSequence: 18 }, { patientId: "other" }, { sessionId: "other" },
+    { placementRevision: 2 }, { deviceId: "other" }, { flexionAngle: 50 }, { confidence: 0.3 },
+    { raw: { angleVersion: "pitch-difference-v1" } }]) {
+    assert.equal((await upload({ ...payload, ...change })).status, 409);
+  }
 });
 
 test("exposes identity and timing provenance on the live snapshot", async () => {
