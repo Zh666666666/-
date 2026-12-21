@@ -142,7 +142,8 @@ function movingMedian(values: number[]) {
   });
 }
 
-function buildSynchronizedPairs(samples: SensorSampleItem[]) {
+// Low-level pairing only. Input must be ordered and deduplicated; not a quality gate.
+export function buildSynchronizedPairs(samples: SensorSampleItem[]) {
   const eligible = samples.filter((sample) => (
     sample.source === "HARDWARE"
     && sample.clinicalEligible

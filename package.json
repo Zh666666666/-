@@ -29,7 +29,7 @@
     "simulate:network": "node --import tsx scripts/simulate-network.ts",
     "simulate:wear": "node --import tsx scripts/simulate-wear.ts",
     "simulate:align": "node --import tsx --test scripts/bt50-align.test.ts",
-    "simulate:timing": "node --import tsx --test scripts/bt50-timing.test.ts scripts/bt50-parity.test.ts",
+    "simulate:timing": "node --import tsx --test scripts/bt50-timing.test.ts scripts/bt50-parity.test.ts scripts/bt50-lag.test.ts",
     "simulate:bt50": "node --import tsx scripts/simulate-bt50.ts",
     "simulate:pose": "node --import tsx scripts/simulate-pose.ts",
     "simulate:rehab": "node --import tsx scripts/simulate-rehab.ts && npm run simulate:pose",

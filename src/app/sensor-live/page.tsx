@@ -626,7 +626,7 @@ export default function SensorLivePage() {
               <h2 id="provenance-title" className="mt-1 text-xl font-medium text-[#12211c]">App、服务器与网页是否为同一帧</h2>
             </div>
             <Badge variant={realtimeQualified ? "success" : "warning"} className="w-fit px-3 py-1 text-sm">
-              {realtimeQualified ? "双传感器实时达标" : "等待双传感器 2 秒内回执"}
+              {realtimeQualified ? "双路上传及时" : "等待双传感器 2 秒内回执"}
             </Badge>
           </div>
           <ProvenanceRow placement="THIGH" sample={thighSample} nowMs={nowMs} />
@@ -642,7 +642,7 @@ export default function SensorLivePage() {
           <Card className="min-w-0 border-[var(--hairline)] bg-white shadow-e2">
             <CardContent className="space-y-2 p-5">
               <p className="text-sm font-semibold text-slate-500">传感器模式</p>
-              <p className="text-2xl font-semibold text-[#12211c]">{realtimeQualified ? "双路同步" : dualActive ? "等待配对" : onlineCount ? "单路实时" : "等待更新"}</p>
+              <p className="text-2xl font-semibold text-[#12211c]">{realtimeQualified ? "双路在线" : dualActive ? "等待配对" : onlineCount ? "单路实时" : "等待更新"}</p>
               <p className="text-xs text-slate-500">{realtimeQualified ? "大腿和小腿均在更新" : "暂不能用作双路实时判断"}</p>
             </CardContent>
           </Card>
@@ -651,8 +651,7 @@ export default function SensorLivePage() {
               <p className="text-sm font-semibold text-slate-500">{realtimeQualified ? "网关估算角度（预览）" : "最近读数（非实时）"}</p>
               <p className="text-2xl font-semibold text-[#12211c]">{formatNumber(latest?.flexionAngle)}°</p>
               <p className="text-xs text-slate-500">
-                网关预览置信度 {formatNumber(typeof latest?.confidence === "number" ? latest.confidence * 100 : null, 0)}%
-                {latest?.clinicalEligible ? " · 双路预览" : " · 仅原始"}
+                {latest?.clinicalEligible ? "双路估算，未验证逐帧精度" : "仅供核对原始读数"}
               </p>
             </CardContent>
           </Card>
@@ -704,7 +703,7 @@ export default function SensorLivePage() {
               { label: "距完全伸直", value: metrics?.rom.extensionDeficit, suffix: "°", note: "校准后越接近 0 越好", icon: Activity },
               { label: "完整屈伸", value: metrics?.training.repetitions, suffix: " 次", note: `${formatNumber(metrics?.training.cadencePerMinute)} 次/分`, icon: RefreshCw },
               { label: "有效活动", value: metrics?.training.activeDurationSeconds, suffix: " 秒", note: "排除静止与长断帧", icon: Timer },
-              { label: "数据质量", value: metrics?.dataQuality.score, suffix: " 分", note: `${metrics?.dataQuality.synchronizedPairs ?? 0} 对同步帧`, icon: ShieldCheck },
+              { label: "数据质量", value: metrics?.dataQuality.score, suffix: " 分", note: `${metrics?.dataQuality.synchronizedPairs ?? 0} 对匹配帧`, icon: ShieldCheck },
             ].map((item) => (
               <Card key={item.label} className="border-[var(--hairline)] bg-white shadow-e2">
                 <CardContent className="p-4">
@@ -732,8 +731,8 @@ export default function SensorLivePage() {
             <CardContent>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                 {[
-                  ["同步帧对", `${metrics?.dataQuality.synchronizedPairs ?? 0} 对`],
-                  ["P95 配对误差", formatLatency(metrics?.dataQuality.pairGapP95Ms)],
+                  ["匹配帧对", `${metrics?.dataQuality.synchronizedPairs ?? 0} 对`],
+                  ["收帧时间差 P95", formatLatency(metrics?.dataQuality.pairGapP95Ms)],
                   ["连续观察", `${formatNumber(metrics?.dataQuality.observationSeconds)} 秒`],
                   ["采样连续性", `${formatNumber(metrics?.dataQuality.samplingRegularityPercent, 0)}%`],
                   ["动作合理性", `${formatNumber(metrics?.dataQuality.motionPlausibilityPercent, 0)}%`],
@@ -745,11 +744,14 @@ export default function SensorLivePage() {
                   </div>
                 ))}
               </div>
+              <p className="mt-3 text-sm text-slate-600">
+                手机收到两路数据的时间接近，不代表两只设备同时采样。网关置信值不是角度准确率。
+              </p>
               {(metrics?.dataQuality.reasonCodes.length ?? 0) > 0 ? (
                 <p className="mt-3 break-words rounded-lg bg-amber-50 px-3 py-2 font-mono text-xs leading-5 text-amber-900">
                   暂不生成训练结论：{metrics?.dataQuality.reasonCodes.map(qualityReasonLabel).join("；")}
                 </p>
-              ) : <p className="mt-3 text-sm font-semibold text-emerald-700">全部质量门已通过。</p>}
+              ) : <p className="mt-3 text-sm font-semibold text-emerald-700">{metrics?.clinicalEligible ? "本次记录通过数据质量核对。" : "等待足够的测量数据。"}</p>}
             </CardContent>
           </Card>
 
@@ -765,7 +767,7 @@ export default function SensorLivePage() {
                 <div className="border-l-4 border-[#2f6076] bg-[#fdfbf7] px-4 py-3">
                   <p className="text-xs font-medium text-[#2f6076]">1 · 基础输入</p>
                   <p className="mt-1 text-sm leading-6 text-slate-700">
-                    同步帧 {metrics?.dataQuality.synchronizedPairs ?? 0} 对；P95 屈曲 {formatNumber(metrics?.rom.peakFlexion)}°；P05 {formatNumber(metrics?.rom.minimumFlexion)}°；近期趋势 {formatNumber(metrics?.trend.changeDegrees)}°；疼痛只读取最近一次人工填写记录。
+                    匹配帧 {metrics?.dataQuality.synchronizedPairs ?? 0} 对；P95 屈曲 {formatNumber(metrics?.rom.peakFlexion)}°；P05 {formatNumber(metrics?.rom.minimumFlexion)}°；近期趋势 {formatNumber(metrics?.trend.changeDegrees)}°；疼痛只读取最近一次人工填写记录。
                   </p>
                 </div>
                 <div className={`border-l-4 px-4 py-3 ${metrics?.clinicalEligible ? "border-emerald-600 bg-emerald-50" : "border-amber-500 bg-amber-50"}`}>
@@ -983,7 +985,7 @@ export default function SensorLivePage() {
                   <th className="px-2 py-2">Gyro XYZ</th>
                   <th className="px-2 py-2">Angle R/P/Y</th>
                   <th className="px-2 py-2">膝角</th>
-                  <th className="px-2 py-2">置信</th>
+                  <th className="px-2 py-2">网关置信值</th>
                   <th className="px-2 py-2">模式</th>
                 </tr>
               </thead>

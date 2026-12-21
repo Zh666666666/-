@@ -1,43 +1,12 @@
 import assert from "node:assert/strict";
-import { epoch, motion, calibration } from "./synthetic-motion";
+import { epoch, calibration } from "./synthetic-motion";
 import { calculateRehabMetrics, evidencePairs } from "../src/lib/rehab-metrics";
-import { measurementVersion } from "../src/lib/measurement-version";
+import { baseline, modes, poseSamples, type Mode } from "./pose-samples";
 import { canAnalyzeSession } from "../src/lib/ai-evidence";
-import type { SensorSampleItem } from "../src/lib/rehab";
-
-// Independent clocks, no network. Both sensors start at -40 degrees, away from the pitch fold.
-const angleVersion = "pitch-difference-v1";
-const side = { zeroGeneration: "legacy", offset: { roll: 0, pitch: -40, yaw: 0 } };
-const baseline = { angleVersion, thigh: side, shank: side };
-const version = measurementVersion({ angleVersion, zeroGeneration: "legacy", softwareZero: side.offset });
-const templates = motion().slice(0, 2);
-const modes = ["bend", "common", "yaw-drift", "axial-slip", "time-drift", "upper-drift", "jitter-loss", "shared-delay", "fixed-delay"] as const;
-type Mode = typeof modes[number];
+import { callbackDrift } from "../src/lib/callback-drift";
 
 function simulate(upper: number, lower: number, phase: number, noise: number, mode: Mode) {
-  const samples: SensorSampleItem[] = [];
-  for (const [index, hz] of [upper, lower].entries()) {
-    for (let n = 0; n <= 16 * hz; n++) {
-      const t = n / hz + (index ? phase / 1000 : 0);
-      const variable = (index && mode === "time-drift") || (!index && mode === "upper-drift");
-      const jitter = 0.004 * (1 + Math.sin(n * 17 + index));
-      const drift = variable ? t * 0.01 + (mode === "upper-drift" && noise ? jitter : 0)
-        : mode === "jitter-loss" ? jitter
-        : mode === "shared-delay" ? t * 0.01
-        : mode === "fixed-delay" && index ? 0.1 : 0;
-      const common = 25 * Math.sin(t * 4);
-      const bend = mode === "common" ? 0 : 95 * (1 - Math.cos(Math.PI * t / 2)) / 2;
-      const id = index + ":" + n;
-      samples.push({
-        ...templates[index], ...version, id, gatewaySampleId: id, captureSequence: n + 1,
-        recordedAt: new Date(epoch + Math.round((t + drift) * 1000)).toISOString(),
-        pitch: common + index * (bend + (mode === "axial-slip" ? t : 0)) + noise * Math.sin(n * 17 + index),
-        yaw: index && mode === "yaw-drift" ? t * 2 : 0,
-        gy: 100 * Math.cos(t * 4) + (index && bend ? 95 * Math.PI / 4 * Math.sin(Math.PI * t / 2) : 0),
-      });
-    }
-  }
-  samples.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
+  const samples = poseSamples(upper, lower, phase, noise, mode);
   const last = new Map<string, number>();
   for (const sample of samples) {
     last.set(sample.placement, sample.pitch!);
@@ -108,3 +77,38 @@ const unsafe = rows.filter(r => r.mode === "fixed-delay").reduce((n, r) => n + r
 console.log("Fixed 100 ms delay: accepted outside tolerance", unsafe, "/50");
 assert.equal(unsafe, 0);
 console.log("Fixed delay: accepted runs with shank frame error >3 degrees", rows.reduce((n,r) => n + r.frameErrors, 0));
+
+// Callback cadence only: sequence numbers are independent of arrival time.
+function timing(seconds: number, slope: number, side: string, switchRate = false) {
+  const samples = poseSamples(20, 50, 13, 0, "bend", 0, seconds);
+  const seq = { THIGH: 0, SHANK: 0 };
+  return samples.filter(s => {
+    const t = Date.parse(s.recordedAt) - epoch;
+    if (s.placement !== "THIGH" && s.placement !== "SHANK") return false;
+    if (switchRate && s.placement === "SHANK" && t < 4000 && s.captureSequence! % 5 !== 1) return false;
+    s.captureSequence = ++seq[s.placement];
+    const drift = side === s.placement || side === "both" ? t * slope / 1000 : 0;
+    const jitter = 4 * (1 + Math.sin(s.captureSequence * 17));
+    s.recordedAt = new Date(epoch + t + Math.round(drift + jitter)).toISOString();
+    return s.captureSequence % 31 !== 0;
+  }).sort((a,b) => a.recordedAt.localeCompare(b.recordedAt));
+}
+
+for (const [seconds, slope] of [[4, 16], [8, 8], [16, 4], [32, 2]]) {
+  for (const side of ["THIGH", "SHANK"]) {
+    const samples = timing(seconds, slope, side);
+    assert.ok(callbackDrift(samples), [seconds, slope, side].join("/"));
+    assert.deepEqual(evidencePairs(samples), []);
+    const metrics = calculateRehabMetrics({ samples, calibration: { ...calibration, baseline },
+      clinicalRecords: [], now: new Date(epoch + seconds * 1000 + 300) });
+    assert.ok(metrics.dataQuality.reasonCodes.includes("CALLBACK_DRIFT"));
+    assert.equal(metrics.rom.value, null);
+    assert.equal(metrics.risk.score, null);
+    assert.equal(canAnalyzeSession("COMPLETED", metrics), false);
+  }
+  assert.equal(callbackDrift(timing(seconds, slope, "both")), false);
+  assert.equal(callbackDrift(timing(seconds, 0, "SHANK", true)), false);
+}
+assert.equal(callbackDrift(timing(3, 20, "SHANK")), false);
+assert.equal(callbackDrift(timing(24, 4, "SHANK", true)), true);
+console.log("4/8/16/32 s gradual skew, sparse callbacks, shared jitter and rate changes checked");
