@@ -575,17 +575,22 @@ export default function NursePage() {
   const averageDuration = durations.length ? durations.reduce((sum, value) => sum + value, 0) / durations.length : null;
 
   return (
-    <main className="ambient app-workspace relative min-h-screen bg-canvas pb-32 text-ink-900 md:pb-0">
+    <main className="ambient app-workspace relative min-h-screen bg-[#F2F2F7] pb-28 text-ink-900 md:bg-canvas md:pb-0">
 
-      <section className="relative mx-auto flex max-w-[1500px] flex-col gap-2 px-3 py-3 md:gap-5 md:px-8 md:py-5">
+      <section className="relative mx-auto flex max-w-[1500px] flex-col gap-3.5 px-4 py-4 md:gap-5 md:px-8 md:py-5">
         {/* ---------- 指挥台头部：标题 + 同步状态 + 动作组，一行收纳 ---------- */}
-        <header className="console-header family-view-enter flex flex-col gap-4 border-b border-[var(--hairline)] pb-2 md:pb-6">
-          <div className="flex items-center justify-between gap-2 md:flex-wrap md:items-end md:gap-x-6 md:gap-y-4">
+        <header className="console-header family-view-enter flex flex-col gap-4 pr-12 max-md:before:hidden md:border-b md:border-[var(--hairline)] md:pb-6 md:pr-0">
+          <div className="flex items-end justify-between gap-2 md:flex-wrap md:gap-x-6 md:gap-y-4">
             <div className="min-w-0">
               <p className="eyebrow hidden text-brass-700 md:block">Nurse Console</p>
-              <h1 className="display-md flex flex-wrap items-baseline gap-x-2 text-base md:mt-2.5 md:gap-x-3 md:text-[1.75rem]">
-                病区护理工作台
-                <span className="inline-flex items-center gap-1.5 text-[0.8125rem] font-normal tracking-normal text-[var(--muted-foreground)]">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-[#8E8E93] md:hidden">
+                <span className={cn("size-1.5 shrink-0 rounded-full", syncState === "realtime" ? "bg-[#34C759]" : "bg-[#FF9500]")} />
+                病区护理 · {syncState === "realtime" ? "实时同步" : syncState === "polling" ? "定时同步" : "连接中"}
+              </p>
+              <h1 className="display-md mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[2rem] font-bold leading-tight tracking-tight text-[#1C1C1E] md:mt-2.5 md:gap-x-3 md:text-[1.75rem] md:font-semibold">
+                <span className="md:hidden">摘要</span>
+                <span className="hidden md:inline">病区护理工作台</span>
+                <span className="hidden items-center gap-1.5 text-[0.8125rem] font-normal tracking-normal text-[var(--muted-foreground)] md:inline-flex">
                   <span className={cn("sync-dot size-1.5 rounded-full", syncState === "realtime" ? "bg-[#2f7d5c]" : "bg-brass-500")} />
                   {syncState === "realtime" ? "实时数据在线" : syncState === "polling" ? "定时同步在线" : "正在连接数据"}
                 </span>
@@ -611,7 +616,7 @@ export default function NursePage() {
                 <LogOut className="size-4" />
                 退出
               </Button>
-              <Button size="sm" variant="brass" className="h-9 gap-1 rounded-lg px-2 md:gap-2 md:px-4" onClick={refreshDashboard}>
+              <Button size="sm" variant="brass" className="hidden h-9 gap-2 rounded-lg px-4 md:inline-flex" onClick={refreshDashboard}>
                 <Radio className="size-4" />
                 刷新
               </Button>
@@ -620,8 +625,8 @@ export default function NursePage() {
         </header>
 
         {/* ---------- 工作区切换：分段控件，滚动时贴顶 ---------- */}
-        <nav className="family-view-enter sticky top-0 z-30 -mx-3 bg-[var(--canvas)]/92 px-3 py-0.5 backdrop-blur-md md:-mx-1 md:py-2 md:px-1">
-          <div className="workspace-tabs flex gap-1 overflow-x-auto rounded-full border border-[var(--hairline)] bg-white/95 p-1 shadow-e1 md:inline-flex">
+        <nav className="family-view-enter sticky top-0 z-30 -mx-4 bg-[#F2F2F7]/90 px-4 py-1 backdrop-blur-xl md:-mx-1 md:bg-[var(--canvas)]/92 md:px-1 md:py-2">
+          <div className="workspace-tabs flex gap-0.5 rounded-[12px] bg-[#E5E5EA]/75 p-1 md:inline-flex md:gap-1 md:rounded-full md:border md:border-[var(--hairline)] md:bg-white/95 md:shadow-e1">
             {nurseWorkspaces.map((item) => {
               const Icon = item.icon;
               const active = activeWorkspace === item.value;
@@ -632,14 +637,14 @@ export default function NursePage() {
                   type="button"
                   aria-pressed={active}
                   className={cn(
-                    "flex min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 py-2 text-[0.8125rem] font-medium transition-all duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] md:flex-none md:px-4",
+                    "flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-[9px] px-1.5 py-1.5 text-[0.8125rem] font-medium transition-all duration-200 md:flex-none md:gap-2 md:rounded-full md:px-4 md:py-2",
                     active
-                      ? "bg-ink-900 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
-                      : "text-[#576860] hover:bg-[#f0f6f2] hover:text-ink-900",
+                      ? "bg-white text-[#1C1C1E] shadow-[0_1px_3px_rgba(0,0,0,0.08)] md:bg-ink-900 md:text-white md:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                      : "text-[#636366] hover:text-[#1C1C1E] md:text-[#576860] md:hover:bg-[#f0f6f2] md:hover:text-ink-900",
                   )}
                   onClick={() => setActiveWorkspace(item.value)}
                 >
-                  <Icon className={cn("size-4 shrink-0", active ? "text-[#edd3a3]" : "text-[#497a62]")} />
+                  <Icon className={cn("hidden size-4 shrink-0 md:inline-block", active ? "text-[#edd3a3]" : "text-[#497a62]")} />
                   {item.label}
                 </button>
               );
@@ -723,18 +728,98 @@ export default function NursePage() {
         ) : null}
 
         {activeWorkspace === "overview" ? (
-          <div className="family-view-enter grid grid-cols-2 gap-2 md:gap-4 lg:grid-cols-5 max-md:[&>button:last-child]:col-span-2">
-            <StatCard icon={UsersRound} metric="rom" label="监测患者" value={`${patients.length}`} helper="术后康复中" />
-            <StatCard icon={Activity} metric="flexion" label="平均屈曲" value={averageFlexion === null ? "--" : `${averageFlexion.toFixed(0)}°`} helper={`${latestByPatient.length} 位患者的最新有效样本`} />
-            <StatCard icon={Stethoscope} metric="extension" label="平均伸直" value={averageExtension === null ? "--" : `${averageExtension.toFixed(0)}°`} helper={averageExtension === null ? "等待有效样本" : "越接近 0° 越理想"} />
-            <StatCard icon={Clock3} metric="duration" label="平均训练" value={averageDuration === null ? "--" : `${averageDuration.toFixed(0)} 分`} helper={averageDuration === null ? "等待有效样本" : "今日累计时长"} />
-            <StatCard icon={BellRing} metric="pain" label="高危预警" value={`${highAlerts.length}`} helper="需优先处理" danger={highAlerts.length > 0} />
-          </div>
+          <>
+            {/* 移动端：Apple Health 单行三列紧凑摘要白卡 */}
+            <div className="family-view-enter grid grid-cols-3 divide-x divide-[#F2F2F7] rounded-[20px] bg-white py-3 shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:hidden">
+              <div className="px-3 text-center">
+                <p className="text-[0.6875rem] font-medium text-[#8E8E93]">监测患者</p>
+                <p className="tabular mt-0.5 text-xl font-bold text-[#1C1C1E]">{patients.length}</p>
+              </div>
+              <div className="px-3 text-center">
+                <p className="text-[0.6875rem] font-medium text-[#8E8E93]">平均屈曲</p>
+                <p className="tabular mt-0.5 text-xl font-bold text-sage-700">{averageFlexion === null ? "--" : `${averageFlexion.toFixed(0)}°`}</p>
+              </div>
+              <button type="button" onClick={() => setActiveWorkspace("alerts")} className="px-3 text-center active:opacity-70">
+                <p className="text-[0.6875rem] font-medium text-[#8E8E93]">高危预警</p>
+                <p className={cn("tabular mt-0.5 text-xl font-bold", highAlerts.length > 0 ? "text-[#FF3B30]" : "text-[#1C1C1E]")}>{highAlerts.length}</p>
+              </button>
+            </div>
+
+            {/* 桌面与平板：完整 5 卡 KPI 网格（保留） */}
+            <div className="family-view-enter hidden gap-4 md:grid md:grid-cols-2 lg:grid-cols-5">
+              <StatCard icon={UsersRound} metric="rom" label="监测患者" value={`${patients.length}`} helper="术后康复中" />
+              <StatCard icon={Activity} metric="flexion" label="平均屈曲" value={averageFlexion === null ? "--" : `${averageFlexion.toFixed(0)}°`} helper={`${latestByPatient.length} 位患者的最新有效样本`} />
+              <StatCard icon={Stethoscope} metric="extension" label="平均伸直" value={averageExtension === null ? "--" : `${averageExtension.toFixed(0)}°`} helper={averageExtension === null ? "等待有效样本" : "越接近 0° 越理想"} />
+              <StatCard icon={Clock3} metric="duration" label="平均训练" value={averageDuration === null ? "--" : `${averageDuration.toFixed(0)} 分`} helper={averageDuration === null ? "等待有效样本" : "今日累计时长"} />
+              <StatCard icon={BellRing} metric="pain" label="高危预警" value={`${highAlerts.length}`} helper="需优先处理" danger={highAlerts.length > 0} />
+            </div>
+          </>
         ) : null}
 
         {activeWorkspace !== "quality" ? (
-          <div className="grid min-w-0 gap-5 xl:grid-cols-[360px_minmax(0,1fr)]">
-          <Card className={nursePanelClass}>
+          <div className="grid min-w-0 gap-4 md:gap-5 xl:grid-cols-[360px_minmax(0,1fr)]">
+          {/* 移动端：Apple Health 单层分组患者列表（彻底消除卡片套卡片） */}
+          <div className="overflow-hidden rounded-[20px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:hidden">
+            <div className="flex items-center justify-between border-b border-[#F2F2F7] px-4 py-3">
+              <h2 className="text-[0.9375rem] font-semibold text-[#1C1C1E]">患者列表</h2>
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs text-[#8E8E93]">{patients.length} 位在管</span>
+                <button
+                  type="button"
+                  onClick={refreshDashboard}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F2F2F7] px-2.5 py-1 text-xs font-medium text-[#007AFF] active:opacity-70"
+                >
+                  <Radio className="size-3" />
+                  刷新
+                </button>
+              </div>
+            </div>
+            <div className="divide-y divide-[#F2F2F7]">
+              {patients.map((patient) => {
+                const latest = latestRecordFor(records, patient.id);
+                const active = selectedPatient?.id === patient.id;
+                const alert = alerts.find((item) => item.patientId === patient.id);
+                const target = patient.targetFlexion ?? 110;
+                const pct = latest ? Math.max(4, Math.min(100, Math.round((latest.flexionAngle / Math.max(1, target)) * 100))) : 0;
+
+                return (
+                  <div key={patient.id} className={cn("px-4 py-3.5 transition-colors", active && "bg-sage-50/70")}>
+                    <button type="button" className="w-full text-left" onClick={() => setSelectedPatientId(patient.id)}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[1rem] font-semibold text-[#1C1C1E]">{patient.name}</span>
+                          <span className="ml-2 text-xs text-[#8E8E93]">{patient.roomNumber ?? "居家"} · 术后{daysAfterSurgery(patient.surgeryDate)}天</span>
+                        </div>
+                        <Badge variant={riskVariant(patient.riskLevel)} className="shrink-0">{patient.riskLevel}</Badge>
+                      </div>
+                      <div className="mt-2.5 flex items-center gap-3">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E5E5EA]">
+                          <div className={cn("h-full rounded-full transition-all", (latest?.flexionAngle ?? 100) < 78 ? "bg-[#FF9500]" : "bg-[#0F766E]")} style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="tabular shrink-0 text-xs font-semibold text-[#1C1C1E]">
+                          {latest ? `${latest.flexionAngle.toFixed(0)}°` : "--"} / {target}°
+                        </span>
+                      </div>
+                      {alert ? (
+                        <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-[#FF3B30]">
+                          <span className="size-1.5 shrink-0 rounded-full bg-[#FF3B30]" />
+                          <span className="truncate">{alert.title}</span>
+                        </p>
+                      ) : null}
+                    </button>
+                    {active ? (
+                      <div className="mt-2.5">
+                        <PatientDetailDialog patient={patient} records={records.filter((record) => record.patientId === patient.id)} alerts={allAlerts.filter((item) => item.patientId === patient.id)} nursingRecords={nursingRecords.filter((record) => record.patientId === patient.id)} aiAnalyses={aiAnalyses.filter((analysis) => analysis.patientId === patient.id)} />
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 桌面与平板：原有患者列表卡片（完全保留） */}
+          <Card className={cn(nursePanelClass, "hidden md:block")}>
             <CardHeader className="pb-2 md:pb-6">
               <CardTitle className="flex items-center gap-2 text-lg md:gap-3 md:text-xl">
                 <UsersRound className="size-5 text-emerald-300 md:size-6" />

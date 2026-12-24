@@ -14,7 +14,7 @@ import {
 } from "@/lib/request-security";
 import { isSupabaseConfigured, supabaseAnonKey, supabaseUrl } from "@/lib/supabase-config";
 
-const protectedPrefixes = ["/family", "/nurse"];
+const protectedPrefixes = ["/family", "/nurse", "/browse"];
 const localProtectedPrefixes = [...protectedPrefixes, "/appointments", "/sensor-live", "/evidence", "/hardware-demo"];
 function redirectTo(request: NextRequest, pathname: string) {
   const target = request.nextUrl.clone();
@@ -179,6 +179,7 @@ export const config = {
   matcher: [
     "/family/:path*",
     "/nurse/:path*",
+    "/browse/:path*",
     "/appointments/:path*",
     "/sensor-live/:path*",
     "/evidence/:path*",

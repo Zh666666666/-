@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, BatteryCharging, BookOpenCheck, CalendarClock, CheckCircle2, ChevronRight, FileText, HeartHandshake, HeartPulse, Home, Radio, Smartphone, Sparkles, UserPlus } from "lucide-react";
+import { Activity, AlertTriangle, BatteryCharging, BookOpenCheck, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, FileText, HeartHandshake, HeartPulse, Home, Radio, Smartphone, Sparkles, UserPlus } from "lucide-react";
 
 import { MetricEducationDialog, type MetricEducationKey } from "@/components/metric-education-dialog";
 import { ManualTrainingRecord } from "@/components/manual-training-record";
@@ -331,61 +331,86 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
       ? "今天优先按护士建议执行，训练前先问感受，训练后把疼痛、肿胀和睡眠变化记下来。"
       : "先完成今日陪伴打卡，再查看最新角度和训练时长；如有疼痛、肿胀或不放心，及时预约护士。";
 
-  return (
-    <main className="ambient app-workspace relative min-h-screen bg-canvas px-3 pb-28 pt-3 text-ink-900 md:px-10 md:pb-10 md:pt-6">
+  const targetAngle = patient?.targetFlexion ?? 110;
+  const currentAngleValue = flexion;
+  const angleProgress = currentAngleValue !== null ? Math.max(0, Math.min(1, currentAngleValue / Math.max(1, targetAngle))) : 0;
+  const arcLength = 251.33;
+  const arcOffset = arcLength * (1 - angleProgress);
 
-      <section className="relative mx-auto flex max-w-6xl flex-col gap-2 md:gap-5">
-        {/* ---------- 指挥台头部：一行读数据，两个动作，不再占半屏 ---------- */}
-        <header className="console-header family-view-enter flex flex-col gap-4 border-b border-[var(--hairline)] pb-2 md:pb-6">
-          <div className="flex items-center justify-between gap-2 md:flex-wrap md:items-end md:gap-x-6 md:gap-y-4">
+  return (
+    <main className="ambient app-workspace relative min-h-screen bg-[#F2F2F7] px-4 pb-28 pt-4 text-ink-900 md:bg-canvas md:px-10 md:pb-10 md:pt-6">
+
+      <section className="relative mx-auto flex max-w-6xl flex-col gap-3.5 md:gap-5">
+        {/* ---------- 移动端：Apple Health 大标题顶栏（右上角留给头像入口） ---------- */}
+        <header className="flex flex-col gap-1 pr-12 md:hidden">
+          {activeWorkspace !== "today" ? (
+            <button
+              type="button"
+              onClick={() => setActiveWorkspace("today")}
+              className="-ml-1 inline-flex w-fit items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70"
+            >
+              <ChevronLeft className="size-4.5" />
+              摘要
+            </button>
+          ) : (
+            <p className="text-[0.8125rem] font-medium text-[#8E8E93]">
+              {patient ? `${patient.name} · ${patient.age} 岁` : "家庭照护"}
+            </p>
+          )}
+          <h1 className="truncate text-[2rem] font-bold leading-tight tracking-tight text-[#1C1C1E]">
+            {activeWorkspace === "today" ? "摘要" : familyWorkspaces.find((w) => w.value === activeWorkspace)?.label ?? "摘要"}
+          </h1>
+        </header>
+
+        {/* ---------- 桌面与平板：指挥台头部（完全保留） ---------- */}
+        <header className="console-header family-view-enter hidden flex-col gap-4 border-b border-[var(--hairline)] pb-6 md:flex">
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
             <div className="min-w-0">
-              <p className="eyebrow hidden text-brass-700 md:block">Family Console</p>
-              <h1 className="display-md flex items-baseline gap-x-2 text-lg md:mt-2.5 md:flex-wrap md:gap-x-3 md:text-[1.75rem]">
-                <span className="shrink-0 max-md:max-w-[45%] max-md:truncate">{patient ? patient.name : "家庭照护台"}</span>
-                <span className="truncate text-xs font-normal md:text-[0.875rem] tracking-normal text-[var(--muted-foreground)]">
+              <p className="eyebrow text-brass-700">Family Console</p>
+              <h1 className="display-md mt-2.5 flex flex-wrap items-baseline gap-x-3 text-[1.75rem]">
+                <span className="shrink-0">{patient ? patient.name : "家庭照护台"}</span>
+                <span className="truncate text-[0.875rem] font-normal tracking-normal text-[var(--muted-foreground)]">
                   {patient ? `${patient.age} 岁 · TKA 术后康复` : "正在读取家人信息"}
                 </span>
               </h1>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="hidden items-center gap-2 rounded-full md:inline-flex border border-[var(--hairline-strong)] bg-white px-3 py-1.5 text-[0.75rem] font-medium text-[#4d5c53] shadow-e1">
+              <span className="inline-flex items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-white px-3 py-1.5 text-[0.75rem] font-medium text-[#4d5c53] shadow-e1">
                 <span className={`sync-dot size-1.5 rounded-full ${hardwareOnline ? "bg-[#2f7d5c]" : "bg-brass-500"}`} />
                 {hardwareOnline ? "双传感器实时在线" : "等待真实硬件数据"}
               </span>
               <Button asChild size="sm" variant="brass" className="h-9 rounded-lg px-4">
                 <Link href="/appointments">预约护理</Link>
               </Button>
-              <Button asChild size="sm" variant="outline" className="hidden h-9 rounded-lg px-4 md:inline-flex">
+              <Button asChild size="sm" variant="outline" className="h-9 rounded-lg px-4">
                 <Link href="/family/profile">个人资料</Link>
               </Button>
             </div>
           </div>
 
           {/* 关键读数条：屈曲角 · 阶段目标 · 同步状态，扫一眼即得 */}
-          <div className="metric-strip hidden rounded-xl md:grid md:grid-cols-3">
-            <div className="border-r border-[var(--hairline)] px-4 py-3.5 md:px-6 md:py-4">
+          <div className="metric-strip grid grid-cols-3 rounded-xl">
+            <div className="border-r border-[var(--hairline)] px-6 py-4">
               <p className="text-[0.6875rem] font-medium tracking-[0.04em] text-[var(--subtle-foreground)]">{flexionLabel}</p>
-              <p className="tabular mt-1.5 text-[1.625rem] font-semibold leading-none tracking-normal text-[#3c6552] md:text-[2rem]">{flexionDisplay}</p>
+              <p className="tabular mt-1.5 text-[2rem] font-semibold leading-none tracking-normal text-[#3c6552]">{flexionDisplay}</p>
               {preview == null && measurementAt ? (
                 <p className="mt-1.5 truncate text-[0.6875rem] text-[var(--subtle-foreground)]">测于 {formatTime(measurementAt)}</p>
               ) : null}
             </div>
-            <div className="px-4 py-3.5 md:px-6 md:py-4">
+            <div className="px-6 py-4">
               <p className="text-[0.6875rem] font-medium tracking-[0.04em] text-[var(--subtle-foreground)]">阶段目标（因人而异）</p>
-              <p className="tabular mt-1.5 text-[1.625rem] font-semibold leading-none tracking-normal md:text-[2rem]">{patient?.targetFlexion ?? 110}°</p>
+              <p className="tabular mt-1.5 text-[2rem] font-semibold leading-none tracking-normal">{targetAngle}°</p>
             </div>
-            <div className="col-span-2 min-w-0 border-t border-[var(--hairline)] px-4 py-3.5 sm:col-span-1 sm:border-t-0 sm:border-l md:px-6 md:py-4">
+            <div className="min-w-0 border-l border-[var(--hairline)] px-6 py-4">
               <p className="text-[0.6875rem] font-medium tracking-[0.04em] text-[var(--subtle-foreground)]">数据状态</p>
-              <p className="mt-1.5 text-[0.9375rem] font-semibold leading-snug md:mt-2.5 md:text-[1.0625rem]">{stateLabel}</p>
+              <p className="mt-2.5 text-[1.0625rem] font-semibold leading-snug">{stateLabel}</p>
             </div>
           </div>
         </header>
 
-
-
-        {/* ---------- 工作区切换：分段控件，轻量贴顶 ---------- */}
-        <nav className="family-view-enter sticky top-0 z-30 -mx-3 bg-[var(--canvas)]/92 px-3 py-0.5 backdrop-blur-md md:-mx-1 md:py-2 md:px-1">
-          <div className="workspace-tabs flex gap-1 overflow-x-auto rounded-full border border-[var(--hairline)] bg-white/95 p-1 shadow-e1 md:inline-flex">
+        {/* ---------- 桌面与平板：工作区切换（手机端改用 Apple Health 原生摘要列表进入，消除双层 Tab） ---------- */}
+        <nav className="family-view-enter sticky top-0 z-30 -mx-1 hidden bg-[var(--canvas)]/92 px-1 py-2 backdrop-blur-md md:block">
+          <div className="workspace-tabs inline-flex gap-1 rounded-full border border-[var(--hairline)] bg-white/95 p-1 shadow-e1">
             {familyWorkspaces.map((item) => {
               const Icon = item.icon;
               const active = activeWorkspace === item.value;
@@ -396,7 +421,7 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
                   type="button"
                   aria-pressed={active}
                   className={cn(
-                    "flex min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 py-2 text-[0.8125rem] font-medium transition-all duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] md:flex-none md:px-4",
+                    "flex items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-[0.8125rem] font-medium transition-all duration-250 ease-[cubic-bezier(0.32,0.72,0,1)]",
                     active
                       ? "bg-ink-900 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
                       : "text-[#576860] hover:bg-[#f0f6f2] hover:text-ink-900",
@@ -412,7 +437,108 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
         </nav>
 
         {activeWorkspace === "today" ? (
-          <div className="family-view-enter grid gap-5 lg:grid-cols-[1.18fr_0.82fr]">
+          <>
+          {/* ---------- 移动端：Apple Health 单层极简摘要流（零嵌套卡片） ---------- */}
+          <div className="family-view-enter flex flex-col gap-3.5 md:hidden">
+            {/* Hero 卡片：半圆弧形膝关节角度仪 */}
+            <div className="rounded-[22px] bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+              <div className="flex items-center justify-between text-[0.8125rem]">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-sage-700">
+                  <Activity className="size-4" />
+                  {flexionLabel}
+                </span>
+                <span className="text-xs text-[#8E8E93]">
+                  {measurementAt ? `更新于 ${formatTime(measurementAt)}` : stateLabel}
+                </span>
+              </div>
+
+              <MetricEducationDialog metric="flexion">
+                <button type="button" className="mt-2 flex w-full flex-col items-center py-1 active:opacity-80">
+                  <div className="relative flex w-full max-w-[230px] flex-col items-center">
+                    <svg viewBox="0 0 200 112" className="w-full overflow-visible" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="kneeArcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                          <stop offset="0%" stopColor="#0F766E" />
+                          <stop offset="100%" stopColor="#0EA5E9" />
+                        </linearGradient>
+                      </defs>
+                      <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#E5E5EA" strokeWidth="14" strokeLinecap="round" />
+                      <path
+                        d="M 20 100 A 80 80 0 0 1 180 100"
+                        fill="none"
+                        stroke="url(#kneeArcGrad)"
+                        strokeWidth="14"
+                        strokeLinecap="round"
+                        strokeDasharray={arcLength}
+                        strokeDashoffset={arcOffset}
+                        className="transition-[stroke-dashoffset] duration-700 ease-out"
+                      />
+                    </svg>
+                    <div className="-mt-14 flex flex-col items-center">
+                      <span className="tabular text-[2.625rem] font-bold leading-none tracking-tight text-[#1C1C1E]">{flexionDisplay}</span>
+                      <span className="mt-1.5 text-xs font-medium text-[#8E8E93]">
+                        阶段目标 {targetAngle}°{currentAngleValue !== null && currentAngleValue < targetAngle ? ` · 距目标 ${(targetAngle - currentAngleValue).toFixed(0)}°` : ""}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              </MetricEducationDialog>
+
+              <Link
+                href="/sensor-live"
+                className="mt-4 flex items-center justify-between border-t border-[#F2F2F7] pt-3.5 text-[0.875rem] font-medium text-[#1C1C1E] active:opacity-70"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <span className={cn("size-2 shrink-0 rounded-full", hardwareOnline ? "bg-[#34C759]" : "bg-[#FF9500]")} />
+                  <span>{stateLabel}</span>
+                </span>
+                <span className="inline-flex items-center gap-0.5 text-[0.8125rem] font-semibold text-sage-700">
+                  实时监测
+                  <ChevronRight className="size-4" />
+                </span>
+              </Link>
+            </div>
+
+            {/* 单层核心提醒与打卡白卡（其余次要功能统一收纳在第二页“浏览”） */}
+            <div className="overflow-hidden rounded-[22px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] divide-y divide-[#F2F2F7]">
+              <button
+                type="button"
+                onClick={() => setActiveWorkspace("nurse")}
+                className="flex w-full items-center gap-3.5 px-4 py-4 text-left active:bg-[#F2F2F7]/60"
+              >
+                <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full", hasOpenAlert ? "bg-[#FF9500]/15 text-[#C93400]" : "bg-[#0F766E]/12 text-[#0F766E]")}>
+                  {hasOpenAlert ? <AlertTriangle className="size-5" /> : <HeartHandshake className="size-5" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[0.9375rem] font-semibold text-[#1C1C1E]">
+                    {hasOpenAlert ? "今日重点关注" : "下一步照护建议"}
+                  </span>
+                  <span className="mt-0.5 line-clamp-2 block text-[0.8125rem] leading-5 text-[#636366]">{nextCareStep}</span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-[#C7C7CC]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDailyCheckIn(true)}
+                disabled={dailyCheckIn}
+                className="flex w-full items-center justify-between px-4 py-3.5 text-left active:bg-[#F2F2F7]/60 disabled:opacity-100"
+              >
+                <span className="inline-flex items-center gap-3 text-[0.9375rem] font-medium text-[#1C1C1E]">
+                  <CheckCircle2 className={cn("size-5", dailyCheckIn ? "text-[#34C759]" : "text-[#007AFF]")} />
+                  {dailyCheckIn ? "今日陪伴已打卡" : "完成今日陪伴打卡"}
+                </span>
+                <span className={cn("rounded-full px-3.5 py-1 text-xs font-semibold", dailyCheckIn ? "bg-[#34C759]/12 text-[#248A3D]" : "bg-[#007AFF] text-white")}>
+                  {dailyCheckIn ? "已完成" : "打卡"}
+                </span>
+              </button>
+            </div>
+
+            {error ? <p className="rounded-[18px] bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{error}</p> : null}
+          </div>
+
+          {/* ---------- 桌面与平板：原有双栏视图（完全保留） ---------- */}
+          <div className="family-view-enter hidden gap-5 md:grid lg:grid-cols-[1.18fr_0.82fr]">
             <Card className={cn(panelClass, "overflow-hidden") }>
               <CardHeader className="pb-1 md:pb-2">
                 <p className="section-kicker max-md:!hidden">今天先做这些</p>
@@ -506,6 +632,7 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
               </CardContent>
             </Card>
           </div>
+          </>
         ) : null}
 
         {activeWorkspace === "data" ? (

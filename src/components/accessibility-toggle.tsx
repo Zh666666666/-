@@ -34,8 +34,33 @@ function toggleScale() {
   window.dispatchEvent(new Event(key));
 }
 
-export function AccessibilityToggle() {
+export function AccessibilityToggle({ variant = "card" }: { variant?: "card" | "row" } = {}) {
   const large = useSyncExternalStore(subscribe, isLarge, () => false);
+  if (variant === "row") {
+    return (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={large}
+        onClick={toggleScale}
+        className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left text-[1rem] font-normal text-[#1C1C1E] active:bg-[#F2F2F7]/70"
+      >
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#007AFF]/12 text-[#007AFF]">
+          <Type aria-hidden className="size-4.5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block leading-snug">关怀大字模式</span>
+          <span className="block text-xs text-[#8E8E93]">{large ? "已开启大字号显示" : "适合长辈浏览的放大字体"}</span>
+        </span>
+        <span
+          aria-hidden
+          className={`ml-auto flex h-[30px] w-[50px] shrink-0 items-center rounded-full p-[3px] transition-colors duration-200 ${large ? "justify-end bg-[#34C759]" : "justify-start bg-[#E5E5EA]"}`}
+        >
+          <span className="size-6 rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.18)]" />
+        </span>
+      </button>
+    );
+  }
   return (
     <button
       type="button"
