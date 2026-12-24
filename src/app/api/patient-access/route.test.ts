@@ -98,6 +98,44 @@ test("patient routes enforce production scope and transactional ownership", asyn
     assert.equal((await asUser("family", "unknown", () => listRoute.GET())).status, 401);
     t.mock.restoreAll();
   });
+  await t.test("nurse access GET returns handover risk counts for managed list and single patient", async () => {
+    login("nurse", null, ["patient-a"]);
+    t.mock.method(db.patient, "findMany", async (args?: { select?: unknown }) => {
+      if (args && "select" in args && args.select) {
+        return [{
+          id: "patient-a", name: "测试患者", medicalRecordNo: "TKA-001",
+          _count: { alertLogs: 2, appointments: 1, gatewayCredentials: 3 },
+        }];
+      }
+      return [{ id: "patient-a" }];
+    });
+    t.mock.method(db.patientInvitation, "findMany", async () => []);
+    const listRes = await asUser("nurse", "user-a", () => accessRoute.GET(new Request("http://localhost/api/patient-access")));
+    assert.equal(listRes.status, 200);
+    assert.deepEqual((await listRes.json()).patients[0].handoverRisks, {
+      openAlerts: 2, pendingAppointments: 1, activeCredentials: 3,
+    });
+
+    t.mock.method(db.patient, "findFirst", async () => ({
+      id: "patient-a", name: "测试患者", age: 68, medicalRecordNo: "TKA-001",
+      dateOfBirth: null, gender: null, ethnicity: null, nativePlace: null, nationality: null,
+      maritalStatus: null, occupation: null, bloodType: null, phone: null,
+      emergencyContactName: null, emergencyContactPhone: null, emergencyContactRelation: null,
+      allergyStatus: "UNKNOWN", allergyDetails: null, medicalHistory: null, surgicalHistory: null,
+      familyHistory: null, medicationHistory: null, wardBed: "3床", surgicalSide: "RIGHT",
+      surgeryDate: new Date("2026-01-01T00:00:00Z"), targetFlexion: 110, riskLevel: "HIGH",
+      primaryNurseUserId: "user-a", createdAt: new Date(0), updatedAt: new Date(0),
+      _count: { alertLogs: 4, appointments: 2, gatewayCredentials: 1 },
+    }));
+    t.mock.method(db.profile, "findMany", async () => []);
+    t.mock.method(db.patientAccessAudit, "findMany", async () => []);
+    const detailRes = await asUser("nurse", "user-a", () => accessRoute.GET(new Request("http://localhost/api/patient-access?patientId=patient-a")));
+    assert.equal(detailRes.status, 200);
+    assert.deepEqual((await detailRes.json()).patient.handoverRisks, {
+      openAlerts: 4, pendingAppointments: 2, activeCredentials: 1,
+    });
+    t.mock.restoreAll();
+  });
   await t.test("demo missing record does not disclose the first seed patient", async () => {
     process.env.APP_MODE = "demo";
     try {

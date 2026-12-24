@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { Patient, Prisma } from "@prisma/client";
 
 import { runtimeUnavailableResponse } from "@/lib/api-runtime";
+import { getDemoAppointments, getDemoDashboardData } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
 import {
   createMedicalRecordNo,
@@ -50,6 +51,24 @@ function invitationStatus<T extends { status: string; expiresAt: Date }>(invitat
     ? { ...invitation, status: "EXPIRED" } : invitation;
 }
 
+function handoverCounts() {
+  return {
+    select: {
+      alertLogs: { where: { status: { not: "RESOLVED" } } },
+      appointments: { where: { status: "PENDING" } },
+      gatewayCredentials: { where: { revokedAt: null, expiresAt: { gt: new Date() } } },
+    },
+  } as const;
+}
+
+function handoverRisks(counts: Pick<Prisma.PatientCountOutputType, "alertLogs" | "appointments" | "gatewayCredentials">) {
+  return {
+    openAlerts: counts.alertLogs,
+    pendingAppointments: counts.appointments,
+    activeCredentials: counts.gatewayCredentials,
+  };
+}
+
 export async function GET(request: Request) {
   const unavailable = runtimeUnavailableResponse();
   if (unavailable) return unavailable;
@@ -61,8 +80,19 @@ export async function GET(request: Request) {
       return NextResponse.json({ role: "family", linked: true, patient: seedPatients[0], recentAudits: [] });
     }
     const patientId = new URL(request.url).searchParams.get("patientId");
-    const patient = seedPatients.find((item) => item.id === patientId) ?? seedPatients[0];
-    return NextResponse.json({ role: "nurse", patient, linkedProfiles: [], invitations: [], recentAudits: [] });
+    const { patients, alerts } = getDemoDashboardData();
+    const appointments = getDemoAppointments();
+    const managed = patients.map((patient) => ({
+      ...patient,
+      handoverRisks: {
+        openAlerts: alerts.filter((item) => item.patientId === patient.id && item.status !== "RESOLVED").length,
+        pendingAppointments: appointments.filter((item) => item.patientId === patient.id && item.status === "PENDING").length,
+        activeCredentials: 0,
+      },
+    }));
+    const patient = patientId ? managed.find((item) => item.id === patientId) : managed[0];
+    if (!patient) return NextResponse.json({ error: "患者档案不存在。" }, { status: 404 });
+    return NextResponse.json({ role: "nurse", patient, patients: patientId ? undefined : managed, linkedProfiles: [], invitations: [], recentAudits: [] });
   }
 
   if (access.role === "family") {
@@ -91,19 +121,32 @@ export async function GET(request: Request) {
 
   const patientId = new URL(request.url).searchParams.get("patientId")?.trim();
   if (!patientId) {
-    const invitations = await prisma.patientInvitation.findMany({
-      where: { createdByUserId: access.userId },
-      select: { id: true, status: true, expiresAt: true, createdAt: true, acceptedAt: true },
-      orderBy: { createdAt: "desc" },
-      take: 12,
-    });
-    return NextResponse.json({ role: "nurse", patient: null, linkedProfiles: [], invitations: invitations.map((item) => ({
+    const [patients, invitations] = await Promise.all([
+      prisma.patient.findMany({
+        where: { primaryNurseUserId: access.userId },
+        select: { id: true, name: true, medicalRecordNo: true, _count: handoverCounts() },
+        orderBy: [{ riskLevel: "desc" }, { createdAt: "asc" }],
+      }),
+      prisma.patientInvitation.findMany({
+        where: { createdByUserId: access.userId },
+        select: { id: true, status: true, expiresAt: true, createdAt: true, acceptedAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+      }),
+    ]);
+    return NextResponse.json({ role: "nurse", patient: null,
+      patients: patients.map(({ _count, ...item }) => ({ ...item, handoverRisks: handoverRisks(_count) })),
+      linkedProfiles: [], invitations: invitations.map((item) => ({
       ...invitationStatus(item), expiresAt: item.expiresAt.toISOString(), createdAt: item.createdAt.toISOString(), acceptedAt: item.acceptedAt?.toISOString() ?? null,
     })), recentAudits: [] });
   }
   if (!canAccessPatient(access, patientId)) return NextResponse.json({ error: "无权管理这名患者。" }, { status: 403 });
-  const patient = await prisma.patient.findFirst({ where: { id: patientId, primaryNurseUserId: access.userId } });
-  if (!patient) return NextResponse.json({ error: "患者档案不存在。" }, { status: 404 });
+  const managed = await prisma.patient.findFirst({
+    where: { id: patientId, primaryNurseUserId: access.userId },
+    include: { _count: handoverCounts() },
+  });
+  if (!managed) return NextResponse.json({ error: "患者档案不存在。" }, { status: 404 });
+  const { _count, ...patient } = managed;
 
   const [linkedProfiles, invitations, recentAudits] = await Promise.all([
     prisma.profile.findMany({
@@ -126,7 +169,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     role: "nurse",
-    patient: serializePatient(patient),
+    patient: { ...serializePatient(patient), handoverRisks: handoverRisks(_count) },
     linkedProfiles: linkedProfiles.map((item) => ({ ...item, updatedAt: item.updatedAt.toISOString() })),
     invitations: invitations.map((item) => ({
       ...invitationStatus(item),
