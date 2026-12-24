@@ -335,8 +335,8 @@ export default function FamilyPage() {
           </div>
 
           {/* 关键读数条：屈曲角 · 阶段目标 · 同步状态，扫一眼即得 */}
-          <div className="metric-strip grid grid-cols-3 divide-x divide-[var(--hairline)] rounded-xl">
-            <div className="px-4 py-3.5 md:px-6 md:py-4">
+          <div className="metric-strip grid grid-cols-2 rounded-xl sm:grid-cols-3">
+            <div className="border-r border-[var(--hairline)] px-4 py-3.5 md:px-6 md:py-4">
               <p className="text-[0.6875rem] font-medium tracking-[0.04em] text-[var(--subtle-foreground)]">{flexionLabel}</p>
               <p className="tabular mt-1.5 text-[1.625rem] font-semibold leading-none tracking-normal text-[#3c6552] md:text-[2rem]">{flexionDisplay}</p>
               {preview == null && measurementAt ? (
@@ -347,9 +347,9 @@ export default function FamilyPage() {
               <p className="text-[0.6875rem] font-medium tracking-[0.04em] text-[var(--subtle-foreground)]">阶段目标（因人而异）</p>
               <p className="tabular mt-1.5 text-[1.625rem] font-semibold leading-none tracking-normal md:text-[2rem]">{patient?.targetFlexion ?? 110}°</p>
             </div>
-            <div className="px-4 py-3.5 md:px-6 md:py-4">
+            <div className="col-span-2 min-w-0 border-t border-[var(--hairline)] px-4 py-3.5 sm:col-span-1 sm:border-t-0 sm:border-l md:px-6 md:py-4">
               <p className="text-[0.6875rem] font-medium tracking-[0.04em] text-[var(--subtle-foreground)]">数据状态</p>
-              <p className="mt-1.5 truncate text-[0.9375rem] font-semibold leading-none md:mt-2.5 md:text-[1.0625rem]">{stateLabel}</p>
+              <p className="mt-1.5 text-[0.9375rem] font-semibold leading-snug md:mt-2.5 md:text-[1.0625rem]">{stateLabel}</p>
             </div>
           </div>
         </header>
@@ -406,9 +406,9 @@ export default function FamilyPage() {
                       <span>同步状态</span>
                       <Radio className="size-5 text-[#ddb474]" />
                     </div>
-                    <div className="mt-5 flex items-center gap-3 md:mt-8 md:gap-4">
-                      <span className={`sync-dot size-5 rounded-full shadow-e3 ${hardwareOnline ? "bg-emerald-300 shadow-emerald-300/50" : "bg-amber-300 shadow-amber-300/40"}`} />
-                      <p className="text-2xl font-semibold tracking-tight md:text-3xl">{stateLabel}</p>
+                    <div className="mt-5 flex items-center gap-2.5 md:mt-8 md:gap-3">
+                      <span className={`sync-dot size-3 rounded-full shadow-e3 md:size-3.5 ${hardwareOnline ? "bg-emerald-300 shadow-emerald-300/50" : "bg-amber-300 shadow-amber-300/40"}`} />
+                      <p className="text-xl leading-snug font-semibold tracking-tight text-balance md:text-2xl">{stateLabel}</p>
                     </div>
                     <p className="mt-3 text-sm leading-6 text-[#b6c6bc] md:mt-4 md:text-base md:leading-7">{patient ? `${patient.name}，${patient.roomNumber ?? "居家康复"}` : "正在读取家人信息"}</p>
                   </div>

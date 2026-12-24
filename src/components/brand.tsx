@@ -21,9 +21,9 @@ function arcPath(cx: number, cy: number, r: number, startDeg: number, endDeg: nu
    -------------------------------------------------------------------------- */
 
 export function BrandMark({ className, tone = "dark" }: { className?: string; tone?: "dark" | "light" | "brass" }) {
-  const tile = tone === "dark" ? "var(--ink-900)" : tone === "brass" ? "var(--brass-400)" : "#ffffff";
-  const stroke = tone === "dark" ? "var(--brass-300)" : tone === "brass" ? "var(--ink-900)" : "var(--ink-900)";
-  const arc = tone === "dark" ? "rgba(237,211,163,0.45)" : "rgba(20,35,30,0.35)";
+  const tile = tone === "dark" ? "var(--primary)" : tone === "brass" ? "var(--brass-400)" : "#ffffff";
+  const stroke = tone === "dark" ? "#ffffff" : "var(--ink-900)";
+  const arc = tone === "dark" ? "rgba(125,211,252,0.45)" : "rgba(15,41,66,0.35)";
 
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true" className={cn("size-8", className)}>
@@ -51,18 +51,18 @@ export function BrandLockup({
 
   return (
     <div className={cn("flex items-center gap-2.5", className)}>
-      <BrandMark tone={onDark ? "brass" : "dark"} className="size-9" />
+      <BrandMark tone={onDark ? "brass" : "dark"} className="size-9 shrink-0" />
       <div className="leading-tight">
         <p
           className={cn(
             "text-[0.9375rem] font-semibold tracking-[-0.01em]",
-            onDark ? "text-[#f6f2e8]" : "text-ink-900",
+            onDark ? "text-white" : "text-ink-900",
           )}
         >
           TKA Care OS
         </p>
         {subtitle ? (
-          <p className={cn("text-[0.6875rem] tracking-[0.02em]", onDark ? "text-white/45" : "text-[var(--subtle-foreground)]")}>
+          <p className={cn("text-[0.6875rem] tracking-[0.02em]", onDark ? "text-white/75" : "text-[var(--subtle-foreground)]")}>
             {subtitle}
           </p>
         ) : null}
@@ -86,17 +86,17 @@ export function RangeOfMotionDial({ className }: { className?: string }) {
     <svg viewBox="0 0 480 480" aria-hidden="true" className={cn("h-full w-full", className)}>
       <defs>
         <radialGradient id="rom-glow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="rgba(221,180,116,0.22)" />
-          <stop offset="55%" stopColor="rgba(91,139,114,0.10)" />
-          <stop offset="100%" stopColor="rgba(11,21,18,0)" />
+          <stop offset="0%" stopColor="rgba(56,189,248,0.22)" />
+          <stop offset="55%" stopColor="rgba(13,148,136,0.10)" />
+          <stop offset="100%" stopColor="rgba(15,41,66,0)" />
         </radialGradient>
         <linearGradient id="rom-active" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="var(--brass-300)" />
           <stop offset="100%" stopColor="var(--sage-400)" />
         </linearGradient>
         <linearGradient id="rom-sweep" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="rgba(237,211,163,0)" />
-          <stop offset="100%" stopColor="rgba(237,211,163,0.85)" />
+          <stop offset="0%" stopColor="rgba(125,211,252,0)" />
+          <stop offset="100%" stopColor="rgba(125,211,252,0.85)" />
         </linearGradient>
       </defs>
 
@@ -154,7 +154,7 @@ export function RangeOfMotionDial({ className }: { className?: string }) {
       <path
         d={arcPath(CX, CY, 92, 8, 96)}
         fill="none"
-        stroke="rgba(237,211,163,0.35)"
+        stroke="rgba(125,211,252,0.35)"
         strokeWidth="1.5"
         strokeLinecap="round"
         className="arc-trace"
@@ -165,11 +165,11 @@ export function RangeOfMotionDial({ className }: { className?: string }) {
       <g className="arc-sweep" style={{ ["--sweep-origin" as string]: `${CX}px ${CY}px` }}>
         <line x1={CX} y1={CY} x2={CX} y2={CY - 222} stroke="url(#rom-sweep)" strokeWidth="1.5" />
         <circle cx={CX} cy={CY - 146} r="4.5" fill="var(--brass-300)" />
-        <circle cx={CX} cy={CY - 146} r="10" fill="rgba(237,211,163,0.16)" />
+        <circle cx={CX} cy={CY - 146} r="10" fill="rgba(125,211,252,0.16)" />
       </g>
 
       {/* 关节中心 */}
-      <circle cx={CX} cy={CY} r="6" fill="rgba(246,242,232,0.9)" />
+      <circle cx={CX} cy={CY} r="6" fill="rgba(255,255,255,0.9)" />
       <circle cx={CX} cy={CY} r="16" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
     </svg>
   );
@@ -192,8 +192,8 @@ export function TrendRidge({ className }: { className?: string }) {
     <svg viewBox="0 0 240 64" aria-hidden="true" className={cn("w-full", className)} preserveAspectRatio="none">
       <defs>
         <linearGradient id="ridge-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="rgba(221,180,116,0.30)" />
-          <stop offset="100%" stopColor="rgba(221,180,116,0)" />
+          <stop offset="0%" stopColor="rgba(56,189,248,0.30)" />
+          <stop offset="100%" stopColor="rgba(56,189,248,0)" />
         </linearGradient>
       </defs>
       <polygon points={`0,64 ${points} 240,64`} fill="url(#ridge-fill)" />

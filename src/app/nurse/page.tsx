@@ -846,22 +846,22 @@ export default function NursePage() {
                     key={patient.id}
                     className={cn(
                       "rounded-xl border p-3 transition-all md:rounded-xl md:p-4",
-                      active ? "border-ink-900 bg-ink-900 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_6px_16px_-10px_rgba(20,35,30,0.7)]" : "border-[var(--hairline)] bg-white/72 text-[#12211c] hover:bg-white",
-                      alert?.severity === "HIGH" || alert?.severity === "CRITICAL" ? "ring-2 ring-red-500/70" : "",
+                      active ? "border-ink-600 bg-sage-50/80 text-ink-900 ring-1 ring-ink-600" : "border-[var(--hairline)] bg-white/72 text-[#12211c] hover:bg-white",
+                      !active && (alert?.severity === "HIGH" || alert?.severity === "CRITICAL") ? "ring-2 ring-red-500/70" : "",
                     )}
                   >
                     <button className="w-full text-left" onClick={() => setSelectedPatientId(patient.id)}>
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <p className="text-base font-medium md:text-lg">{patient.name}</p>
-                          <p className={cn("mt-0.5 text-xs md:mt-1 md:text-sm", active ? "text-[#c9d6ce]" : "text-[#576860]")}>{patient.roomNumber ?? "居家随访"} · 术后第 {daysAfterSurgery(patient.surgeryDate)} 天</p>
+                          <p className={cn("mt-0.5 text-xs md:mt-1 md:text-sm", active ? "text-ink-700" : "text-[#576860]")}>{patient.roomNumber ?? "居家随访"} · 术后第 {daysAfterSurgery(patient.surgeryDate)} 天</p>
                         </div>
                         <Badge variant={riskVariant(patient.riskLevel)}>{patient.riskLevel}</Badge>
                       </div>
                       <div className="mt-3 grid grid-cols-3 gap-1.5 text-center text-[11px] md:mt-4 md:gap-2 md:text-xs">
-                        <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#e2ede6] text-[#3c6552]")}>屈曲 {latest ? `${latest.flexionAngle.toFixed(0)}°` : "--"}</span>
-                        <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#e2ede6] text-[#3c6552]")}>频次 {latest?.activityFrequency ?? "--"}</span>
-                        <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#fbf1dd] text-[#6f4c1c]")}>疼痛 {latest?.source === "MANUAL" && latest.painScore != null ? latest.painScore : "未填"}</span>
+                        <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/85 text-ink-800" : "bg-[#e2ede6] text-[#3c6552]")}>屈曲 {latest ? `${latest.flexionAngle.toFixed(0)}°` : "--"}</span>
+                        <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/85 text-ink-800" : "bg-[#e2ede6] text-[#3c6552]")}>频次 {latest?.activityFrequency ?? "--"}</span>
+                        <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/85 text-ink-800" : "bg-[#fbf1dd] text-[#6f4c1c]")}>疼痛 {latest?.source === "MANUAL" && latest.painScore != null ? latest.painScore : "未填"}</span>
                       </div>
                     </button>
                     {alert ? <p className="mt-3 rounded-2xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{alert.title}</p> : null}
@@ -900,11 +900,11 @@ export default function NursePage() {
                 </div>
               </CardHeader>
               <CardContent className="space-y-5">
-                <div className="grid gap-4 md:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                   <PatientMetric icon={Activity} metric="flexion" label="屈曲角度" value={selectedLatest ? `${selectedLatest.flexionAngle.toFixed(0)}°` : "--"} danger={(selectedLatest?.flexionAngle ?? 100) < 78} />
                   <PatientMetric icon={Stethoscope} metric="extension" label="伸直度" value={selectedLatest ? `${selectedLatest.extensionAngle.toFixed(0)}°` : "--"} danger={(selectedLatest?.extensionAngle ?? 0) > 8} />
-                  <PatientMetric icon={HeartPulse} metric="frequency" label="活动频次" value={selectedLatest?.activityFrequency != null ? `${selectedLatest.activityFrequency} 次` : "--"} danger={selectedLatest?.activityFrequency != null && selectedLatest.activityFrequency < 6} />
-                  <PatientMetric icon={Clock3} metric="duration" label="训练时长" value={selectedLatest?.activityDuration != null ? `${selectedLatest.activityDuration} 分` : "--"} danger={selectedLatest?.activityDuration != null && selectedLatest.activityDuration < 18} />
+                  <PatientMetric icon={HeartPulse} metric="frequency" label="活动频次" value={selectedLatest?.activityFrequency != null ? <>{selectedLatest.activityFrequency} <span className="text-[0.65em] font-medium">次</span></> : "--"} danger={selectedLatest?.activityFrequency != null && selectedLatest.activityFrequency < 6} />
+                  <PatientMetric icon={Clock3} metric="duration" label="训练时长" value={selectedLatest?.activityDuration != null ? <>{selectedLatest.activityDuration} <span className="text-[0.65em] font-medium">分</span></> : "--"} danger={selectedLatest?.activityDuration != null && selectedLatest.activityDuration < 18} />
                 </div>
 
                 <div className="relative h-[280px] min-h-[280px] min-w-0 rounded-xl border border-slate-200 bg-slate-50 md:h-[340px] md:min-h-[340px]">
@@ -1172,16 +1172,16 @@ function StatCard({ icon: Icon, metric, label, value, helper, danger = false }: 
   );
 }
 
-function PatientMetric({ icon: Icon, metric, label, value, danger = false }: { icon: typeof Activity; metric: MetricEducationKey; label: string; value: string; danger?: boolean }) {
+function PatientMetric({ icon: Icon, metric, label, value, danger = false }: { icon: typeof Activity; metric: MetricEducationKey; label: string; value: React.ReactNode; danger?: boolean }) {
   return (
     <MetricEducationDialog metric={metric}>
-      <button className={cn("rounded-lg border p-4 text-left transition-colors hover:border-[#a8c6b4] hover:bg-[#fdfbf7]", danger ? "border-red-200 bg-red-50 text-red-700" : "border-[var(--hairline-strong)] bg-white text-[#12211c]")}>
+      <button className={cn("min-w-0 rounded-lg border px-3 py-3.5 text-left transition-colors hover:border-[#a8c6b4] hover:bg-[#fdfbf7]", danger ? "border-red-200 bg-red-50 text-red-700" : "border-[var(--hairline-strong)] bg-white text-[#12211c]")}>
         <div className="flex items-center justify-between text-sm">
           <span>{label}</span>
           <Icon className="size-5" />
         </div>
-        <p className="tabular mt-4 text-3xl font-semibold tracking-tight md:text-4xl">{value}</p>
-        <p className="mt-2 text-xs font-medium text-slate-500">点击查看正常范围</p>
+        <p className="tabular mt-3 text-3xl font-semibold tracking-tight whitespace-nowrap tabular-nums">{value}</p>
+        <p className="mt-2 text-[0.6875rem] leading-4 font-medium text-balance text-slate-500">点击查看正常范围</p>
       </button>
     </MetricEducationDialog>
   );

@@ -103,24 +103,24 @@ export function RoleNavigation() {
       <nav
         data-app-rail
         aria-label="主导航"
-        className="panel-ink grain fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-white/8 md:flex"
+        className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col overflow-y-auto border-r border-hairline bg-white/95 backdrop-blur-md md:flex"
       >
-        <div className="relative z-10 flex h-full flex-col px-4 pb-5 pt-5">
+        <div className="relative z-10 flex min-h-full flex-col px-4 pb-5 pt-5">
           <Link href={role === "family" ? "/family" : "/nurse"} className="block px-2">
-            <BrandLockup tone="light" subtitle={role === "family" ? "家庭照护工作台" : "病区护理工作台"} />
+            <BrandLockup tone="dark" subtitle={role === "family" ? "家庭照护工作台" : "病区护理工作台"} />
           </Link>
 
-          <div className="mx-1 mt-5 flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.055] px-3 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+          <div className="mx-1 mt-5 flex items-center justify-between rounded-xl border border-hairline bg-sand-50 px-3 py-2.5">
             <span className="flex min-w-0 items-center gap-2">
-              <span className="status-beacon size-2 rounded-full bg-emerald-300" />
-              <span className="truncate text-xs font-medium text-white/75">{role === "family" ? "家属照护视图" : "护理专业视图"}</span>
+              <span className="status-beacon size-2 rounded-full bg-sage-500" />
+              <span className="truncate text-xs font-medium text-ink-800">{role === "family" ? "家属照护视图" : "护理专业视图"}</span>
             </span>
-            <ShieldCheck className="size-4 text-brass-300" aria-label="安全会话" />
+            <ShieldCheck className="size-4 text-sage-600" aria-label="安全会话" />
           </div>
 
           <div className="mb-2 mt-6 flex items-center justify-between px-3">
-            <p className="text-[0.625rem] font-semibold text-white/35">主要工作区</p>
-            <span className="text-[0.625rem] text-white/25">{links.length} 项</span>
+            <p className="text-[0.6875rem] font-semibold text-subtle">主要工作区</p>
+            <span className="text-[0.6875rem] text-subtle">{links.length} 项</span>
           </div>
 
           <div className="space-y-1">
@@ -134,40 +134,40 @@ export function RoleNavigation() {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "group relative flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-[0.875rem] font-medium transition-all duration-200",
+                    "group relative flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-[0.875rem] font-medium transition-all duration-200",
                     active
-                      ? "bg-white/[0.10] text-[#f7f3ea] shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_10px_22px_-16px_rgba(0,0,0,0.8)]"
-                      : "text-white/55 hover:bg-white/[0.055] hover:text-white/90",
+                      ? "bg-sage-50 text-sage-700 ring-1 ring-inset ring-sage-500/15"
+                      : "text-slate-700 hover:bg-sand-50 hover:text-ink-900",
                   )}
                 >
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-brass-400 transition-opacity duration-200",
+                      "absolute left-0 top-1/2 h-6 w-[3px] -translate-y-1/2 rounded-full bg-sage-500 transition-opacity duration-200",
                       active ? "opacity-100" : "opacity-0",
                     )}
                   />
-                  <span className={cn("grid size-8 shrink-0 place-items-center rounded-md border transition-colors", active ? "border-white/10 bg-white/[0.07]" : "border-transparent bg-white/[0.025]")}>
-                    <Icon className={cn("size-4 transition-colors", active ? "text-brass-300" : "text-white/40 group-hover:text-white/70")} />
+                  <span className={cn("grid size-8 shrink-0 place-items-center rounded-md border transition-colors", active ? "border-sage-500/15 bg-white shadow-e1" : "border-transparent")}>
+                    <Icon className={cn("size-4 transition-colors", active ? "text-sage-600" : "text-slate-500 group-hover:text-sage-600")} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block leading-4">{item.label}</span>
-                    <span className={cn("mt-0.5 block truncate text-[0.625rem] font-normal leading-4", active ? "text-white/50" : "text-white/30")}>{item.helper}</span>
+                    <span className={cn("mt-0.5 block truncate text-[0.6875rem] font-normal leading-4", active ? "text-sage-600" : "text-subtle")}>{item.helper}</span>
                   </span>
-                  <ChevronRight className={cn("size-3.5 transition-all", active ? "translate-x-0 text-brass-300/80 opacity-100" : "-translate-x-1 text-white/30 opacity-0 group-hover:translate-x-0 group-hover:opacity-100")} />
+                  <ChevronRight className={cn("size-3.5 transition-all", active ? "translate-x-0 text-sage-600 opacity-100" : "-translate-x-1 text-subtle opacity-0 group-hover:translate-x-0 group-hover:opacity-100")} />
                 </Link>
               );
             })}
           </div>
 
-          <div className="mt-auto space-y-2 border-t border-white/10 pt-4">
-            <div className="mb-2 flex items-center gap-3 rounded-lg bg-black/10 px-3 py-2.5">
-              <span className="grid size-8 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.07] text-xs font-semibold text-brass-200">
+          <div className="mt-auto space-y-2 border-t border-hairline pt-4">
+            <div className="mb-2 flex items-center gap-3 rounded-xl bg-sand-50 px-3 py-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brass-200 text-xs font-semibold text-brass-800">
                 {role === "family" ? "家" : "护"}
               </span>
               <span className="min-w-0">
-                <span className="block text-xs font-medium text-white/75">{role === "family" ? "家属账号" : "护士账号"}</span>
-                <span className="mt-0.5 block text-[0.625rem] text-white/35">数据仅对授权用户可见</span>
+                <span className="block text-xs font-medium text-ink-800">{role === "family" ? "家属账号" : "护士账号"}</span>
+                <span className="mt-0.5 block text-[0.6875rem] text-subtle">数据仅对授权用户可见</span>
               </span>
             </div>
             {role === "nurse" && !isLocalAuthConfigured ? (
@@ -175,18 +175,18 @@ export function RoleNavigation() {
                 type="button"
                 onClick={() => switchRole(oppositeRole)}
                 disabled={switching}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[0.875rem] font-medium text-white/55 transition-colors duration-200 hover:bg-white/[0.05] hover:text-white/85 disabled:opacity-50"
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[0.875rem] font-medium text-slate-600 transition-colors duration-200 hover:bg-sand-50 hover:text-sage-700 disabled:opacity-50"
               >
-                <HeartPulse className="size-4 text-white/40" />
+                <HeartPulse className="size-4 text-subtle" />
                 {switching ? "切换中…" : `切换到${oppositeLabel}`}
               </button>
             ) : null}
             <button
               type="button"
               onClick={logout}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[0.875rem] font-medium text-white/55 transition-colors duration-200 hover:bg-white/[0.05] hover:text-white/85"
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[0.875rem] font-medium text-slate-600 transition-colors duration-200 hover:bg-sand-50 hover:text-sage-700"
             >
-              <LogOut className="size-4 text-white/40" />
+              <LogOut className="size-4 text-subtle" />
               退出登录
             </button>
           </div>
@@ -197,8 +197,8 @@ export function RoleNavigation() {
       <nav
         aria-label="主导航"
         className={cn(
-          "fixed inset-x-0 bottom-0 z-50 border-t border-[var(--hairline)] bg-[rgba(253,251,247,0.86)] px-2 pb-[calc(env(safe-area-inset-bottom)+0.4rem)] pt-1.5 backdrop-blur-xl md:hidden",
-          "shadow-[0_-1px_0_rgba(255,255,255,0.7)_inset,0_-8px_24px_-12px_rgba(20,35,30,0.18)]",
+          "fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+0.5rem)] z-50 mx-auto max-w-lg rounded-2xl border border-hairline",
+          "bg-white/90 p-1.5 shadow-e4 backdrop-blur-xl md:hidden",
         )}
       >
         <div className="mx-auto flex max-w-lg flex-col gap-1.5">
@@ -213,8 +213,8 @@ export function RoleNavigation() {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-[0.6875rem] font-medium transition-colors duration-200",
-                    active ? "bg-sage-100/80 text-ink-900" : "text-[var(--muted-foreground)] hover:bg-sage-50 hover:text-ink-900",
+                    "relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[0.6875rem] font-medium transition-colors duration-200",
+                    active ? "bg-sage-100/80 text-sage-700" : "text-[var(--muted-foreground)] hover:bg-sage-50 hover:text-ink-900",
                   )}
                 >
                   <Icon className="size-4" />
@@ -222,7 +222,7 @@ export function RoleNavigation() {
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "absolute -top-0.5 size-1 rounded-full bg-brass-500 transition-opacity duration-200",
+                      "absolute -top-0.5 size-1 shrink-0 rounded-full bg-sage-500 transition-opacity duration-200",
                       active ? "opacity-100" : "opacity-0",
                     )}
                   />
@@ -238,7 +238,7 @@ export function RoleNavigation() {
                   variant="ghost"
                   onClick={() => switchRole(oppositeRole)}
                   disabled={switching}
-                  className="h-8 rounded-lg px-2 text-[0.75rem]"
+                  className="h-8 rounded-xl px-2 text-[0.75rem]"
                 >
                   <HeartPulse className="size-3.5" />
                   {switching ? "切换中" : oppositeLabel}
@@ -248,7 +248,7 @@ export function RoleNavigation() {
                 size="sm"
                 variant="ghost"
                 onClick={logout}
-                className={cn("h-8 rounded-lg px-2 text-[0.75rem]", isLocalAuthConfigured && "col-span-2")}
+                className={cn("h-8 rounded-xl px-2 text-[0.75rem]", isLocalAuthConfigured && "col-span-2")}
               >
                 <LogOut className="size-3.5" />
                 退出
