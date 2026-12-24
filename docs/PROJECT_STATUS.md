@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：将三项新离线边界测试纳入仓库回归门禁：`bt50-offset-change.test.ts` 接入 `simulate:timing`，`live-window-boundary.test.ts` 与 `pose-consistency-stress.test.ts` 接入 `simulate:rehab`（随 `npm test` 自动执行）。
+
 2026-12-24：新增 `scripts/pose-consistency-stress.test.ts`，在 pitch -40° 归零偏置、20/50 Hz、多相位、0–8 ms 回调抖动及 0–4° 三轴噪声（共 900 段）下量化 `poseIssue` 误拒率与临界过渡，并定量标定纯侧摆/扭转、慢速偏航及“90° 屈伸叠加 15°/20° 侧摆或扭转”的几何盲区。未改动正式算法、阈值或已有测试。
 
 2026-12-24：新增 `scripts/live-window-boundary.test.ts`，在 20/50 Hz 64 秒合成训练中验证早期回调漂移滑出 36 秒 / 每侧 1800 帧实时窗口后，`calculateLiveWindow` 与结训全程复核 `calculateRehabMetrics` / `sessionHistoryPoint` 的边界差异与兜底拒判。未改动正式算法、阈值或已有测试。
@@ -447,6 +449,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 将三项离线边界测试接入 `package.json` 回归脚本并验证 `npm run simulate:timing`（17/17 通过）与 `npm run check:status` 通过。
 
 2026-12-24：Antigravity 协调 Codex 实现并两轮审查 `scripts/pose-consistency-stress.test.ts`（修复 TS7034/TS7005 并补齐 -40° 偏置与 ±3°/±4° 临界噪声档），独立运行 `node --import tsx --test scripts/pose-consistency-stress.test.ts`（3/3 通过）与 `tsc --noEmit` 通过。未改动正式算法、阈值或已有测试；未实机、未部署。
 
