@@ -2,6 +2,10 @@ import type { UserRole } from "./auth";
 
 const mutationMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+export function isAccountApi(pathname: string) {
+  return pathname === "/api/account/export" || pathname === "/api/account/deactivate";
+}
+
 export function isPublicApi(pathname: string) {
   return pathname === "/api/health"
     || pathname.startsWith("/api/health/")

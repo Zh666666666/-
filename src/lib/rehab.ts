@@ -22,6 +22,7 @@ export type AppointmentStatus = "PENDING" | "CONFIRMED" | "REJECTED";
 
 export type AppointmentItem = {
   id: string;
+  patientId?: string | null;
   patientName: string;
   patientPhone: string | null;
   expectedTime: string;

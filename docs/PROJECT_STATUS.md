@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：完成个人信息保护法合规闭环（P0-04 与 P1-22）：新增 `GET /api/account/export`（`RepeatableRead` 快照按授权范围导出 `tka-personal-data-export/v1` JSON，严格剥离密码/凭据哈希）、`POST /api/account/deactivate`（共享限流 + 密码与“确认注销”双校验 + `Serializable` 事务停用账号、拦截仍有负责患者的护士、撤销网关凭据、清会话 Cookie 且依法保留病历）；资料页接入下载副本、弹窗二次确认注销、合规链接与退出失败提示；新增 `src/app/api/account/route.test.ts` 纳入 `api:test`。
+
 2026-12-24：修复产品上线审计第 2 批合规、注册与兜底体验 P0/P1 缺陷：1）新增公开可读的 `/legal/terms`、`/legal/privacy`、`/legal/disclaimer` 合规页面并放行中间件；2）`AuthAccount` 新增可空字段 `termsVersion` / `termsAcceptedAt`（迁移 `20261224020000_account_consent_records`），注册页增加默认未勾选的协议与敏感健康信息单独同意框，服务端强制校验 `acceptedTerms === true` 并以服务端值记录版本 `2026-12-24` 与时间；3）注册与找回密码补齐实时密码规则校验、显隐切换与 60 秒重发倒计时；4）修正首页“自动上传疼痛评分”不实宣传，补充首页/登录页合规与注册/找回入口；5）新增中文业务化 `not-found.tsx` 与 `error.tsx`。
 
 2026-12-24：修复产品上线审计第 1 批患者安全与业务 P0 缺陷：1）`src/lib/data.ts` 与 `demo-store.ts` 改为全量返回未解决预警（按严重度与时间倒序）再合并最近 12 条已解决记录，彻底消除高危预警被 `take: 12` 顶掉的隐患；2）`nurse/page.tsx` 与 `training-history.tsx` 区分加载中/失败（含重试）/空数据，消除断网误报“康复数据稳定”，并按患者 ID 隔离 SOAP 护理草稿；3）`appointments/page.tsx` 与 `/api/appointments` 移除硬编码示例患者和假症状、改用真实授权资料填充，修复 `datetime-local` 本地时间格式化消除 8 小时 UTC 时差，增加未来时间与电话格式校验；新增 4 项单测纳入回归。
@@ -245,6 +247,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-24：账号数据导出与安全注销变更后 `tsc --noEmit`、`npm test`、`npm run lint`、`npm run build` 及本地 Demo HTTP 冒烟测试全通。未部署生产。
 
 2026-12-24：第 2 批 P0/P1 修复后 `db:generate`、`tsc --noEmit`、`npm test`（157/157）、`test:ops`、`lint`、`build`（53 页）与 Playwright 390px/1280px 均通过；待云端 PostgreSQL 16 CI 验收新迁移。未部署生产。
 
@@ -499,6 +503,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）实现 `P0-04` 个人数据导出与安全注销闭环及 `P1-22` 退出失败保护，独立审查 `Serializable`/`RepeatableRead` 事务边界与脱敏字段后验证全套门禁通过。
 
 2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）完成第 2 批 P0/P1 合规协议页、注册同意留痕、实时密码校验、首页宣传纠偏与中文 404/错误页，独立审查迁移与防客户端伪造校验并核验全套门禁通过。
 

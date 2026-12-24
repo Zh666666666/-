@@ -7,7 +7,10 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 export async function POST() {
   const supabase = await createSupabaseServerClient();
-  await supabase?.auth.signOut();
+  const result = await supabase?.auth.signOut();
+  if (result?.error) {
+    return NextResponse.json({ error: "退出登录失败，请稍后重试。" }, { status: 502 });
+  }
 
   const cookieStore = await cookies();
   cookieStore.delete(authRoleCookie);

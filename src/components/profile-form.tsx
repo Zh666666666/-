@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { LegalLinks } from "@/components/legal-links";
 import { PatientAccessManager } from "@/components/patient-access-manager";
 import { PatientMedicalRecord } from "@/components/patient-medical-record";
 import type { ProfileItem, UserRole } from "@/lib/rehab";
@@ -28,6 +30,8 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     fetch("/api/profile", { cache: "no-store" })
@@ -90,8 +94,20 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
   }
 
   async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    window.location.assign("/login");
+    setLoggingOut(true);
+    setLogoutError("");
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok || (await response.json()).ok !== true) {
+        setLogoutError("退出登录失败，请稍后重试。");
+        return;
+      }
+      window.location.replace("/login");
+    } catch {
+      setLogoutError("未能确认退出成功，请检查网络后重试。");
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
   return (
@@ -107,9 +123,10 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
           </div>
           <div className="flex gap-2">
             <Button asChild variant="outline"><Link href={backHref}>返回工作台</Link></Button>
-            <Button variant="outline" onClick={logout}><LogOut className="size-4" />退出登录</Button>
+            <Button variant="outline" onClick={logout} disabled={loggingOut}><LogOut className="size-4" />{loggingOut ? "正在退出" : "退出登录"}</Button>
           </div>
         </header>
+        {logoutError && <p role="alert" className="text-sm text-red-700">{logoutError}</p>}
 
         {message ? <p className="flex items-center gap-2 rounded-lg border border-[rgba(47,125,92,0.20)] bg-[var(--success-soft)] px-3.5 py-2.5 text-[0.8125rem] font-medium leading-5 text-emerald-800"><CheckCircle2 className="size-4 shrink-0" />{message}</p> : null}
 
@@ -165,8 +182,74 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
 
         {role === "family" ? <PatientMedicalRecord role="family" /> : null}
         <PatientAccessManager role={role} />
+        <AccountRights />
+        <LegalLinks newTab />
       </section>
     </main>
+  );
+}
+
+function AccountRights() {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function deactivate(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/account/deactivate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(fields)),
+      });
+      const data = await response.json();
+      if (!response.ok || data.ok !== true) {
+        setError(data.error ?? "注销失败，请稍后重试。");
+        return;
+      }
+      window.location.replace("/login");
+    } catch {
+      setError("未能确认注销结果，请检查网络和登录状态。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="bg-white/95">
+      <CardHeader><CardTitle>数据权利与账号注销</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-sm leading-6 text-slate-600">副本包含本人资料和授权范围内的患者档案、训练记录、护理指导与预约。请在可信设备上下载并妥善保管。</p>
+        <div className="flex flex-wrap gap-3">
+          <Button asChild variant="outline"><a href="/api/account/export" download>下载 JSON 数据副本</a></Button>
+          <Dialog open={open} onOpenChange={value => {
+            if (busy) return;
+            setError("");
+            setOpen(value);
+          }}>
+            <DialogTrigger asChild><Button variant="destructive">注销账号</Button></DialogTrigger>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle>确认注销账号？</DialogTitle>
+                <DialogDescription>仅本地注册账号可注销。注销后无法再登录或通过重置密码恢复，家属关联和已签发的网关凭据将失效。临床病历与审计日志将依法保留。护士请先移交患者。</DialogDescription>
+              </DialogHeader>
+              <form className="grid gap-4" onSubmit={deactivate}>
+                <label className="space-y-2 text-sm">当前密码<Input required type="password" name="currentPassword" autoComplete="current-password" /></label>
+                <label className="space-y-2 text-sm">请输入“确认注销”<Input required name="confirmation" pattern="确认注销" autoComplete="off" /></label>
+                {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>取消</Button>
+                  <Button type="submit" variant="destructive" disabled={busy}>{busy ? "正在注销" : "确认注销"}</Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

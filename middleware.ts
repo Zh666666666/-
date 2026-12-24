@@ -7,6 +7,7 @@ import { localSessionCookie, verifyLocalSession } from "@/lib/local-auth";
 import {
   gatewayCanAccess,
   hasSameOrigin,
+  isAccountApi,
   isPublicApi,
   requiresSameOrigin,
   roleCanAccessApi,
@@ -111,7 +112,7 @@ export async function middleware(request: NextRequest) {
     }
 
     if (pathname.startsWith("/api/")) {
-      if (isPublicApi(pathname) || authMode === "demo") return NextResponse.next();
+      if (isPublicApi(pathname) || (authMode === "demo" && !isAccountApi(pathname))) return NextResponse.next();
       const role = resolveAuthRole(null, request.cookies.get(authRoleCookie)?.value);
       return authorizeCookieApi(request, role);
     }

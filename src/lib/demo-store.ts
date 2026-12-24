@@ -95,6 +95,7 @@ type ProfileInput = Partial<Omit<ProfileItem, "id" | "userId" | "role" | "create
 };
 
 type AppointmentInput = {
+  patientId?: string | null;
   patientName: string;
   patientPhone?: string | null;
   expectedTime: string;
@@ -340,6 +341,7 @@ function initialState(): DemoState {
     appointments: [
       {
         id: "demo-appointment-1",
+        patientId: seedPatients[0].id,
         patientName: seedPatients[0].name,
         patientPhone: "13800000001",
         expectedTime: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
@@ -485,6 +487,7 @@ export function addDemoAppointment(input: AppointmentInput) {
   const now = new Date().toISOString();
   const appointment = {
     id: createId("appointment"),
+    patientId: input.patientId ?? getDemoProfile("family")?.patientId ?? null,
     patientName: input.patientName,
     patientPhone: input.patientPhone ?? null,
     expectedTime: input.expectedTime,
