@@ -597,6 +597,20 @@
   min-height: 2.25rem;
 }
 
+@media (width < 48rem) {
+  .workspace-tabs > button {
+    gap: 0.25rem;
+    padding-inline: 0;
+    font-size: 0.75rem;
+  }
+}
+
+@media (width < 22.5rem) {
+  .workspace-tabs > button svg {
+    display: none;
+  }
+}
+
 .section-kicker {
   display: inline-flex;
   align-items: center;
@@ -850,8 +864,45 @@
   transition: transform 0.9s var(--ease-fluid);
 }
 
-.sheen:hover::after {
+.sheen:is(:hover, :focus-visible, :active):not(:disabled)::after {
   transform: translateX(160%);
+}
+
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+@keyframes ink-glow {
+  from { opacity: 0.25; }
+  to { opacity: 0.85; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-workspace .family-view-enter {
+    animation: panel-enter 360ms var(--ease-fluid);
+  }
+
+  .app-workspace .panel-ink::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 72% 8%, rgb(45 212 191 / 24%), transparent 65%);
+    animation: ink-glow 6s ease-in-out infinite alternate;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-slot="card"]:hover:not(:has([data-slot="card"]:hover)) {
+    translate: 0 -2px;
+    box-shadow: var(--elev-inset), var(--elev-2), 0 0 0 1px rgb(14 165 233 / 18%),
+      0 8px 24px rgb(13 148 136 / 10%);
+  }
 }
 
 /* 仪表外环慢速旋转：precision-instrument 氛围 */

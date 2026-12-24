@@ -307,35 +307,35 @@ export default function FamilyPage() {
   return (
     <main className="ambient app-workspace relative min-h-screen bg-canvas px-3 pb-28 pt-3 text-ink-900 md:px-10 md:pb-10 md:pt-6">
 
-      <section className="relative mx-auto flex max-w-6xl flex-col gap-3 md:gap-5">
+      <section className="relative mx-auto flex max-w-6xl flex-col gap-2 md:gap-5">
         {/* ---------- 指挥台头部：一行读数据，两个动作，不再占半屏 ---------- */}
-        <header className="console-header family-view-enter flex flex-col gap-4 border-b border-[var(--hairline)] pb-5 md:pb-6">
-          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <header className="console-header family-view-enter flex flex-col gap-4 border-b border-[var(--hairline)] pb-2 md:pb-6">
+          <div className="flex items-center justify-between gap-2 md:flex-wrap md:items-end md:gap-x-6 md:gap-y-4">
             <div className="min-w-0">
-              <p className="eyebrow text-brass-700">Family Console</p>
-              <h1 className="display-md mt-2.5 flex flex-wrap items-baseline gap-x-3 text-[1.5rem] md:text-[1.75rem]">
-                {patient ? patient.name : "家庭照护台"}
-                <span className="text-[0.875rem] font-normal tracking-normal text-[var(--muted-foreground)]">
+              <p className="eyebrow hidden text-brass-700 md:block">Family Console</p>
+              <h1 className="display-md flex items-baseline gap-x-2 text-lg md:mt-2.5 md:flex-wrap md:gap-x-3 md:text-[1.75rem]">
+                <span className="shrink-0 max-md:max-w-[45%] max-md:truncate">{patient ? patient.name : "家庭照护台"}</span>
+                <span className="truncate text-xs font-normal md:text-[0.875rem] tracking-normal text-[var(--muted-foreground)]">
                   {patient ? `${patient.age} 岁 · TKA 术后康复` : "正在读取家人信息"}
                 </span>
               </h1>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-white px-3 py-1.5 text-[0.75rem] font-medium text-[#4d5c53] shadow-e1">
+              <span className="hidden items-center gap-2 rounded-full md:inline-flex border border-[var(--hairline-strong)] bg-white px-3 py-1.5 text-[0.75rem] font-medium text-[#4d5c53] shadow-e1">
                 <span className={`sync-dot size-1.5 rounded-full ${hardwareOnline ? "bg-[#2f7d5c]" : "bg-brass-500"}`} />
                 {hardwareOnline ? "双传感器实时在线" : "等待真实硬件数据"}
               </span>
               <Button asChild size="sm" variant="brass" className="h-9 rounded-lg px-4">
                 <Link href="/appointments">预约护理</Link>
               </Button>
-              <Button asChild size="sm" variant="outline" className="h-9 rounded-lg px-4">
+              <Button asChild size="sm" variant="outline" className="hidden h-9 rounded-lg px-4 md:inline-flex">
                 <Link href="/family/profile">个人资料</Link>
               </Button>
             </div>
           </div>
 
           {/* 关键读数条：屈曲角 · 阶段目标 · 同步状态，扫一眼即得 */}
-          <div className="metric-strip grid grid-cols-2 rounded-xl sm:grid-cols-3">
+          <div className="metric-strip hidden rounded-xl md:grid md:grid-cols-3">
             <div className="border-r border-[var(--hairline)] px-4 py-3.5 md:px-6 md:py-4">
               <p className="text-[0.6875rem] font-medium tracking-[0.04em] text-[var(--subtle-foreground)]">{flexionLabel}</p>
               <p className="tabular mt-1.5 text-[1.625rem] font-semibold leading-none tracking-normal text-[#3c6552] md:text-[2rem]">{flexionDisplay}</p>
@@ -365,7 +365,7 @@ export default function FamilyPage() {
         ) : null}
 
         {/* ---------- 工作区切换：分段控件，轻量贴顶 ---------- */}
-        <nav className="family-view-enter sticky top-0 z-30 -mx-3 bg-[var(--canvas)]/92 px-3 py-2 backdrop-blur-md md:-mx-1 md:px-1">
+        <nav className="family-view-enter sticky top-0 z-30 -mx-3 bg-[var(--canvas)]/92 px-3 py-0.5 backdrop-blur-md md:-mx-1 md:py-2 md:px-1">
           <div className="workspace-tabs flex gap-1 overflow-x-auto rounded-full border border-[var(--hairline)] bg-white/95 p-1 shadow-e1 md:inline-flex">
             {familyWorkspaces.map((item) => {
               const Icon = item.icon;
@@ -396,40 +396,40 @@ export default function FamilyPage() {
           <div className="family-view-enter grid gap-5 lg:grid-cols-[1.18fr_0.82fr]">
             <Card className={cn(panelClass, "overflow-hidden") }>
               <CardHeader className="pb-1 md:pb-2">
-                <p className="section-kicker">今天先做这些</p>
-                <CardTitle className="display-md mt-1 text-xl md:mt-2 md:text-2xl">今日照护节奏</CardTitle>
+                <p className="section-kicker max-md:!hidden">今天先做这些</p>
+                <CardTitle className="display-md text-lg md:mt-2 md:text-2xl">今日照护节奏</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3 p-4 pt-1 md:space-y-5 md:p-6 md:pt-2">
-                <div className="grid gap-4 md:grid-cols-[0.9fr_1.1fr]">
-                  <div className={cn(darkPanelClass, "p-4 md:p-5") }>
-                    <div className="flex items-center justify-between text-sm text-[#b6c6bc]">
+              <CardContent className="space-y-2 p-3 pt-1 md:space-y-5 md:p-6 md:pt-2">
+                <div className="grid gap-2 md:grid-cols-[0.9fr_1.1fr] md:gap-4">
+                  <div className={cn(darkPanelClass, "px-3 py-2 max-md:flex max-md:items-center max-md:justify-between md:p-5") }>
+                    <div className="flex items-center justify-between text-xs md:text-sm text-[#b6c6bc]">
                       <span>同步状态</span>
-                      <Radio className="size-5 text-[#ddb474]" />
+                      <Radio className="hidden size-5 text-[#ddb474] md:block" />
                     </div>
-                    <div className="mt-5 flex items-center gap-2.5 md:mt-8 md:gap-3">
-                      <span className={`sync-dot size-3 rounded-full shadow-e3 md:size-3.5 ${hardwareOnline ? "bg-emerald-300 shadow-emerald-300/50" : "bg-amber-300 shadow-amber-300/40"}`} />
-                      <p className="text-xl leading-snug font-semibold tracking-tight text-balance md:text-2xl">{stateLabel}</p>
+                    <div className="flex items-center gap-2 md:mt-8 md:gap-3">
+                      <span className={`sync-dot size-2 rounded-full shadow-e3 md:size-3.5 ${hardwareOnline ? "bg-emerald-300 shadow-emerald-300/50" : "bg-amber-300 shadow-amber-300/40"}`} />
+                      <p className="text-sm leading-snug font-semibold tracking-tight text-balance md:text-2xl">{stateLabel}</p>
                     </div>
-                    <p className="mt-3 text-sm leading-6 text-[#b6c6bc] md:mt-4 md:text-base md:leading-7">{patient ? `${patient.name}，${patient.roomNumber ?? "居家康复"}` : "正在读取家人信息"}</p>
+                    <p className="mt-3 hidden text-sm leading-6 md:block text-[#b6c6bc] md:mt-4 md:text-base md:leading-7">{patient ? `${patient.name}，${patient.roomNumber ?? "居家康复"}` : "正在读取家人信息"}</p>
                   </div>
 
                   <MetricEducationDialog metric="flexion">
-                    <button className={cn(quietPanelClass, "interactive-surface group p-4 text-left hover:bg-white md:p-6") }>
-                      <div className="flex items-center justify-between text-sm text-[#576860]">
+                    <button className={cn(quietPanelClass, "interactive-surface group grid grid-cols-[1fr_auto] items-center gap-x-2 p-3 text-left md:block hover:bg-white md:p-6") }>
+                      <div className="flex items-center justify-between text-xs md:text-sm text-[#576860]">
                         <span>{flexionLabel}</span>
-                        <Activity className="size-5 text-[#497a62]" />
+                        <Activity className="hidden size-5 text-[#497a62] md:block" />
                       </div>
-                      <p className="tabular mt-3 text-5xl font-semibold tracking-normal text-[#3c6552] md:mt-5 md:text-6xl">{flexionDisplay}</p>
-                      <p className="mt-3 text-base leading-7 text-[#576860]">目标角度 {patient?.targetFlexion ?? 110}°，点击查看康复科普。</p>
+                      <p className="tabular col-start-2 row-span-2 row-start-1 text-3xl font-semibold tracking-normal text-[#3c6552] md:mt-5 md:text-6xl">{flexionDisplay}</p>
+                      <p className="text-xs leading-5 text-[#576860] md:mt-3 md:text-base md:leading-7">目标角度 {patient?.targetFlexion ?? 110}°<span className="max-md:sr-only">，点击查看康复科普。</span></p>
                     </button>
                   </MetricEducationDialog>
                 </div>
 
-                <div className={cn(quietPanelClass, "p-5") }>
-                  <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                <div className={cn(quietPanelClass, "p-3 md:p-5") }>
+                  <div className="flex flex-col gap-2 md:flex-row md:gap-4 md:items-start md:justify-between">
                     <div>
                       <p className="section-kicker">陪伴小提醒</p>
-                      <p className="mt-3 max-w-2xl text-base leading-7 text-[#4d5c53]">{encouragement}</p>
+                      <p className="mt-1 max-w-2xl text-sm leading-6 md:mt-3 md:text-base md:leading-7 text-[#4d5c53]">{encouragement}</p>
                     </div>
                     <Button size="lg" className="h-10 rounded-lg text-sm md:h-12 md:text-base" onClick={() => setDailyCheckIn(true)} disabled={dailyCheckIn}>
                       <CheckCircle2 className="size-5" />

@@ -488,48 +488,48 @@ export default function SensorLivePage() {
   }
 
   return (
-    <main className="rehab-grid app-workspace min-h-screen px-4 pb-40 pt-4 text-slate-950 md:px-8 md:pb-10 md:pt-5">
-      <section className="mx-auto max-w-7xl space-y-5">
-        <header className="panel-ink grain rim-light relative overflow-hidden rounded-xl border border-white/8 p-4 text-white md:p-5">
-          <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+    <main className="rehab-grid app-workspace min-h-screen px-3 pb-40 pt-2 text-slate-950 md:px-8 md:pb-10 md:pt-5">
+      <section className="mx-auto max-w-7xl space-y-2 md:space-y-5">
+        <header className="panel-ink grain rim-light relative overflow-hidden rounded-xl border border-white/8 p-3 text-white md:p-5">
+          <div className="relative z-10 flex flex-col gap-2 md:gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-2xl">
-              <Badge className="gap-2 border border-white/15 bg-white/10 px-2.5 py-1 text-xs text-white">
+              <Badge className="hidden gap-2 border border-white/15 md:inline-flex bg-white/10 px-2.5 py-1 text-xs text-white">
                 <Activity className="size-4" />
                 实时训练
               </Badge>
-              <h1 className="mt-3 text-2xl font-semibold tracking-normal text-white md:text-3xl">
+              <h1 className="text-base md:mt-3 font-semibold tracking-normal text-white md:text-3xl">
                 现在练得怎么样，一眼看明白。
               </h1>
-              <p className="mt-2 text-sm leading-6 text-[#dbe5df] md:text-base md:leading-7">
+              <p className="mt-2 hidden text-sm leading-6 md:block text-[#dbe5df] md:text-base md:leading-7">
                 这里先告诉您设备是否正常、动作完成情况和下一步怎么做。系统拿不准时会明确说“暂时无法判断”，不会把不完整数据当成结论。
               </p>
-              <p className="mt-2 text-xs text-[#a8c6b4]">
+              <p className="mt-1 text-xs md:mt-2 text-[#a8c6b4]">
                 患者 {patientName}
                  · 最近更新 {formatClock(lastRefresh)}
               </p>
             </div>
-            <div className="grid min-w-full gap-2.5 rounded-lg border border-white/10 bg-white/[0.07] p-3 backdrop-blur lg:min-w-[420px]">
+            <div className="grid min-w-0 gap-2 md:gap-2.5 md:rounded-lg md:border md:border-white/10 md:bg-white/[0.07] md:p-3 md:backdrop-blur lg:min-w-[420px]">
               {viewerRole === "nurse" ? (
-                <label className="grid gap-2 text-sm font-medium text-[#e5dbc9]">
+                <label className="grid min-w-0 items-center gap-2 text-sm max-md:grid-cols-[auto_minmax(0,1fr)] font-medium text-[#e5dbc9]">
                   <span className="flex items-center gap-2"><UsersRound className="size-4" />当前监测患者</span>
                   <select
                     value={patientId ?? ""}
                     onChange={(event) => selectPatient(event.target.value)}
-                    className="h-11 rounded-lg border border-white/15 bg-[#1b3129] px-3 text-sm font-semibold text-white outline-none"
+                    className="h-9 min-w-0 rounded-lg md:h-11 border border-white/15 bg-[#1b3129] px-3 text-sm font-semibold text-white outline-none"
                   >
                     {patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.name} · {patient.id}</option>)}
                   </select>
                 </label>
               ) : (
-                <div className="rounded-md border border-white/10 bg-white/[0.08] px-3 py-2.5">
+                <div className="max-md:flex max-md:items-center max-md:gap-2 md:rounded-md md:border md:border-white/10 md:bg-white/[0.08] md:px-3 md:py-2.5">
                   <p className="text-xs text-[#a8c6b4]">当前家人</p>
-                  <p className="mt-1 font-medium text-white">{patientName}</p>
+                  <p className="text-sm font-medium md:mt-1 md:text-base text-white">{patientName}</p>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   variant="outline"
-                  className="border-white/20 bg-white/10 text-white hover:bg-white/15 hover:text-white"
+                  className="h-9 gap-1 px-2 border-white/20 bg-white/10 text-white hover:bg-white/15 hover:text-white"
                   disabled={!patientId || loading}
                   onClick={() => patientId && void loadLive(patientId)}
                 >
@@ -538,7 +538,7 @@ export default function SensorLivePage() {
                 </Button>
                 <Button
                   variant="outline"
-                  className="border-white/20 bg-white/10 text-white hover:bg-white/15 hover:text-white"
+                  className="h-9 gap-1 px-2 border-white/20 bg-white/10 text-white hover:bg-white/15 hover:text-white"
                   onClick={() => setShowProfessional((current) => !current)}
                 >
                   <BrainCircuit className="size-4" />
@@ -556,25 +556,25 @@ export default function SensorLivePage() {
 
         {error ? <StatusNotice tone="error">{error}</StatusNotice> : null}
 
-        <section className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]" aria-label="家属易懂实时状态">
+        <section className="family-view-enter grid gap-2 md:gap-4 lg:grid-cols-[1.1fr_0.9fr]" aria-label="家属易懂实时状态">
           <Card className={`border-2 shadow-e1 ${urgentWarning ? "border-red-200 bg-red-50" : stable ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
-            <CardContent className="p-5 md:p-6">
+            <CardContent className="p-3 md:p-6">
               <div className="flex items-start gap-3">
                 {urgentWarning ? <AlertTriangle className="mt-1 size-6 shrink-0 text-red-700" /> : stable ? <ShieldCheck className="mt-1 size-6 shrink-0 text-emerald-700" /> : <ShieldAlert className="mt-1 size-6 shrink-0 text-amber-700" />}
                 <div>
                   <p className="text-sm font-medium text-slate-500">现在是否需要注意</p>
-                  <h2 className="mt-1 text-2xl font-semibold text-[#12211c]">{familySafetyTitle}</h2>
-                  <p className="mt-3 text-sm leading-7 text-slate-700">{familySafetyDetail}</p>
+                  <h2 className="mt-1 text-lg md:text-2xl font-semibold text-[#12211c]">{familySafetyTitle}</h2>
+                  <p className="mt-1 text-sm leading-5 md:mt-3 md:leading-7 text-slate-700">{familySafetyDetail}</p>
                 </div>
               </div>
             </CardContent>
           </Card>
 
           <Card className="border-[var(--hairline)] bg-white shadow-e2">
-            <CardContent className="p-5 md:p-6">
+            <CardContent className="p-3 md:p-6">
               <p className="text-sm font-medium text-slate-500">现在该怎么做</p>
-              <p className="mt-2 text-lg font-semibold leading-8 text-[#12211c]">{nextAction}</p>
-              <div className="mt-4 flex flex-wrap gap-2">
+              <p className="mt-1 text-sm font-semibold leading-5 md:mt-2 md:text-lg md:leading-8 text-[#12211c]">{nextAction}</p>
+              <div className="mt-2 flex flex-wrap gap-1 md:mt-4 md:gap-2">
                 <Badge variant={realtimeQualified ? "success" : "warning"}>{realtimeQualified ? "两只设备上传正常" : dualActive ? "两只设备有数据，正在追赶实时" : "等待两只设备实时数据"}</Badge>
                 <Badge variant={stable ? "success" : "outline"}>{stable ? "未触发提醒" : guidance.tone === "waiting" ? "等待数据" : "请核对记录"}</Badge>
               </div>
@@ -582,8 +582,8 @@ export default function SensorLivePage() {
           </Card>
         </section>
 
-        <p className="text-sm text-slate-600">这里只看最近 36 秒。整次训练的次数和时长，请在结束后查看训练记录。</p>
-        <section className={`grid gap-4 ${showProfessional ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-2"}`} aria-label="最近一段训练情况">
+        <p className="text-xs text-slate-600 md:text-sm">这里只看最近 36 秒。整次训练的次数和时长，请在结束后查看训练记录。</p>
+        <section className={`grid grid-cols-2 gap-2 md:gap-4 ${showProfessional ? "lg:grid-cols-4" : ""}`} aria-label="最近一段训练情况">
           {[
             ...(showProfessional ? [
               { label: "近期活动范围", value: metrics?.rom.value, suffix: "°", note: clinicalReady ? "已通过质量核对" : "同步实测预览，可信度较低" },
@@ -593,9 +593,9 @@ export default function SensorLivePage() {
             { label: showProfessional ? "实际训练时间" : "已经活动", value: metrics?.training.activeDurationSeconds, suffix: " 秒", note: "静止和断开期间不会计入" },
           ].map((item) => (
             <Card key={item.label} className="border-[var(--hairline)] bg-white shadow-e2">
-              <CardContent className="p-5">
+              <CardContent className="p-3 md:p-5">
                 <p className="text-sm font-semibold text-slate-500">{item.label}</p>
-                <p className="mt-2 text-3xl font-semibold tabular-nums text-[#12211c]">
+                <p className="mt-1 text-2xl md:mt-2 md:text-3xl font-semibold tabular-nums text-[#12211c]">
                   {typeof item.value === "number" ? formatNumber(item.value, Number.isInteger(item.value) ? 0 : 1) : "--"}
                   <span className="ml-1 text-sm text-slate-500">{item.suffix}</span>
                 </p>

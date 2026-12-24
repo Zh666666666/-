@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：完成移动端信息架构瘦身与交互动效升级（[globals.css]、[button.tsx]、[card.tsx]、[role-navigation.tsx]、[family/page.tsx]、[nurse/page.tsx]、[sensor-live/page.tsx]）：新增面板入场动效、卡片悬停青蓝光晕、按钮弹性按压与流光、毛玻璃悬浮底部导航；手机端消除家属端重复 KPI 与护士端冗余顶栏按钮，首屏直接露出核心状态、行动建议、患者列表与动作计数。
+
 2026-12-24：完成全站前端 UI 视觉重构（Clean Clinical Modern）：升级 `globals.css`、`role-navigation.tsx`、`brand.tsx`、`src/components/ui/*` 及家属/护士工作台页面；告别漆黑墨绿侧栏与发黄暖砂色，切换为冷白微灰画布、纯白轻盈侧栏、深海临床青与冰蓝体系，修复护士端四格指标换行/选中患者黑块压抑与家属端 390px 顶部指标截断及状态圆点压扁问题。未改动业务逻辑、API 或权限。
 
 2026-12-24：新增一页式使用与实机验收指南 `docs/USER_FIELD_GUIDE.md`，覆盖 App 安装自检、双 BT50 佩戴归零、本机记录管理与导出、Web `/evidence` 闭环及 5 分钟量角器真值定量诊断命令。
@@ -237,6 +239,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-24：移动端瘦身与交互升级后 `tsc --noEmit`、`npm run lint`、`npm run build` 及两套 Playwright 双视口回归（`test-care-ui.py` + `test-core-pages-ui.py`，390px/1280px）全部通过，390px 终版截图视觉核验通过。未部署生产。
 
 2026-12-24：UI 重构后 `tsc --noEmit`、`npm run lint`、`npm run build`（50/50 页面）及两套 Playwright 双视口回归（`test-care-ui.py` + `test-core-pages-ui.py`，390px/1280px）全部通过，终版截图视觉核验通过。未部署生产。
 
@@ -483,6 +487,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）完成交互动效增强与 390px 移动端信息架构瘦身，热更新临时 Demo 预览服务并独立跑通 `test-care-ui.py`、`test-core-pages-ui.py` 及 390px 截图复核。
 
 2026-12-24：Antigravity 拍基线截图诊断视觉痛点并指挥 Codex（GPT-6.3 Astra Medium）两轮重构全局设计系统、共享 UI 组件与家属/护士端细节，独立跑通 `build`、`test-care-ui.py`、`test-core-pages-ui.py` 并看终版截图验收通过。
 

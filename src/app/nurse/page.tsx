@@ -671,13 +671,13 @@ export default function NursePage() {
   return (
     <main className="ambient app-workspace relative min-h-screen bg-canvas pb-32 text-ink-900 md:pb-0">
 
-      <section className="relative mx-auto flex max-w-[1500px] flex-col gap-3 px-3 py-3 md:gap-5 md:px-8 md:py-5">
+      <section className="relative mx-auto flex max-w-[1500px] flex-col gap-2 px-3 py-3 md:gap-5 md:px-8 md:py-5">
         {/* ---------- 指挥台头部：标题 + 同步状态 + 动作组，一行收纳 ---------- */}
-        <header className="console-header family-view-enter flex flex-col gap-4 border-b border-[var(--hairline)] pb-5 md:pb-6">
-          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <header className="console-header family-view-enter flex flex-col gap-4 border-b border-[var(--hairline)] pb-2 md:pb-6">
+          <div className="flex items-center justify-between gap-2 md:flex-wrap md:items-end md:gap-x-6 md:gap-y-4">
             <div className="min-w-0">
-              <p className="eyebrow text-brass-700">Nurse Console</p>
-              <h1 className="display-md mt-2.5 flex flex-wrap items-baseline gap-x-3 text-[1.5rem] md:text-[1.75rem]">
+              <p className="eyebrow hidden text-brass-700 md:block">Nurse Console</p>
+              <h1 className="display-md flex flex-wrap items-baseline gap-x-2 text-base md:mt-2.5 md:gap-x-3 md:text-[1.75rem]">
                 病区护理工作台
                 <span className="inline-flex items-center gap-1.5 text-[0.8125rem] font-normal tracking-normal text-[var(--muted-foreground)]">
                   <span className={cn("sync-dot size-1.5 rounded-full", syncState === "realtime" ? "bg-[#2f7d5c]" : "bg-brass-500")} />
@@ -686,26 +686,26 @@ export default function NursePage() {
               </h1>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button asChild size="sm" variant="outline" className="hidden h-9 rounded-lg px-3.5 lg:inline-flex">
+              <Button asChild size="sm" variant="outline" className="hidden h-9 rounded-lg px-3.5 md:inline-flex">
                 <Link href="/nurse/profile">护士资料</Link>
               </Button>
-              <Button asChild size="sm" variant="outline" className="hidden h-9 rounded-lg px-3.5 lg:inline-flex">
+              <Button asChild size="sm" variant="outline" className="hidden h-9 rounded-lg px-3.5 md:inline-flex">
                 <Link href="/appointments">护理预约</Link>
               </Button>
-              <Button asChild size="sm" variant="outline" className="h-9 rounded-lg px-3">
+              <Button asChild size="sm" variant="outline" className="hidden h-9 rounded-lg px-3 md:inline-flex">
                 <Link href="/hardware-demo">
                   <Radio className="size-4" />
                   硬件
                 </Link>
               </Button>
-              <RoleSwitchButton role="family" size="sm" variant="outline" className="h-9 rounded-lg px-3">
+              <RoleSwitchButton role="family" size="sm" variant="outline" className="hidden h-9 rounded-lg px-3 md:inline-flex">
                 家属端
               </RoleSwitchButton>
-              <Button size="sm" variant="outline" className="h-9 rounded-lg px-3" onClick={logout}>
+              <Button size="sm" variant="outline" className="hidden h-9 rounded-lg px-3 md:inline-flex" onClick={logout}>
                 <LogOut className="size-4" />
                 退出
               </Button>
-              <Button size="sm" variant="brass" className="h-9 rounded-lg px-4" onClick={refreshDashboard}>
+              <Button size="sm" variant="brass" className="h-9 gap-1 rounded-lg px-2 md:gap-2 md:px-4" onClick={refreshDashboard}>
                 <Radio className="size-4" />
                 刷新
               </Button>
@@ -714,7 +714,7 @@ export default function NursePage() {
         </header>
 
         {/* ---------- 工作区切换：分段控件，滚动时贴顶 ---------- */}
-        <nav className="family-view-enter sticky top-0 z-30 -mx-3 bg-[var(--canvas)]/92 px-3 py-2 backdrop-blur-md md:-mx-1 md:px-1">
+        <nav className="family-view-enter sticky top-0 z-30 -mx-3 bg-[var(--canvas)]/92 px-3 py-0.5 backdrop-blur-md md:-mx-1 md:py-2 md:px-1">
           <div className="workspace-tabs flex gap-1 overflow-x-auto rounded-full border border-[var(--hairline)] bg-white/95 p-1 shadow-e1 md:inline-flex">
             {nurseWorkspaces.map((item) => {
               const Icon = item.icon;
@@ -817,7 +817,7 @@ export default function NursePage() {
         ) : null}
 
         {activeWorkspace === "overview" ? (
-          <div className="grid grid-cols-2 gap-2 md:gap-4 lg:grid-cols-5">
+          <div className="family-view-enter grid grid-cols-2 gap-2 md:gap-4 lg:grid-cols-5 max-md:[&>button:last-child]:col-span-2">
             <StatCard icon={UsersRound} metric="rom" label="监测患者" value={`${patients.length}`} helper="术后康复中" />
             <StatCard icon={Activity} metric="flexion" label="平均屈曲" value={averageFlexion === null ? "--" : `${averageFlexion.toFixed(0)}°`} helper={`${latestByPatient.length} 位患者的最新有效样本`} />
             <StatCard icon={Stethoscope} metric="extension" label="平均伸直" value={averageExtension === null ? "--" : `${averageExtension.toFixed(0)}°`} helper={averageExtension === null ? "等待有效样本" : "越接近 0° 越理想"} />
@@ -875,7 +875,7 @@ export default function NursePage() {
           {activeWorkspace === "overview" || activeWorkspace === "guidance" ? (
             <div className="min-w-0 space-y-5">
               {activeWorkspace === "overview" ? (
-                <Card className={nursePanelClass}>
+                <Card className={cn(nursePanelClass, "family-view-enter")}>
               <CardHeader className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                 <div>
                   <CardTitle className="flex items-center gap-3 text-2xl">
@@ -927,7 +927,7 @@ export default function NursePage() {
               ) : null}
 
               {activeWorkspace === "overview" ? (
-                <Card className={nursePanelClass}>
+                <Card className={cn(nursePanelClass, "family-view-enter")}>
                   <CardHeader className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                 <div>
                   <CardTitle className="flex items-center gap-3 text-2xl">
@@ -962,7 +962,7 @@ export default function NursePage() {
               ) : null}
 
               {activeWorkspace === "guidance" ? (
-                <Card className={nursePanelClass}>
+                <Card className={cn(nursePanelClass, "family-view-enter")}>
                   <CardHeader>
                 <CardTitle className="flex items-center gap-3 text-2xl">
                   <Video className="size-7 text-sky-700" />
@@ -1001,7 +1001,7 @@ export default function NursePage() {
           {activeWorkspace === "alerts" || activeWorkspace === "records" ? (
             <div className="min-w-0 space-y-5">
               {activeWorkspace === "alerts" ? (
-                <Card className="rounded-2xl border border-red-200 bg-red-50 text-red-950 shadow-e4">
+                <Card className="family-view-enter rounded-2xl border border-red-200 bg-red-50 text-red-950 shadow-e4">
               <CardHeader>
                 <CardTitle className="flex items-center gap-3 text-xl">
                   <AlertTriangle className="size-6 text-red-300" />
@@ -1037,7 +1037,7 @@ export default function NursePage() {
               ) : null}
 
               {activeWorkspace === "records" ? (
-                <Card className={nursePanelClass}>
+                <Card className={cn(nursePanelClass, "family-view-enter")}>
                   <CardHeader className="space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <CardTitle className="flex items-center gap-3 text-xl">
@@ -1160,13 +1160,13 @@ function DetailList({ title, empty, children }: { title: string; empty: string; 
 function StatCard({ icon: Icon, metric, label, value, helper, danger = false }: { icon: typeof Activity; metric: MetricEducationKey; label: string; value: string; helper: string; danger?: boolean }) {
   return (
     <MetricEducationDialog metric={metric}>
-      <button className={cn("rounded-lg border p-3 text-left shadow-e1 transition-colors hover:bg-[#fdfbf7] md:p-4", danger ? "border-red-200 bg-red-50 text-red-800 ring-2 ring-red-200" : "border-[var(--hairline-strong)] bg-white text-[#12211c]")}>
-        <div className={cn("flex items-center justify-between", danger ? "text-red-700" : "text-[#576860]")}>
+      <button className={cn("interactive-surface min-w-0 rounded-xl border px-2.5 py-2 text-left max-md:last:flex max-md:last:items-center max-md:last:gap-3 shadow-e1 transition-colors hover:bg-[#fdfbf7] md:p-4", danger ? "border-red-200 bg-red-50 text-red-800 ring-2 ring-red-200" : "border-[var(--hairline-strong)] bg-white text-[#12211c]")}>
+        <div className={cn("flex items-center justify-between gap-2", danger ? "text-red-700" : "text-[#576860]")}>
           <span className="text-xs md:text-sm">{label}</span>
           <Icon className={cn("size-4 md:size-5", danger ? "text-red-600" : "text-[#497a62]")} />
         </div>
-        <p className="tabular mt-2 text-2xl font-semibold tracking-tight md:mt-4 md:text-4xl">{value}</p>
-        <p className={cn("mt-1 text-xs md:mt-2 md:text-sm", danger ? "text-red-700" : "text-[#576860]")}>{helper} · 点击科普</p>
+        <p className="tabular mt-0.5 text-xl font-semibold tracking-tight md:mt-4 md:text-4xl">{value}</p>
+        <p className={cn("text-[0.6875rem] leading-4 md:mt-2 md:text-sm", danger ? "text-red-700" : "text-[#576860]")}>{helper}<span className="max-md:sr-only"> · 点击科普</span></p>
       </button>
     </MetricEducationDialog>
   );

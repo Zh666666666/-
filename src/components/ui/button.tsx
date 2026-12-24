@@ -8,8 +8,8 @@ const buttonVariants = cva(
   [
     "relative inline-flex rounded-xl shrink-0 items-center justify-center gap-2 whitespace-nowrap",
     "font-medium tracking-normal select-none",
-    "transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
-    "active:translate-y-px",
+    "transition-[background-color,border-color,color,box-shadow,transform,scale,translate] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
+    "motion-safe:active:scale-[0.98] active:duration-100",
     "disabled:pointer-events-none disabled:opacity-45",
     "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--canvas)]",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -18,7 +18,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-e2 hover:bg-sage-700",
+          "sheen bg-primary text-primary-foreground shadow-e2 hover:bg-sage-700",
         brass:
           "sheen btn-solid-brass bg-gradient-to-b from-brass-300 to-brass-400 text-ink-900 shadow-e2 hover:from-brass-200 hover:to-brass-300",
         destructive:
@@ -28,7 +28,7 @@ const buttonVariants = cva(
         secondary: "bg-sage-100 text-sage-700 hover:bg-sage-100/70",
         ghost: "text-ink-800 hover:bg-sand-100",
         elder:
-          "bg-sage-600 text-white shadow-e2 hover:bg-sage-700",
+          "sheen bg-sage-600 text-white shadow-e2 hover:bg-sage-700",
         success: "bg-[var(--success-soft)] text-emerald-800 hover:brightness-[0.97]",
         warning: "bg-[var(--warning-soft)] text-amber-900 hover:brightness-[0.97]",
       },

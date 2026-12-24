@@ -197,8 +197,8 @@ export function RoleNavigation() {
       <nav
         aria-label="主导航"
         className={cn(
-          "fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+0.5rem)] z-50 mx-auto max-w-lg rounded-2xl border border-hairline",
-          "bg-white/90 p-1.5 shadow-e4 backdrop-blur-xl md:hidden",
+          "fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+0.5rem)] z-50 mx-auto max-w-lg rounded-[2rem] border border-white/80",
+          "bg-white/85 p-1.5 shadow-[0_8px_32px_rgba(7,56,74,0.18),0_0_0_1px_rgba(13,148,136,0.1)] backdrop-blur-xl backdrop-saturate-150 md:hidden",
         )}
       >
         <div className="mx-auto flex max-w-lg flex-col gap-1.5">
@@ -213,11 +213,11 @@ export function RoleNavigation() {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[0.6875rem] font-medium transition-colors duration-200",
-                    active ? "bg-sage-100/80 text-sage-700" : "text-[var(--muted-foreground)] hover:bg-sage-50 hover:text-ink-900",
+                    "group relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-full px-1 py-1.5 text-[0.6875rem] font-medium transition-colors duration-200",
+                    active ? "bg-sage-100/90 text-sage-700 ring-1 ring-inset ring-sage-500/15" : "text-[var(--muted-foreground)] hover:bg-sage-50 hover:text-ink-900",
                   )}
                 >
-                  <Icon className="size-4" />
+                  <Icon className={cn("size-4 motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-active:scale-90", active && "motion-safe:scale-110")} />
                   <span className="truncate">{item.label}</span>
                   <span
                     aria-hidden="true"
@@ -231,7 +231,10 @@ export function RoleNavigation() {
             })}
           </div>
           {role === "nurse" ? (
-            <div className="order-1 grid grid-cols-2 gap-1">
+            <div className="order-1 flex justify-evenly gap-1 px-2">
+              <Button asChild size="sm" variant="ghost" className="h-8 rounded-full px-2 text-xs">
+                <Link href="/hardware-demo"><Radio className="size-3.5" />硬件</Link>
+              </Button>
               {!isLocalAuthConfigured ? (
                 <Button
                   size="sm"
@@ -248,7 +251,7 @@ export function RoleNavigation() {
                 size="sm"
                 variant="ghost"
                 onClick={logout}
-                className={cn("h-8 rounded-xl px-2 text-[0.75rem]", isLocalAuthConfigured && "col-span-2")}
+                className="h-8 rounded-full px-2 text-xs"
               >
                 <LogOut className="size-3.5" />
                 退出
