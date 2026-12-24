@@ -14,7 +14,7 @@ const appointmentUpdateSchema = z.object({
   nurseName: z.string().optional().nullable(),
   scheduledTime: z.string().datetime().optional().nullable(),
   responseNote: z.string().optional().nullable(),
-}).strict();
+});
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -49,7 +49,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const scope = {
     id,
-    patientId: { in: accessiblePatientIds(access) ?? [] },
+    ...(access.unrestricted ? {} : { patientId: { in: accessiblePatientIds(access) ?? [] } }),
     patient: family
       ? { profiles: { some: { userId: access.userId } } }
       : { primaryNurseUserId: access.userId },

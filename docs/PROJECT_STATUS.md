@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：修复 `PATCH /api/appointments/[id]` 移除 `.strict()` 以避免拒绝合法调用中的无关附加字段（仍严格禁止家属传 `nurseName`/`scheduledTime`/`responseNote`），并保留 `access.unrestricted` 作用域兼容；恢复云端 PostgreSQL 16 多账号集成测试绿灯。
+
 2026-12-24：补齐推广前最后三项用户闭环（P1-08/09、P1-18/19、P1-15）：1）资料页为 `?setup=1` 或未关联患者家属新增三步入门进度卡片，建档/绑定后提供直达设备连接与首页开始记录快捷入口；2）家属端在 `/api/dashboard` 或实时流返回 401/403 时立即清空患者状态并提示重新登录，在授权撤销/患者为空时清空旧缓存不留残影；3）为 `AppointmentStatus` 新增 `CANCELLED`（迁移 `20261224030000_appointment_cancelled_status`），允许家属仅取消本人授权患者的 `PENDING` 预约，终态返回 409 不可逆转，全量单测扩充至 165 项。
 
 2026-12-24：完成个人信息保护法合规闭环（P0-04 与 P1-22）：新增 `GET /api/account/export`（`RepeatableRead` 快照按授权范围导出 `tka-personal-data-export/v1` JSON，严格剥离密码/凭据哈希）、`POST /api/account/deactivate`（共享限流 + 密码与“确认注销”双校验 + `Serializable` 事务停用账号、拦截仍有负责患者的护士、撤销网关凭据、清会话 Cookie 且依法保留病历）；资料页接入下载副本、弹窗二次确认注销、合规链接与退出失败提示；新增 `src/app/api/account/route.test.ts` 纳入 `api:test`。
