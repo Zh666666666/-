@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：新增核心页面浏览器端到端回归脚本 `scripts/test-core-pages-ui.py`，在本地生产构建 demo 模式下实测 390px/1280px 双视口通过 `/login`、`/register`、`/forgot-password`、`/sensor-live` 及 `/evidence`（非法 JSON 拦截、合法 `tka-local-evidence/v1` 导入、事件处理与刷新持久化、复核报告 `tka-local-evidence-review/v1` 导出校验），无未捕获异常与横向溢出。
+
 2026-12-24：Android `MainActivity.java`“记录”页接入本机历史任务管理 UI（总任务数、B/KB/MB 存储占用、最新在前任务列表、按任务导出与中文错误提示、删除二次确认弹窗及 `ACTIVE` 任务保护），并将全部证据存储读写迁至后台 `evidenceWorker` 线程。
 
 2026-12-24：补齐 Android `LocalEvidenceStore` 本机任务管理底层能力（最新在前列出历史任务 `listSessions`、单任务与总目录字节统计 `totalStorageBytes`、按 `sessionId` 指定导出 `exportSessionToCache` 及中文错误提示、防路径穿越/符号链接校验与禁止删除 `ACTIVE` 任务的安全删除 `deleteSession`），新增 7 项 JVM 单测（`LocalEvidenceStoreManagerTest`）。未改动测角算法或阈值。
@@ -229,6 +231,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-24：`scripts/test-core-pages-ui.py` 在 390px 与 1280px 双视口均通过（本地 demo，生产权限另由 PostgreSQL 隔离测试覆盖）；未实机、未部署。
 
 2026-12-24：Android `verify-debug.ps1 -SkipSdkSync` 复测通过（52/52 JVM 单测、Lint 0 错误、Debug APK 构建成功）；未真机交互、未部署。
 
@@ -469,6 +473,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）编写 `scripts/test-core-pages-ui.py` 并在本地 demo 生产构建服务上实跑 Playwright 390px/1280px 端到端回归全部通过。
 
 2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）在 `MainActivity.java` 接入本机历史任务列表、存储统计、单条导出与删除二次确认，独立审查线程安全与生命周期保护并核验 `verify-debug.ps1 -SkipSdkSync` 通过。未实机、未部署。
 
