@@ -52,6 +52,47 @@ public class GuidedHingeTest {
         }
     }
 
+    @Test public void shortOrIncompleteBendsCannotAdvanceEitherStage() {
+        start(0);
+        for (GuidedHinge.Stage stage : new GuidedHinge.Stage[] {
+                GuidedHinge.Stage.FIRST, GuidedHinge.Stage.SECOND }) {
+            for (int i = 0; i <= 40; i++) {
+                pair(0.5 * Math.min(i, 40 - i), 0);
+                assertEquals(stage, trial.stage());
+            }
+            // Reach 30 degrees but stop the return at 10 degrees.
+            for (int i = 0; i <= 50; i++) {
+                pair(Math.min(i, 60 - i), 0);
+                assertEquals(stage, trial.stage());
+            }
+            assertFalse(trial.ready());
+            for (int i = 9; i >= 0; i--) pair(i, 0);
+            assertEquals(stage == GuidedHinge.Stage.FIRST
+                    ? GuidedHinge.Stage.SECOND : GuidedHinge.Stage.CONFIRM, trial.stage());
+        }
+    }
+
+    @Test public void repeatedSwayDominatedBendsCanMisreadPureSwayAfterConfirmation() {
+        start(0);
+        for (int cycle = 0; cycle < 2; cycle++) {
+            // Both attempts follow the same wrong axis, peaking at 4 degrees
+            // of flexion and 20 degrees of sway.
+            for (int i = 0; i <= 40; i++) {
+                double sway = Math.min(i, 40 - i);
+                pair(sway / 5, sway);
+            }
+            assertEquals(cycle == 0 ? GuidedHinge.Stage.SECOND : GuidedHinge.Stage.CONFIRM,
+                    trial.stage());
+        }
+        assertTrue(trial.ready());
+        assertNull(trial.angle());
+        trial.confirm(now);
+        assertEquals(GuidedHinge.Stage.PREVIEW, trial.stage());
+        for (int sway = 0; sway <= 45; sway++) pair(0, sway);
+        assertNotNull(trial.angle());
+        assertEquals(44.2, trial.angle(), 0.2);
+    }
+
     @Test public void rejectDifferentAxesAndRebinding() {
         start(0);
         bend(false);

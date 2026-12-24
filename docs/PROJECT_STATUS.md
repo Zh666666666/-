@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：在 `mobile-gateway-android/.../GuidedHingeTest.java` 新增 2 项引导校准失效边界单测：验证幅度不足（10°）或未完整回位（停在 10°）无法推进阶段，并定量锁定两次同向偏轴校准（4° 屈伸 + 20° 侧摆）在人工误确认后可将 45° 纯侧摆误读为 44.2°±0.2° 的物理不可观测边界。未改动正式算法或阈值。
+
 2026-12-24：将三项新离线边界测试纳入仓库回归门禁：`bt50-offset-change.test.ts` 接入 `simulate:timing`，`live-window-boundary.test.ts` 与 `pose-consistency-stress.test.ts` 接入 `simulate:rehab`（随 `npm test` 自动执行）。
 
 2026-12-24：新增 `scripts/pose-consistency-stress.test.ts`，在 pitch -40° 归零偏置、20/50 Hz、多相位、0–8 ms 回调抖动及 0–4° 三轴噪声（共 900 段）下量化 `poseIssue` 误拒率与临界过渡，并定量标定纯侧摆/扭转、慢速偏航及“90° 屈伸叠加 15°/20° 侧摆或扭转”的几何盲区。未改动正式算法、阈值或已有测试。
@@ -219,6 +221,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-24：`verify-debug.ps1 -SkipSdkSync`（全部 Android JVM 单测含 `GuidedHingeTest` 13/13、Lint、Debug APK）通过；`npm test`、`npm run simulate:timing`、`tsc --noEmit`、`eslint` 均通过。离线阶段关键失效边界已全部量化入库，继续纯模拟无法替代实机 BT50 延迟分布与量角器对照。未实机、未推送、未部署。
 
 2026-12-24：`scripts/pose-consistency-stress.test.ts` 3/3 通过、`tsc --noEmit` 通过。900 段纯屈伸误拒矩阵中 0°–±3° 误拒 0/720、±4° 出现临界误拒 1/180（合计 0.11%）；纯侧摆/扭转 20° 与 2°/s 偏航均检出，0.3°/s 慢漂移 16 秒漏拒（4.8°）、24 秒检出（7.2°）；90° 屈伸叠加 15°/20° 侧摆或扭转差值仅 0.976°/1.728°，证实三维最短角核对存在几何盲区，不能替代独立方向校准或实机量角器对照。仅离线合成，未实机、未部署。
 
@@ -449,6 +453,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 协调 Codex 在 `GuidedHingeTest.java` 新增 2 项引导校准失效边界单测并接管清理 Gradle Daemon 后独立跑通 `verify-debug.ps1 -SkipSdkSync`（含 `GuidedHingeTest` 13/13、Lint、Debug APK）。未改动正式算法或阈值；未实机、未部署。
 
 2026-12-24：Antigravity 将三项离线边界测试接入 `package.json` 回归脚本并验证 `npm run simulate:timing`（17/17 通过）与 `npm run check:status` 通过。
 
