@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：新增实机证据包定量诊断分析器 `scripts/analyze-evidence-package.ts` 及单测 `scripts/analyze-evidence-package.test.ts`（并接入 `simulate:rehab`），支持 `tka-local-evidence/v1` 双路分侧帧率/断帧缺口、200ms 配对质量、相对首对三维偏离、0°/30°/60°/90°/110° 量角器对照（Bias/MAE/P95/Max）及 `--demo` 合成演示报告。未改动正式算法或阈值。
+
 2026-12-24：通过 `package.json` `overrides` 将间接依赖 `mysql2` 升至 `3.27.0`、新增 `es-toolkit` 覆盖 `1.53.1` 并重生成 `package-lock.json`（Prisma 保持 7.x，不放宽审计级别），`npm audit --audit-level=moderate` 归零。
 
 2026-12-24：在 `mobile-gateway-android/.../GuidedHingeTest.java` 新增 2 项引导校准失效边界单测：验证幅度不足（10°）或未完整回位（停在 10°）无法推进阶段，并定量锁定两次同向偏轴校准（4° 屈伸 + 20° 侧摆）在人工误确认后可将 45° 纯侧摆误读为 44.2°±0.2° 的物理不可观测边界。未改动正式算法或阈值。
@@ -223,6 +225,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-24：`analyze-evidence-package.test.ts` 4/4 通过、`--demo` 报告验证通过、`tsc --noEmit` 通过；上一提交 `55e637b` 的云端 CI `audit`、`build`（含 PostgreSQL 16）与 `Android Gateway`（51521969561）均已通过，仅保留预期 `bt50` 6 项基线失败。未实机、未部署。
 
 2026-12-24：`npm audit --audit-level=moderate`（0 漏洞）、`npm run db:generate`、`tsc --noEmit`、`npm test`、`npm run build` 通过；上一提交 `ab8eaa6` 的云端 `Android Gateway`（51521253362）已通过。待复查本次推送后的云端 `audit` / `build`（含 PostgreSQL 16）。正式测角 6 项基线失败保持，未实机、未部署。
 
@@ -457,6 +461,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）新增 `scripts/analyze-evidence-package.ts` 与 `scripts/analyze-evidence-package.test.ts` 并纳入 `simulate:rehab`，独立运行单测（4/4 通过）、`--demo` 与 `tsc --noEmit` 通过。未实机、未部署。
 
 2026-12-24：Antigravity 协调 Codex 修补 `es-toolkit`（1.53.1）与 `mysql2`（3.27.0）高危间接依赖并独立复核 `npm audit --audit-level=moderate`（0 漏洞）、`npm test` 与 `npm run build` 通过。
 
