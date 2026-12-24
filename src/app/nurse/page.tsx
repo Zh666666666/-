@@ -76,6 +76,7 @@ type NursingAssessmentDraft = {
 };
 
 type AlertHandlingPayload = {
+  confirmedAuthentic: boolean;
   action: AlertHandlingAction;
   guidance: string;
   notes: string;
@@ -241,11 +242,11 @@ function soapTemplateFor(key: SoapTemplateKey, patient: PatientSummary | null): 
       actionType: "REHAB_ADJUSTMENT",
       diagnosis: "跌倒风险",
       guidance: `${name}今日重点预防跌倒：夜间起身先坐稳再站立，家属在旁保护，避免急转和无人陪伴上下楼。`,
-      notes: "记录要点：跌倒风险评估、环境改造和扶行教育已完成。",
-      subjective: "家属反馈夜间起身和步行时不放心，担心患者跌倒。",
-      objective: "需结合步态稳定性、疼痛评分、膝关节活动度、居家动线和照明情况综合评估。",
-      assessment: "患者存在术后步态代偿和夜间起身跌倒风险，需加强家庭环境安全和扶行指导。",
-      plan: "完成防跌倒宣教，调整常用物品摆放，夜间预留照明，家属陪同起身和上下楼。",
+      notes: "",
+      subjective: "",
+      objective: "",
+      assessment: "",
+      plan: "计划开展防跌倒宣教，调整常用物品摆放，夜间预留照明，家属陪同起身和上下楼。",
       nextFollowUp: defaultExpectedTime(),
     };
   }
@@ -255,10 +256,10 @@ function soapTemplateFor(key: SoapTemplateKey, patient: PatientSummary | null): 
       actionType: "PHONE_CALL",
       diagnosis: "家庭照护压力",
       guidance: `${name}的家属今天先不用追求训练量，重点记录疼痛、肿胀和最担心的问题。护士会根据记录一起调整计划。`,
-      notes: "记录要点：家属照护压力已纳入护理评估，需电话随访确认理解程度。",
-      subjective: "家属表达照护压力，担心训练不到位或训练过量影响恢复。",
-      objective: "患者训练数据存在波动，家属对疼痛、肿胀和停止条件理解不充分。",
-      assessment: "家庭照护压力影响康复执行一致性，需护士提供可执行的陪练和观察清单。",
+      notes: "",
+      subjective: "",
+      objective: "",
+      assessment: "",
       plan: "电话随访家属，明确今日训练目标、停止条件、异常上报方式和下一次复盘时间。",
       nextFollowUp: defaultExpectedTime(),
     };
@@ -268,65 +269,23 @@ function soapTemplateFor(key: SoapTemplateKey, patient: PatientSummary | null): 
     actionType: "REMOTE_GUIDANCE",
     diagnosis: "术后疼痛",
     guidance: `${name}今日以低强度屈伸和踝泵为主，疼痛超过 6 分、肿胀明显或动作质量下降时暂停，家属记录变化后同步护士。`,
-    notes: "记录要点：术后疼痛评估、训练强度调整和家属观察重点已同步。",
-    subjective: "患者诉训练后膝部酸胀，疼痛可耐受，家属担心是否需要减少训练。",
-    objective: "结合智能护膝屈曲角度、训练频次、训练时长、疼痛评分和肿胀反馈综合判断。",
-    assessment: "术后疼痛与活动受限相关，当前需控制训练强度并继续观察疼痛和肿胀趋势。",
+    notes: "",
+    subjective: "",
+    objective: "",
+    assessment: "",
     plan: "维持短时多组训练，训练前后评估疼痛和肿胀；家属陪练时先问感受再协助动作。",
     nextFollowUp: defaultExpectedTime(),
   };
 }
 
-function defaultAlertAssessment(action: AlertHandlingAction, alert: AlertItem, patient: PatientSummary | null): NursingAssessmentDraft {
-  const name = patient?.name ?? "家人";
-
-  if (action === "REMOTE_GUIDANCE") {
-    return {
-      subjective: `${name} 反馈 ${alert.title} 后有些担心，膝部酸胀，疼痛约 4 分，可耐受。家属希望确认是否还能继续训练。`,
-      objective: "智能护膝在线，屈曲角度和训练频次可继续追踪，局部肿胀轻度，当前未见需立即停训的危险信号。",
-      diagnosis: "术后疼痛与活动受限，伴康复焦虑，需要护士解释风险并指导家属陪练。",
-      measures: "先安抚家属和患者，暂停高强度训练，指导低强度屈伸和踝泵练习，必要时冷敷抬高并复核护具佩戴。",
-      evaluation: "本次远程指导后情绪较前稳定，家属明确观察重点，后续继续关注疼痛、肿胀与活动度变化。",
-    };
-  }
-
-  if (action === "PERSONALIZED_ADVICE") {
-    return {
-      subjective: `${name} 当前适合短时多组训练，家属愿意协助记录变化，但担心训练过量会伤到膝盖。`,
-      objective: "近 24 小时训练频次存在波动，疼痛评分和活动耐量需继续追踪。",
-      diagnosis: "康复依从性波动，伴家庭照护压力，活动耐量有待逐步提升。",
-      measures: "将训练拆分为 2-3 小时 1 组，每组 5-8 分钟；指导家属用鼓励代替催促，训练后观察疼痛和肿胀。",
-      evaluation: "家属理解短时多组原则后，照护压力可下降；若按计划执行，可继续维持当前康复节奏并复查。",
-    };
-  }
-
-  if (action === "HOME_VISIT") {
-    return {
-      subjective: `${name} 因 ${alert.title} 需要上门评估，家属表达担心并希望护士现场确认恢复情况。`,
-      objective: "需现场复核关节肿胀、屈伸角度、步态代偿、居家动线及设备佩戴情况。",
-      diagnosis: "存在上门评估需求，伴家属照护不确定感，术后恢复需护士现场复核。",
-      measures: "安排上门护理，现场完成评估、指导、家庭环境安全检查，并示范家属如何陪练和扶行。",
-      evaluation: "确认预约后继续跟进，家属明确上门前观察重点，必要时同步调整训练方案。",
-    };
-  }
-
+function defaultAlertAssessment(alert: AlertItem): NursingAssessmentDraft {
   return {
-    subjective: "预警已由家属和护士共同复核，家属已知晓当前无需过度紧张。",
-    objective: "当前记录未见新增异常，相关指标已完成核对。",
-    diagnosis: "当前风险已得到处理，继续常规随访并关注家属照护信心。",
-    measures: "保持现有训练计划，向家属说明观察重点，若症状反复及时联系护理团队。",
-    evaluation: "本次处置完成，家属理解后续观察方式，继续陪伴即可。",
+    subjective: "",
+    objective: `${alert.title}：${alert.message}`,
+    diagnosis: "",
+    measures: "",
+    evaluation: "",
   };
-}
-
-function formatAlertAssessment(assessment: NursingAssessmentDraft) {
-  return [
-    `S 主观资料：${assessment.subjective}`,
-    `O 客观资料：${assessment.objective}`,
-    `A 护理诊断：${assessment.diagnosis}`,
-    `M 护理措施：${assessment.measures}`,
-    `E 效果评价：${assessment.evaluation}`,
-  ].join("\n");
 }
 
 function composeSoapAssessment(diagnosis: string, assessment: string) {
@@ -349,40 +308,6 @@ function actionLabel(action: AlertHandlingAction) {
   return "标记为已处理";
 }
 
-function defaultAlertGuidance(action: AlertHandlingAction, alert: AlertItem, patient: PatientSummary | null) {
-  const name = patient?.name ?? "家人";
-
-  if (action === "REMOTE_GUIDANCE") {
-    return `${name}出现“${alert.title}”。建议立即进行视频/文字远程指导：先安抚家属和患者，说明这条预警代表需要复核而不是一定恶化；再暂停高强度训练，复核疼痛、肿胀和护膝佩戴位置，完成 1 组低强度坐位屈伸训练。`;
-  }
-
-  if (action === "PERSONALIZED_ADVICE") {
-    return `${name}今日按短时多组方案训练：每 2-3 小时 1 组，每组 5-8 分钟；家属陪练时先问感受、再看动作，疼痛超过 6 分或膝部明显肿胀时停止训练并冷敷。`;
-  }
-
-  if (action === "HOME_VISIT") {
-    return `${name}因“${alert.title}”需要上门护理评估，重点查看膝关节肿胀、屈伸角度、步态代偿、居家防跌倒环境和智能护膝佩戴情况，同时指导家属如何安全陪练。`;
-  }
-
-  return `已复核“${alert.title}”：${alert.message} 已完成护理处理并记录。已向家属说明当前观察重点，避免过度焦虑或盲目加练。`;
-}
-
-function defaultAlertNotes(action: AlertHandlingAction, alert: AlertItem) {
-  if (action === "REMOTE_GUIDANCE") {
-    return `预警来源：${alert.message} 已同步指导内容到家属端。`;
-  }
-
-  if (action === "PERSONALIZED_ADVICE") {
-    return `预警来源：${alert.message} 已发送个性化康复建议。`;
-  }
-
-  if (action === "HOME_VISIT") {
-    return `预警来源：${alert.message} 已创建上门护理预约并同步家属端。`;
-  }
-
-  return `预警来源：${alert.message} 已标记处理完成。`;
-}
-
 function actionTypeLabel(actionType: string) {
   const labels: Record<string, string> = {
     REMOTE_GUIDANCE: "远程指导",
@@ -398,13 +323,13 @@ function actionTypeLabel(actionType: string) {
 function emptySoapDraft(): SoapDraft {
   return {
     actionType: "REMOTE_GUIDANCE",
-    diagnosis: "术后疼痛",
+    diagnosis: "",
     guidance: "",
     notes: "",
-    subjective: "家属反馈膝部酸胀，训练后疼痛可耐受，同时担心训练动作是否过量。",
-    objective: "智能护膝数据已复核，观察屈曲角度、训练频次、疼痛评分、睡眠反馈和设备连接状态。",
-    assessment: "TKA 术后康复进展需持续观察，当前以活动度恢复、疼痛控制、情绪安抚和家属配合为重点。",
-    plan: "继续短时多组训练，家属陪练时先问感受再协助动作；异常疼痛或肿胀时暂停并联系护士。",
+    subjective: "",
+    objective: "",
+    assessment: "",
+    plan: "",
     nextFollowUp: "",
   };
 }
@@ -415,7 +340,7 @@ export default function NursePage() {
   const [syncState, setSyncState] = useState<SyncState>("connecting");
   const [guidance, setGuidance] = useState<GuidanceState>({
     guidance: "今天先以坐位主动屈膝为主，每 2 小时 1 组，每组 8-10 次。家属陪练时先询问疼痛和紧张程度，疼痛明显时停止、冷敷并记录变化。",
-    notes: "已远程安抚患者和家属，提醒家属协助观察步态、肿胀、疼痛和夜间起身安全。",
+    notes: "",
     saving: false,
   });
   const [aiState, setAiState] = useState<AiState>({ running: false, error: null });
@@ -513,49 +438,20 @@ export default function NursePage() {
     }
   }
 
-  async function handleAlertAction(alert: AlertItem, patient: PatientSummary | null, payload: AlertHandlingPayload) {
-    const assessmentNotes = formatAlertAssessment(payload.assessment);
-    const nursingResponse = await fetch("/api/nursing-records", {
+  async function handleAlertAction(alert: AlertItem, payload: AlertHandlingPayload) {
+    const response = await fetch(`/api/alerts/${encodeURIComponent(alert.id)}/handle`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        ...payload,
         patientId: alert.patientId,
-        nurseName: "刘护士",
-        actionType: payload.action === "HOME_VISIT" ? "HOME_VISIT" : payload.action === "REMOTE_GUIDANCE" ? "REMOTE_GUIDANCE" : "REHAB_ADJUSTMENT",
-        guidance: payload.guidance,
-        notes: `【${actionLabel(payload.action)}】${payload.notes}\n\n结构化护理评估\n${assessmentNotes}`,
-        nextFollowUp: payload.action === "HOME_VISIT" ? new Date(payload.expectedTime).toISOString() : null,
+        expectedTime: payload.action === "HOME_VISIT" ? new Date(payload.expectedTime).toISOString() : null,
       }),
     });
-
-    if (!nursingResponse.ok) {
-      throw new Error("Create alert nursing record failed");
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(body?.error ?? "提交失败，请刷新后核对。");
     }
-
-    if (payload.action === "HOME_VISIT") {
-      const appointmentResponse = await fetch("/api/appointments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          patientId: patient?.id ?? null,
-          patientName: patient?.name ?? "未知患者",
-          patientPhone: null,
-          expectedTime: new Date(payload.expectedTime).toISOString(),
-          description: `${payload.guidance}\n\n处理备注：${payload.notes}`,
-        }),
-      });
-
-      if (!appointmentResponse.ok) {
-        throw new Error("Create home visit appointment failed");
-      }
-    }
-
-    const alertResponse = await fetch(`/api/alerts/${alert.id}`, { method: "PATCH" });
-
-    if (!alertResponse.ok) {
-      throw new Error("Resolve alert failed");
-    }
-
     await refreshDashboard();
   }
 
@@ -658,6 +554,7 @@ export default function NursePage() {
 
   const { patients, records, alerts: allAlerts, nursingRecords, aiAnalyses } = dashboard;
   const alerts = allAlerts.filter(alert => alert.status !== "RESOLVED");
+  const patientGuidance = nursingRecords.filter(record => record.patientId === selectedPatientId);
   const filteredNursingRecords = recordFilter === "ALL" ? nursingRecords : nursingRecords.filter((record) => record.actionType === recordFilter);
   const selectedPatient = patients.find((patient) => patient.id === selectedPatientId) ?? null;
   const selectedRecords = selectedPatient ? records.filter((record) => record.patientId === selectedPatient.id).slice(-24) : [];
@@ -1001,6 +898,8 @@ export default function NursePage() {
                     <p className="rounded-2xl bg-brass-100 p-4 text-sm leading-6 text-brass-800">沟通顺序建议：先安抚担心，再解释数据，最后给出今天能完成的小目标。</p>
                   </div>
                 </div>
+                <ReceiptSummary records={patientGuidance} />
+                {patientGuidance.map(record => <NursingRecordCard key={record.id} record={record} patients={patients} />)}
               </CardContent>
                 </Card>
               ) : null}
@@ -1077,10 +976,11 @@ export default function NursePage() {
                   ))}
                 </div>
                 <SoapRecordDialog selectedPatient={selectedPatient} draft={soapDraft} setDraft={draft => updateSoap({ draft })} saving={soap?.saving ?? false} message={soap?.message ?? null} onSubmit={createSoapRecord} />
+                <ReceiptSummary records={filteredNursingRecords} />
                 {filteredNursingRecords.length === 0 ? (
                   <p className="rounded-2xl bg-white/70 p-4 text-[#576860]">暂无匹配护理记录。</p>
                 ) : (
-                  filteredNursingRecords.slice(0, 8).map((record) => <NursingRecordCard key={record.id} record={record} patients={patients} />)
+                  filteredNursingRecords.map((record) => <NursingRecordCard key={record.id} record={record} patients={patients} />)
                 )}
               </CardContent>
                 </Card>
@@ -1237,6 +1137,7 @@ function SoapRecordDialog({ selectedPatient, draft, setDraft, saving, message, o
           <label className="grid gap-2 text-sm font-medium text-slate-700">
             常见护理诊断
             <select className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold outline-none" value={draft.diagnosis} onChange={(event) => update("diagnosis", event.target.value)}>
+              <option value="">请按评估结果选择</option>
               {commonNursingDiagnoses.map((item) => (
                 <option key={item} value={item}>
                   {item}
@@ -1287,31 +1188,30 @@ function AssessmentField({ label, value, onChange, placeholder }: { label: strin
   return (
     <label className="grid gap-2 text-sm font-medium text-slate-700">
       {label}
-      <Textarea className="min-h-24" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />
+      <Textarea className="min-h-24" maxLength={2000} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />
     </label>
   );
 }
 
-function AlertHandlingDialog({ alert, patient, onSubmit }: { alert: AlertItem; patient: PatientSummary | null; onSubmit: (alert: AlertItem, patient: PatientSummary | null, payload: AlertHandlingPayload) => Promise<void> }) {
+function AlertHandlingDialog({ alert, patient, onSubmit }: { alert: AlertItem; patient: PatientSummary | null; onSubmit: (alert: AlertItem, payload: AlertHandlingPayload) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState<AlertHandlingAction>("REMOTE_GUIDANCE");
-  const [guidance, setGuidance] = useState(() => defaultAlertGuidance("REMOTE_GUIDANCE", alert, patient));
-  const [notes, setNotes] = useState(() => defaultAlertNotes("REMOTE_GUIDANCE", alert));
-  const [assessment, setAssessment] = useState(() => defaultAlertAssessment("REMOTE_GUIDANCE", alert, patient));
+  const [guidance, setGuidance] = useState("");
+  const [notes, setNotes] = useState("");
+  const [confirmedAuthentic, setConfirmedAuthentic] = useState(false);
+  const [assessment, setAssessment] = useState(() => defaultAlertAssessment(alert));
   const [expectedTime, setExpectedTime] = useState(defaultExpectedTime);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function selectAction(nextAction: AlertHandlingAction) {
     setAction(nextAction);
-    setGuidance(defaultAlertGuidance(nextAction, alert, patient));
-    setNotes(defaultAlertNotes(nextAction, alert));
-    setAssessment(defaultAlertAssessment(nextAction, alert, patient));
-    setExpectedTime(defaultExpectedTime());
+    setConfirmedAuthentic(false);
     setError(null);
   }
 
   async function submit() {
+    if (saving || !confirmedAuthentic) return;
     if (!guidance.trim() || !notes.trim()) {
       setError("请填写处理内容和处理记录。");
       return;
@@ -1322,8 +1222,8 @@ function AlertHandlingDialog({ alert, patient, onSubmit }: { alert: AlertItem; p
       return;
     }
 
-    if (action === "HOME_VISIT" && !expectedTime) {
-      setError("请选择上门护理预约时间。");
+    if (action === "HOME_VISIT" && !(Date.parse(expectedTime) > Date.now())) {
+      setError("请选择未来的上门护理预约时间。");
       return;
     }
 
@@ -1331,10 +1231,11 @@ function AlertHandlingDialog({ alert, patient, onSubmit }: { alert: AlertItem; p
     setError(null);
 
     try {
-      await onSubmit(alert, patient, { action, guidance, notes, expectedTime, assessment });
+      await onSubmit(alert, { confirmedAuthentic, action, guidance, notes, expectedTime, assessment });
       setOpen(false);
-    } catch {
-      setError("处理失败，请检查网络或稍后重试。");
+    } catch (error) {
+      setConfirmedAuthentic(false);
+      setError(error instanceof Error && !(error instanceof TypeError) ? error.message : "网络异常，请刷新核对处置结果。");
     } finally {
       setSaving(false);
     }
@@ -1348,7 +1249,11 @@ function AlertHandlingDialog({ alert, patient, onSubmit }: { alert: AlertItem; p
   ];
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={next => {
+      setOpen(next);
+      setConfirmedAuthentic(false);
+      setError(null);
+    }}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline" className="border-[var(--hairline-strong)] bg-white/85 text-[#12211c] hover:bg-white hover:text-[#12211c]">
           处理
@@ -1382,14 +1287,14 @@ function AlertHandlingDialog({ alert, patient, onSubmit }: { alert: AlertItem; p
             })}
           </section>
 
-          <section className="grid gap-3">
+          <section className="grid gap-3" onChange={() => setConfirmedAuthentic(false)}>
             <div>
               <p className="mb-2 text-sm font-medium text-slate-700">处理内容</p>
-              <Textarea className="min-h-32" value={guidance} onChange={(event) => setGuidance(event.target.value)} />
+              <Textarea className="min-h-32" placeholder="填写本次给家属的实际护理指导" maxLength={action === "HOME_VISIT" ? 2000 : 4000} value={guidance} onChange={(event) => setGuidance(event.target.value)} />
             </div>
             <div>
               <p className="mb-2 text-sm font-medium text-slate-700">处理记录</p>
-              <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} />
+              <Textarea placeholder="如实记录沟通及处置经过" maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} />
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
               <div className="flex items-center justify-between gap-3">
@@ -1402,7 +1307,7 @@ function AlertHandlingDialog({ alert, patient, onSubmit }: { alert: AlertItem; p
                 <AssessmentField label="A 护理诊断" value={assessment.diagnosis} onChange={(value) => setAssessment((current) => ({ ...current, diagnosis: value }))} placeholder="如：术后疼痛、活动受限" />
                 <AssessmentField label="M 护理措施" value={assessment.measures} onChange={(value) => setAssessment((current) => ({ ...current, measures: value }))} placeholder="本次指导、干预和护理措施" />
                 <div className="md:col-span-2">
-                  <AssessmentField label="E 效果评价" value={assessment.evaluation} onChange={(value) => setAssessment((current) => ({ ...current, evaluation: value }))} placeholder="本次处理后的反应、下一步观察重点" />
+                  <AssessmentField label="E 效果评价" value={assessment.evaluation} onChange={(value) => setAssessment((current) => ({ ...current, evaluation: value }))} placeholder="记录实际反应，尚未观察到效果请注明待评估" />
                 </div>
               </div>
             </div>
@@ -1417,11 +1322,16 @@ function AlertHandlingDialog({ alert, patient, onSubmit }: { alert: AlertItem; p
             ) : null}
           </section>
 
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-800">
+            <input type="checkbox" className="size-4" checked={confirmedAuthentic} disabled={saving}
+              onChange={event => setConfirmedAuthentic(event.target.checked)} />
+            我已核实以上记录基于真实评估与沟通
+          </label>
           {error ? <p className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p> : null}
 
           <div className="flex flex-col gap-3 rounded-xl bg-slate-50 p-4 md:flex-row md:items-center md:justify-between">
             <p className="text-sm leading-6 text-slate-600">提交后会写入护理记录；如选择上门护理，会同步创建预约并关闭这条预警。</p>
-            <Button size="lg" variant="elder" onClick={submit} disabled={saving}>
+            <Button size="lg" variant="elder" onClick={submit} disabled={saving || !confirmedAuthentic}>
               {saving ? <Clock3 className="size-5 animate-spin" /> : <SendHorizontal className="size-5" />}
               {saving ? "正在处理" : `提交：${actionLabel(action)}`}
             </Button>
@@ -1429,6 +1339,14 @@ function AlertHandlingDialog({ alert, patient, onSubmit }: { alert: AlertItem; p
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ReceiptSummary({ records }: { records: NursingRecordItem[] }) {
+  return (
+    <p className="text-sm font-medium text-[#3c6552]">
+      近期指导回执 · 当前列表 {records.length} 条，未读 {records.filter(record => !record.readAt).length} 条
+    </p>
   );
 }
 
@@ -1443,6 +1361,11 @@ function NursingRecordCard({ record, patients }: { record: NursingRecordItem; pa
             <div className="flex flex-wrap items-center gap-2">
               <p className="font-medium text-[#12211c]">{patient?.name ?? "未知患者"}</p>
               <Badge className="bg-[#e2ede6] text-[#3c6552]">{actionTypeLabel(record.actionType)}</Badge>
+              {record.readAt ? (
+                <Badge className="bg-emerald-50 text-emerald-800">
+                  家属已读 <time dateTime={record.readAt}>{new Date(record.readAt).toLocaleString("zh-CN", { hour12: false })}</time>
+                </Badge>
+              ) : <Badge className="bg-amber-50 text-amber-900">未读待确认</Badge>}
               {record.soap ? <Badge className="bg-[#fbf1dd] text-[#6f4c1c]">SOAP</Badge> : null}
             </div>
             <p className="mt-1 text-xs text-[#576860]">{record.nurseName} · {formatTime(record.createdAt)}</p>

@@ -39,7 +39,7 @@ export function roleCanAccessApi(role: UserRole, pathname: string, method: strin
     return role === "nurse";
   }
 
-  if (normalizedMethod === "POST" && pathname === "/api/nursing-records") {
+  if (normalizedMethod === "POST" && (pathname === "/api/nursing-records" || /^\/api\/alerts\/[^/]+\/handle$/.test(pathname))) {
     return role === "nurse";
   }
 

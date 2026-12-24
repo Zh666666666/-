@@ -482,8 +482,7 @@ export function getDemoAppointments() {
   return [...state.appointments].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
-export function addDemoAppointment(input: AppointmentInput) {
-  const state = getState();
+function buildDemoAppointment(input: AppointmentInput) {
   const now = new Date().toISOString();
   const appointment = {
     id: createId("appointment"),
@@ -500,6 +499,12 @@ export function addDemoAppointment(input: AppointmentInput) {
     updatedAt: now,
   } satisfies AppointmentItem;
 
+  return appointment;
+}
+
+export function addDemoAppointment(input: AppointmentInput) {
+  const state = getState();
+  const appointment = buildDemoAppointment(input);
   state.appointments = [appointment, ...state.appointments];
   return appointment;
 }
@@ -543,8 +548,7 @@ export function addDemoKneeRecord(input: KneeRecordInput) {
   return { record, alert };
 }
 
-export function addDemoNursingRecord(input: NursingRecordInput) {
-  const state = getState();
+function buildDemoNursingRecord(input: NursingRecordInput) {
   const record = {
     id: createId("nursing"),
     patientId: input.patientId,
@@ -557,8 +561,38 @@ export function addDemoNursingRecord(input: NursingRecordInput) {
     createdAt: new Date().toISOString(),
   } satisfies DemoNursingRecord;
 
+  return record;
+}
+
+export function addDemoNursingRecord(input: NursingRecordInput) {
+  const state = getState();
+  const record = buildDemoNursingRecord(input);
   state.nursingRecords = [record, ...state.nursingRecords].slice(0, 20);
   return serializeNursingRecord(record);
+}
+
+export function handleDemoAlert(id: string, input: Omit<NursingRecordInput, "nurseName">) {
+  const state = getState();
+  const alert = state.alerts.find(item => item.id === id && item.patientId === input.patientId);
+  const patient = getDemoDashboardData().patients.find(item => item.id === input.patientId);
+  if (!alert || !patient) return 404;
+  if (alert.status === "RESOLVED") return 409;
+  const nurseName = getDemoProfile("nurse")?.name.trim();
+  if (!nurseName) return 403;
+
+  const record = buildDemoNursingRecord({ ...input, nurseName });
+  const appointment = input.nextFollowUp ? buildDemoAppointment({
+    patientId: patient.id, patientName: patient.name,
+    expectedTime: input.nextFollowUp, description: input.guidance,
+  }) : null;
+  // Publish all changes together, after every builder has succeeded.
+  globalForDemo.rehabDemoState = {
+    ...state,
+    nursingRecords: [record, ...state.nursingRecords].slice(0, 20),
+    appointments: appointment ? [appointment, ...state.appointments] : state.appointments,
+    alerts: state.alerts.map(item => item === alert ? { ...item, status: "RESOLVED", resolvedAt: record.createdAt } : item),
+  };
+  return 200;
 }
 
 export function markDemoNursingRecordRead(id: string) {
