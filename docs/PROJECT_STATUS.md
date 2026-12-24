@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：按 Apple Watch Ultra / WHOOP / 2026 医疗穿戴旗舰官网标准重构开始页 `/`（`src/app/page.tsx` + `src/components/landing-showcase.tsx`）：打造 OLED 黑曜石生物力学首屏剧场，内置 60fps 可交互双 BT50 膝关节数字孪生（支持自动生理屈伸演示、手动滑块拖拽与 0°/75°/110° 预设联动量角光弧和实时 HUD），下方配备家属/护士双视角切换预览台与 4 块非对称暗色玻璃 Bento 能力矩阵（实时波形、三重质量门控、离线证据库、适老与权限安全）；保持真实合规表述（疼痛评分主动填报）与全部法律/登录入口完整。
+
 2026-12-24：全站彻查并消除移动端（`< md`）全部次级页面的巨型方框、多层套框与冗余横幅（平板与桌面端保留不变）：统一改为 `#F2F2F7` 轻盈画布 + `< 浏览` 原生返回顶栏 + 单层圆角 Apple 分组列表，覆盖 `family/tcm-knowledge`（6 张巨框合并为 1 张分组手风琴白卡）、`family/devices`（移除占半屏深色横幅与三层套框，改轻盈双传感状态卡）、`family/guidance`（移除首屏话术墙与重复提醒框）、`appointments`、`evidence`、`sensor-live`（统一单 DOM 响应式顶栏）、`training-history`、`profile-form`（修复编辑按钮换行并移除冗余入口）、`hardware-demo`、`help` 与 `gateway-credentials`。
 
 2026-12-24：参照 iOS 26 Apple Health 重构移动端（`< md`）交互与信息架构（平板与桌面端布局完全保留不变）：1）新增受保护的第二页路由 `/browse`（`src/app/browse/page.tsx`），以搜索栏 + 两列彩色大图标圆角磁贴统一收纳全部次要功能（实时监测、训练记录、护士指导、预约护理、历史趋势、设备连接、康复科普、手工记痛 / 护理工具），并同步纳入 `middleware.ts` 权限拦截与 `robots.ts` 屏蔽；2）升级 `src/components/role-navigation.tsx` 移动端导航为居中悬浮液态玻璃双 Tab 胶囊（`摘要` | `浏览`），将个人信息、设备入口、长辈大字模式切换（新增 `AccessibilityToggle` `row` 变体）、使用帮助、隐私协议、演示身份切换与退出登录统一收口到右上角圆形头像触发的全屏 Apple 风格设置 Sheet；3）精简 `src/app/family/page.tsx` 与 `src/app/nurse/page.tsx` 移动端 `摘要` 首页，仅保留最紧要的一目了然内容（半圆弧形膝关节角度仪、今日重点提醒与一键打卡 / 病区三格摘要与单层患者列表）。
@@ -261,6 +263,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-24：炫技版旗舰开始页（交互式双传感膝关节数字孪生 + Apple Bento 矩阵）已完成，`tsc --noEmit`、`npm run lint`（0 警告）、`npm test`、`npm run build`（60 页）及 390px/1440px Playwright 视觉与交互验收全通，0 页内报错、0 横向溢出；未部署生产。
 
 2026-12-24：全站移动端次级页 Apple 极简化改造已完成，`tsc --noEmit`、`npm run lint`（0 警告）、`npm test`、`npm run build`（60 页）及 390px/1280px Playwright 护理闭环、核心页面与 8 个子页面回归全通，0 页内报错、0 横向溢出；未部署生产。
 
@@ -529,6 +533,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 检索 Apple Watch / Oura Ring 4 / WHOOP 与 2026 医疗穿戴旗舰设计趋势，完成开始页 `/` 炫技式重构并新增 `src/components/landing-showcase.tsx`，完成 390px 与 1440px 实屏逐帧核验并打磨 IMU 标签、目标度数字行高与移动端预设胶囊防换行，全套门禁通过。
 
 2026-12-24：Antigravity 彻查全部 23 个页面并完成全站 10 个移动端次级页与共享组件的去臃肿改造，彻底消除巨型方框、多层嵌套卡片与冗余深色横幅，完成 8 页 390px 截屏逐页验收并修复 `sensor-live` 双视口统一顶栏与 `profile-form` 标题栏对齐，全套门禁与 E2E 回归绿灯。
 
