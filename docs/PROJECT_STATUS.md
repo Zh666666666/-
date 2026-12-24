@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：补齐推广前最后三项用户闭环（P1-08/09、P1-18/19、P1-15）：1）资料页为 `?setup=1` 或未关联患者家属新增三步入门进度卡片，建档/绑定后提供直达设备连接与首页开始记录快捷入口；2）家属端在 `/api/dashboard` 或实时流返回 401/403 时立即清空患者状态并提示重新登录，在授权撤销/患者为空时清空旧缓存不留残影；3）为 `AppointmentStatus` 新增 `CANCELLED`（迁移 `20261224030000_appointment_cancelled_status`），允许家属仅取消本人授权患者的 `PENDING` 预约，终态返回 409 不可逆转，全量单测扩充至 165 项。
+
 2026-12-24：完成个人信息保护法合规闭环（P0-04 与 P1-22）：新增 `GET /api/account/export`（`RepeatableRead` 快照按授权范围导出 `tka-personal-data-export/v1` JSON，严格剥离密码/凭据哈希）、`POST /api/account/deactivate`（共享限流 + 密码与“确认注销”双校验 + `Serializable` 事务停用账号、拦截仍有负责患者的护士、撤销网关凭据、清会话 Cookie 且依法保留病历）；资料页接入下载副本、弹窗二次确认注销、合规链接与退出失败提示；新增 `src/app/api/account/route.test.ts` 纳入 `api:test`。
 
 2026-12-24：修复产品上线审计第 2 批合规、注册与兜底体验 P0/P1 缺陷：1）新增公开可读的 `/legal/terms`、`/legal/privacy`、`/legal/disclaimer` 合规页面并放行中间件；2）`AuthAccount` 新增可空字段 `termsVersion` / `termsAcceptedAt`（迁移 `20261224020000_account_consent_records`），注册页增加默认未勾选的协议与敏感健康信息单独同意框，服务端强制校验 `acceptedTerms === true` 并以服务端值记录版本 `2026-12-24` 与时间；3）注册与找回密码补齐实时密码规则校验、显隐切换与 60 秒重发倒计时；4）修正首页“自动上传疼痛评分”不实宣传，补充首页/登录页合规与注册/找回入口；5）新增中文业务化 `not-found.tsx` 与 `error.tsx`。
@@ -247,6 +249,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-24：用户冷启动、权限清理与取消预约变更后 `db:generate`、`tsc --noEmit`、`npm test`（165/165）、`test:ops`、`lint`、`build` 全通；待云端 PostgreSQL 16 CI 验收新迁移。未部署生产。
 
 2026-12-24：账号数据导出与安全注销变更后 `tsc --noEmit`、`npm test`、`npm run lint`、`npm run build` 及本地 Demo HTTP 冒烟测试全通。未部署生产。
 
@@ -503,6 +507,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）实现 `P1-08/09` 冷启动引导、`P1-18/19` 权限失效防残留及 `P1-15` 家属取消待确认预约，独立审查状态机并发与越权边界，165 项测试与构建全通。
 
 2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）实现 `P0-04` 个人数据导出与安全注销闭环及 `P1-22` 退出失败保护，独立审查 `Serializable`/`RepeatableRead` 事务边界与脱敏字段后验证全套门禁通过。
 

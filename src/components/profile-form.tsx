@@ -24,6 +24,9 @@ const defaults: Record<UserRole, Draft> = {
 
 export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
   const [profile, setProfile] = useState<Draft>(defaults[role]);
+  const [setup, setSetup] = useState(false);
+  const [contactSaved, setContactSaved] = useState(false);
+  const [access, setAccess] = useState<{ linked: boolean; patient: { primaryNurseName?: string | null } | null } | null>(null);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -34,10 +37,12 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
+    setSetup(new URLSearchParams(window.location.search).get("setup") === "1");
     fetch("/api/profile", { cache: "no-store" })
       .then(async (response) => response.ok ? response.json() as Promise<ProfileItem | null> : null)
       .then((data) => {
         if (!data) return;
+        setContactSaved(Boolean(data.name.trim() && data.phone?.trim()));
         setProfile({
           role: data.role,
           name: data.name,
@@ -65,6 +70,7 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
       });
       const data = await response.json() as ProfileItem & { error?: string };
       if (!response.ok) throw new Error(data.error ?? "资料保存失败");
+      setContactSaved(Boolean(data.name.trim() && data.phone?.trim()));
       setMessage("资料已保存");
       setEditing(false);
     } catch (cause) {
@@ -110,6 +116,13 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
     }
   }
 
+  const steps = [
+    { label: "完善联系方式", done: contactSaved, href: "#contact", hint: "在基本资料中填写姓名和电话并保存" },
+    { label: "创建或关联患者档案", done: access?.linked, href: "#patient-access", hint: "自助建档或使用护士提供的关联码" },
+    { label: "绑定主管护士", done: Boolean(access?.patient?.primaryNurseName), href: "#patient-access", hint: "建档后可输入归属码、连接设备或开始首次记录" },
+  ];
+  const currentStep = steps.findIndex(step => !step.done);
+
   return (
     <main className="rehab-grid min-h-screen px-4 pb-32 pt-5 text-slate-950 md:px-10 md:pb-10">
       <section className="mx-auto max-w-5xl space-y-5">
@@ -130,8 +143,27 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
 
         {message ? <p className="flex items-center gap-2 rounded-lg border border-[rgba(47,125,92,0.20)] bg-[var(--success-soft)] px-3.5 py-2.5 text-[0.8125rem] font-medium leading-5 text-emerald-800"><CheckCircle2 className="size-4 shrink-0" />{message}</p> : null}
 
-        <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
+        {role === "family" && (setup || access?.linked === false) && (
           <Card className="bg-white/95">
+            <CardHeader><CardTitle>康复入门 · {steps.filter(step => step.done).length}/3 已完成</CardTitle></CardHeader>
+            <CardContent>
+              <ol className="grid gap-3 md:grid-cols-3">
+                {steps.map((step, index) => (
+                  <li key={step.label}>
+                    <a href={step.href} className="block h-full rounded-lg border border-slate-200 p-3 text-sm hover:bg-emerald-50 aria-[current=step]:border-emerald-600" aria-current={index === currentStep ? "step" : undefined}>
+                      <span className="font-semibold">{index + 1}. {step.label}</span>
+                      <span className="ml-2 text-xs text-emerald-800">{step.done ? "已完成" : index === currentStep ? "当前步骤" : "待完成"}</span>
+                      <span className="mt-1 block text-xs leading-5 text-slate-600">{step.hint}</span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </CardContent>
+          </Card>
+        )}
+
+        <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
+          <Card id="contact" className="scroll-mt-6 bg-white/95">
             <CardHeader className="flex-row items-center justify-between">
               <CardTitle className="flex items-center gap-2"><UserRound className="size-6 text-emerald-700" />基本资料</CardTitle>
               <Button variant={editing ? "secondary" : "outline"} onClick={() => setEditing((value) => !value)}>{editing ? "取消" : "编辑"}</Button>
@@ -181,7 +213,7 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
         </div>
 
         {role === "family" ? <PatientMedicalRecord role="family" /> : null}
-        <PatientAccessManager role={role} />
+        <PatientAccessManager role={role} onAccess={setAccess} />
         <AccountRights />
         <LegalLinks newTab />
       </section>

@@ -504,14 +504,15 @@ export function addDemoAppointment(input: AppointmentInput) {
   return appointment;
 }
 
-export function updateDemoAppointment(id: string, input: AppointmentUpdateInput) {
+export function updateDemoAppointment(id: string, input: AppointmentUpdateInput, patientId?: string) {
   const state = getState();
   const appointment = state.appointments.find((item) => item.id === id);
 
-  if (!appointment) {
+  if (!appointment || (patientId !== undefined && appointment.patientId !== patientId)) {
     return null;
   }
 
+  if (appointment.status !== "PENDING") return "conflict";
   Object.assign(appointment, input, { updatedAt: new Date().toISOString() });
   return appointment;
 }

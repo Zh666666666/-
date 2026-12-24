@@ -26,9 +26,15 @@ test("limits gateway tokens to the hardware ingestion workflow", () => {
   assert.equal(gatewayCanAccess("/api/alerts/alert-1", "PATCH"), false);
 });
 
+test("appointment transitions are authorized in the authenticated handler", () => {
+  const path = "/api/appointments/appointment-1";
+  assert.equal(isPublicApi(path), false);
+  assert.equal(gatewayCanAccess(path, "PATCH"), false);
+  for (const role of ["family", "nurse"] as const) assert.equal(roleCanAccessApi(role, path, "PATCH"), true);
+});
+
 test("enforces nurse-only clinical mutations", () => {
   assert.equal(roleCanAccessApi("family", "/api/alerts/alert-1", "PATCH"), false);
-  assert.equal(roleCanAccessApi("family", "/api/appointments/appointment-1", "PATCH"), false);
   assert.equal(roleCanAccessApi("family", "/api/nursing-records", "POST"), false);
   assert.equal(roleCanAccessApi("nurse", "/api/nursing-records", "POST"), true);
   assert.equal(roleCanAccessApi("family", "/api/nursing-records/record-1", "PATCH"), true);

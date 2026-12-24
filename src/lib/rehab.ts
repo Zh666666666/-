@@ -18,7 +18,7 @@ export type AiAnalysisItem = {
   createdAt: string;
 };
 
-export type AppointmentStatus = "PENDING" | "CONFIRMED" | "REJECTED";
+export type AppointmentStatus = "PENDING" | "CONFIRMED" | "REJECTED" | "CANCELLED";
 
 export type AppointmentItem = {
   id: string;

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Clipboard, FilePlus2, Link2, Link2Off, RefreshCw, ShieldCheck, TicketCheck, UserPlus } from "lucide-react";
 
@@ -49,11 +50,13 @@ async function requestPatientAccess(body: object) {
   return data;
 }
 
-export function PatientAccessManager({ role }: { role: UserRole }) {
-  return role === "family" ? <FamilyPatientAccess /> : <NursePatientAccess />;
+type FamilyAccessProps = { onAccess?: (access: FamilyAccess) => void };
+
+export function PatientAccessManager({ role, onAccess }: { role: UserRole } & FamilyAccessProps) {
+  return role === "family" ? <FamilyPatientAccess onAccess={onAccess} /> : <NursePatientAccess />;
 }
 
-function FamilyPatientAccess() {
+function FamilyPatientAccess({ onAccess }: FamilyAccessProps) {
   const [access, setAccess] = useState<FamilyAccess | null>(null);
   const [mode, setMode] = useState<"create" | "code">("create");
   const [busy, setBusy] = useState(false);
@@ -76,7 +79,8 @@ function FamilyPatientAccess() {
     if (!response.ok) throw new Error(data.error ?? "无法读取康复档案状态。");
     if (data.role !== "family") throw new Error("账号角色已变化，请刷新页面后重试。");
     setAccess(data);
-  }, []);
+    onAccess?.(data);
+  }, [onAccess]);
 
   useEffect(() => {
     load().catch((cause) => setError(cause instanceof Error ? cause.message : "无法读取康复档案状态。"));
@@ -97,11 +101,12 @@ function FamilyPatientAccess() {
   }
 
   if (!access) {
+    if (error) return <Notice tone="error">{error}</Notice>;
     return <Card className="bg-white/95"><CardContent className="flex min-h-32 items-center justify-center gap-2 text-sm text-slate-600"><RefreshCw className="size-4 animate-spin" />正在读取康复档案</CardContent></Card>;
   }
 
   return (
-    <Card className="bg-white/95">
+    <Card id="patient-access" className="scroll-mt-6 bg-white/95">
       <CardHeader className="gap-2">
         <Badge variant={access.linked ? "success" : "warning"} className="w-fit gap-2">
           {access.linked ? <ShieldCheck className="size-4" /> : <Link2 className="size-4" />}
@@ -118,6 +123,10 @@ function FamilyPatientAccess() {
 
         {access.linked && access.patient ? (
           <>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild><Link href="/family/devices">前往设备连接</Link></Button>
+              <Button asChild variant="outline"><Link href="/family#record">返回首页开始记录</Link></Button>
+            </div>
             <div className="grid gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 sm:grid-cols-4">
               <Data label="患者姓名" value={access.patient.name} />
               <Data label="年龄" value={`${access.patient.age} 岁`} />

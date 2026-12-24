@@ -24,7 +24,7 @@ async function readJson<T>(path: string): Promise<T> {
 }
 
 function statusLabel(status: AppointmentStatus) {
-  return status === "PENDING" ? "待确认" : status === "CONFIRMED" ? "已确认" : "已拒绝";
+  return status === "PENDING" ? "待确认" : status === "CONFIRMED" ? "已确认" : status === "CANCELLED" ? "已取消" : "已拒绝";
 }
 
 const appointmentCareSteps = [
@@ -88,6 +88,7 @@ export default function AppointmentsPage() {
   const [profileFailed, setProfileFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [listFailed, setListFailed] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
   const [syncMode, setSyncMode] = useState<"realtime" | "polling" | "connecting">("connecting");
@@ -173,6 +174,31 @@ export default function AppointmentsPage() {
       setNotice({ tone: "error", message: "预约提交失败，请稍后重试。" });
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function cancelAppointment(appointment: AppointmentItem) {
+    const time = new Date(appointment.expectedTime).toLocaleString("zh-CN");
+    if (!window.confirm(`确认取消 ${time} 的上门护理预约？取消后如有需要，请重新预约。`)) return;
+    setCancelling(true);
+    setNotice(null);
+    try {
+      const response = await fetch(`/api/appointments/${appointment.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "CANCELLED" }),
+      });
+      if (response.ok) {
+        setAppointments(rows => rows.map(row => row.id === appointment.id ? { ...row, status: "CANCELLED" } : row));
+        setNotice({ tone: "success", message: "预约已取消。" });
+      } else if (response.status === 409) {
+        setNotice({ tone: "error", message: "预约已处理，无法取消，请查看最新状态。" });
+      } else throw new Error();
+    } catch {
+      setNotice({ tone: "error", message: "取消失败，请核对预约状态后重试。" });
+    } finally {
+      await loadAppointments();
+      setCancelling(false);
     }
   }
 
@@ -277,7 +303,9 @@ export default function AppointmentsPage() {
                   {appointment.responseNote ? <p className="mt-2 rounded-2xl bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-900">护士回复：{appointment.responseNote}</p> : null}
                   {appointment.scheduledTime ? <p className="mt-2 text-sm font-semibold text-emerald-700">安排时间（本地时间）：{new Date(appointment.scheduledTime).toLocaleString("zh-CN")}</p> : null}
                 </div>
-                {role === "nurse" && appointment.status === "PENDING" ? (
+                {role === "family" && appointment.status === "PENDING" ? (
+                  <Button variant="outline" disabled={cancelling} onClick={() => cancelAppointment(appointment)}>取消预约</Button>
+                ) : role === "nurse" && appointment.status === "PENDING" ? (
                   <div className="flex flex-col gap-2 sm:flex-row md:flex-col">
                     <AppointmentManageDialog appointment={appointment} onSubmit={updateAppointment} />
                   </div>

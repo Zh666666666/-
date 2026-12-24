@@ -140,6 +140,7 @@ enum AppointmentStatus {
   PENDING
   CONFIRMED
   REJECTED
+  CANCELLED
 }
 
 model Profile {

@@ -26,14 +26,8 @@ type SensorLiveSummary = {
 };
 const isClientDemoMode = process.env.NEXT_PUBLIC_APP_MODE === "demo";
 
-async function fetchDashboard() {
-  const response = await fetch("/api/dashboard", { cache: "no-store" });
-
-  if (!response.ok) {
-    throw new Error("Dashboard request failed");
-  }
-
-  return (await response.json()) as DashboardData;
+function accessDenied(response: Response) {
+  return response.status === 401 || response.status === 403;
 }
 
 const familyWorkspaces: Array<{ value: FamilyWorkspace; label: string; helper: string; icon: typeof Activity }> = [
@@ -91,7 +85,34 @@ const panelClass = "rounded-xl border border-[var(--hairline)] bg-white text-[#1
 const quietPanelClass = "rounded-lg border border-[var(--hairline)] bg-[var(--surface-2)]";
 const darkPanelClass = "panel-ink grain rounded-xl border border-white/8 text-white shadow-e3 [&>*]:relative [&>*]:z-10";
 
+type AccessFailure = "expired" | "unlinked";
+
 export default function FamilyPage() {
+  const [failure, setFailure] = useState<AccessFailure | null>(null);
+
+  // Unmount all patient state, including form drafts and pending request callbacks.
+  if (!failure) return <FamilyDashboard onFailure={setFailure} />;
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      {failure === "expired" ? (
+        <Card role="alert">
+          <CardHeader><CardTitle>登录已失效，请重新登录</CardTitle></CardHeader>
+          <CardContent><Button asChild><a href="/login">重新登录</a></Button></CardContent>
+        </Card>
+      ) : (
+        <section className="flex flex-col gap-4 rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-e2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="flex items-center gap-2 font-semibold text-amber-900"><UserPlus className="size-5" />还差一步即可开始使用</p>
+            <p className="mt-1 text-sm leading-6 text-amber-800">创建家人的康复档案，或输入护士提供的一次性关联码。系统不会自动关联陌生患者。</p>
+          </div>
+          <Button asChild className="shrink-0"><Link href="/family/profile?setup=1">建立康复档案<ChevronRight className="size-4" /></Link></Button>
+        </section>
+      )}
+    </main>
+  );
+}
+
+function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) => void }) {
   const [patient, setPatient] = useState<PatientSummary | null>(null);
   const [latestRecord, setLatestRecord] = useState<KneeDataPoint | null>(null);
   const [recentRecords, setRecentRecords] = useState<KneeDataPoint[]>([]);
@@ -104,84 +125,63 @@ export default function FamilyPage() {
   const [dailyCheckIn, setDailyCheckIn] = useState(false);
   const [activeWorkspace, setActiveWorkspace] = useState<FamilyWorkspace>("today");
   const [error, setError] = useState<string | null>(null);
-  const [needsSetup, setNeedsSetup] = useState(false);
+  const activePatientId = patient?.id;
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function boot() {
-      try {
-        const dashboard = await fetchDashboard();
-        const firstPatient = dashboard.patients[0];
-
-        if (cancelled) {
-          return;
-        }
-
-        if (!firstPatient) {
-          setNeedsSetup(true);
-          return;
-        }
-
-        setNeedsSetup(false);
-        setPatient(firstPatient);
-        setRecentRecords(dashboard.records.filter((record) => record.patientId === firstPatient.id).slice(-5).reverse());
-        setAiAnalyses(dashboard.aiAnalyses.filter((analysis) => analysis.patientId === firstPatient.id));
-        setAlerts(dashboard.alerts.filter((alert) => alert.patientId === firstPatient.id));
-        setNursingRecords(dashboard.nursingRecords.filter((record) => record.patientId === firstPatient.id));
-      } catch {
-        if (!cancelled) {
-          setError("无法读取患者信息，请确认服务已启动。 ");
-        }
-      }
-    }
-
-    boot();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!patient) {
-      return;
-    }
-
-    const patientId = patient.id;
+    if (window.location.hash === "#record") setActiveWorkspace("data");
+    const controller = new AbortController();
+    const { signal } = controller;
+    let pending = false;
+    let currentId: string | undefined;
 
     async function refreshSharedData() {
-      const dashboard = await fetchDashboard();
-      const currentPatient = dashboard.patients.find((item) => item.id === patientId) ?? dashboard.patients[0] ?? null;
-
-      if (currentPatient) {
-        setPatient(currentPatient);
-        setRecentRecords(dashboard.records.filter((record) => record.patientId === currentPatient.id).slice(-5).reverse());
-        setAiAnalyses(dashboard.aiAnalyses.filter((analysis) => analysis.patientId === currentPatient.id));
-        setAlerts(dashboard.alerts.filter((alert) => alert.patientId === currentPatient.id));
-        setNursingRecords(dashboard.nursingRecords.filter((record) => record.patientId === currentPatient.id));
+      if (pending || signal.aborted) return;
+      pending = true;
+      try {
+        const response = await fetch("/api/dashboard", { cache: "no-store", signal });
+        if (signal.aborted) return;
+        if (accessDenied(response)) return onFailure("expired");
+        if (!response.ok) throw new Error("Dashboard request failed");
+        const dashboard = await response.json() as DashboardData;
+        if (signal.aborted) return;
+        const current = dashboard.patients.find(item => item.id === currentId) ?? dashboard.patients[0];
+        if (!current) return onFailure("unlinked");
+        if (currentId && currentId !== current.id) {
+          setSensorLive(null);
+          setLatestRecord(null);
+          setDailyCheckIn(false);
+          setUploadState("idle");
+        }
+        currentId = current.id;
+        setPatient(current);
+        setRecentRecords(dashboard.records.filter(record => record.patientId === current.id).slice(-5).reverse());
+        setAiAnalyses(dashboard.aiAnalyses.filter(item => item.patientId === current.id));
+        setAlerts(dashboard.alerts.filter(item => item.patientId === current.id));
+        setNursingRecords(dashboard.nursingRecords.filter(item => item.patientId === current.id));
+        setError(null);
+      } catch {
+        if (!signal.aborted) setError("无法读取患者信息，请确认服务已启动。 ");
+      } finally {
+        pending = false;
       }
     }
 
-    if (!supabase) {
-      const timer = window.setInterval(refreshSharedData, 3500);
-      return () => window.clearInterval(timer);
-    }
-
-    const channel = subscribeToSharedTables("family-shared-data", refreshSharedData);
-
+    void refreshSharedData();
+    const channel = supabase ? subscribeToSharedTables("family-shared-data", refreshSharedData) : null;
+    const timer = window.setInterval(refreshSharedData, supabase ? 30000 : 3500);
     return () => {
+      controller.abort();
+      window.clearInterval(timer);
       removeRealtimeChannel(channel);
     };
-  }, [patient]);
+  }, [onFailure]);
 
-  const activePatientId = patient?.id;
   useEffect(() => {
     if (!activePatientId) return;
     const patientId = activePatientId;
     const controller = new AbortController();
     let pending = false;
-    let eventSource: EventSource | null = null;
+    let reconnect: number | undefined;
 
     async function refreshSensorLive() {
       if (pending || controller.signal.aborted) return;
@@ -190,6 +190,7 @@ export default function FamilyPage() {
         const response = await fetch(`/api/sensor-samples?patientId=${encodeURIComponent(patientId)}&limit=20`, {
           cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]),
         });
+        if (!controller.signal.aborted && accessDenied(response)) return onFailure("expired");
         const data = response.ok ? await response.json() as SensorLiveSummary : null;
         if (!controller.signal.aborted) {
           setSensorLive(data);
@@ -202,9 +203,34 @@ export default function FamilyPage() {
       }
     }
 
+    // Native EventSource hides the HTTP status of a refused subscription.
+    async function listen() {
+      const { signal } = controller;
+      try {
+        const response = await fetch(`/api/sensor-samples/stream?patientId=${encodeURIComponent(patientId)}`, {
+          cache: "no-store", signal, headers: { Accept: "text/event-stream" },
+        });
+        if (signal.aborted) return;
+        if (accessDenied(response)) return onFailure("expired");
+        if (response.ok && response.body) {
+          const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+          let buffer = "";
+          while (!signal.aborted) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const events = (buffer + value).split("\n\n");
+            buffer = events.pop() ?? "";
+            if (events.some(event => event.startsWith("event: sample\n"))) void refreshSensorLive();
+          }
+        }
+      } catch {
+        // Polling remains active while reconnecting.
+      }
+      if (!signal.aborted) reconnect = window.setTimeout(listen, 3000);
+    }
+
     void refreshSensorLive();
-    eventSource = new EventSource(`/api/sensor-samples/stream?patientId=${encodeURIComponent(patientId)}`);
-    eventSource.addEventListener("sample", () => void refreshSensorLive());
+    void listen();
     const pollTimer = window.setInterval(() => void refreshSensorLive(), 1000);
     const clockTimer = window.setInterval(() => setSensorNow(Date.now()), 500);
 
@@ -212,17 +238,17 @@ export default function FamilyPage() {
       window.clearInterval(pollTimer);
       window.clearInterval(clockTimer);
       controller.abort();
-      eventSource?.close();
+      window.clearTimeout(reconnect);
     };
-  }, [activePatientId]);
+  }, [activePatientId, onFailure]);
 
   useEffect(() => {
-    if (!patient || !isClientDemoMode) {
+    if (!activePatientId || !isClientDemoMode) {
       return;
     }
 
     let stopped = false;
-    const patientId = patient.id;
+    const patientId = activePatientId;
 
     async function upload() {
       const record = createDemoRecord(patientId);
@@ -236,6 +262,7 @@ export default function FamilyPage() {
           body: JSON.stringify(record),
         });
 
+        if (!stopped && accessDenied(response)) return onFailure("expired");
         if (!response.ok) {
           throw new Error("Upload failed");
         }
@@ -262,7 +289,7 @@ export default function FamilyPage() {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [patient]);
+  }, [activePatientId, onFailure]);
 
   const latestHardwareSample = sensorLive?.latest?.patientId === activePatientId ? sensorLive?.latest : null;
   const thigh = sensorLive?.latestByPlacement?.THIGH;
@@ -354,15 +381,7 @@ export default function FamilyPage() {
           </div>
         </header>
 
-        {needsSetup ? (
-          <section className="flex flex-col gap-4 rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-e2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="flex items-center gap-2 font-semibold text-amber-900"><UserPlus className="size-5" />还差一步即可开始使用</p>
-              <p className="mt-1 text-sm leading-6 text-amber-800">创建家人的康复档案，或输入护士提供的一次性关联码。系统不会自动关联陌生患者。</p>
-            </div>
-            <Button asChild className="shrink-0"><Link href="/family/profile?setup=1">建立康复档案<ChevronRight className="size-4" /></Link></Button>
-          </section>
-        ) : null}
+
 
         {/* ---------- 工作区切换：分段控件，轻量贴顶 ---------- */}
         <nav className="family-view-enter sticky top-0 z-30 -mx-3 bg-[var(--canvas)]/92 px-3 py-0.5 backdrop-blur-md md:-mx-1 md:py-2 md:px-1">

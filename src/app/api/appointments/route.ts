@@ -4,6 +4,7 @@ import { z } from "zod";
 import { addDemoAppointment, getDemoAppointments } from "@/lib/demo-store";
 import { runtimeUnavailableResponse } from "@/lib/api-runtime";
 import { isDemoMode } from "@/lib/env";
+import type { AppointmentStatus } from "@/lib/rehab";
 import { prisma } from "@/lib/prisma";
 import { getDataAccessContext } from "@/lib/server-access";
 import { accessiblePatientIds, canAccessPatient } from "@/lib/access-control";
@@ -29,7 +30,7 @@ function serializeAppointment(appointment: {
   patientPhone: string | null;
   expectedTime: Date;
   description: string;
-  status: "PENDING" | "CONFIRMED" | "REJECTED";
+  status: AppointmentStatus;
   nurseName: string | null;
   scheduledTime: Date | null;
   responseNote: string | null;

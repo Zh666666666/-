@@ -39,10 +39,6 @@ export function roleCanAccessApi(role: UserRole, pathname: string, method: strin
     return role === "nurse";
   }
 
-  if (normalizedMethod === "PATCH" && pathname.startsWith("/api/appointments/")) {
-    return role === "nurse";
-  }
-
   if (normalizedMethod === "POST" && pathname === "/api/nursing-records") {
     return role === "nurse";
   }
