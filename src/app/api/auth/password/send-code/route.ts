@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { localCredentials, secretsEqual } from "@/lib/local-auth";
-import { createRateLimiter } from "@/lib/rate-limit";
+import { createSharedRateLimiter } from "@/lib/rate-limit";
 import { canResetAccount, generateVerificationCode, hashVerificationCode, registrationConfiguration } from "@/lib/registration-auth";
 import { sendVerificationCode } from "@/lib/registration-email";
 import { prisma } from "@/lib/prisma";
@@ -11,7 +11,7 @@ import { prisma } from "@/lib/prisma";
 export const runtime = "nodejs";
 
 const schema = z.object({ email: z.string().trim().toLowerCase().email().max(254) });
-const requests = createRateLimiter({ windowMs: 60_000, max: 1 });
+const requests = createSharedRateLimiter({ scope: "password:send-code:ip-email", windowMs: 60_000, max: 1 });
 
 export async function POST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
   const client = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim()
     ?? requestHeaders.get("x-real-ip")
     ?? "unknown";
-  if (!requests.check(`${client}:${parsed.data.email}`).allowed) {
+  if (!(await requests.check(`${client}:${parsed.data.email}`)).allowed) {
     return NextResponse.json({ error: "验证码已发送，请 60 秒后再试。" }, { status: 429 });
   }
 

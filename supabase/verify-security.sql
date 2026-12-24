@@ -11,7 +11,8 @@ WITH client_roles AS (
     ('patients'), ('ai_analyses'), ('appointments'), ('knee_data_records'),
     ('nursing_records'), ('alert_logs'), ('devices'), ('device_bindings'),
     ('sensor_sessions'), ('sensor_samples'), ('calibration_records'),
-    ('patient_invitations'), ('patient_access_audits'), ('gateway_credentials')
+    ('patient_invitations'), ('patient_access_audits'), ('gateway_credentials'),
+    ('rate_limit_buckets')
 )
 SELECT 'missing_client_role' AS issue, name::text AS object_name
 FROM (VALUES ('anon'), ('authenticated')) roles(name)

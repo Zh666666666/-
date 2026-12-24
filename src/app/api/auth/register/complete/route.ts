@@ -6,12 +6,12 @@ import { resolveAuthMode } from "@/lib/env";
 import { createLocalSession, localSessionCookie, localSessionMaxAgeSeconds, secretsEqual } from "@/lib/local-auth";
 import { hashPassword, hashVerificationCode, registrationCompletionSchema, registrationConfiguration } from "@/lib/registration-auth";
 import { prisma } from "@/lib/prisma";
-import { createRateLimiter } from "@/lib/rate-limit";
+import { createSharedRateLimiter } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
-const completionsByIp = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30 });
-const completionsByEmail = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
+const completionsByIp = createSharedRateLimiter({ scope: "register:complete:ip", windowMs: 15 * 60 * 1000, max: 30 });
+const completionsByEmail = createSharedRateLimiter({ scope: "register:complete:email", windowMs: 15 * 60 * 1000, max: 10 });
 
 export async function POST(request: Request) {
   if (resolveAuthMode() !== "local") {
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   const client = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim()
     ?? requestHeaders.get("x-real-ip")
     ?? "unknown";
-  if (!completionsByIp.check(client).allowed || !completionsByEmail.check(parsed.data.email).allowed) {
+  if (!(await completionsByIp.check(client)).allowed || !(await completionsByEmail.check(parsed.data.email)).allowed) {
     return NextResponse.json({ error: "注册尝试过多，请稍后再试。" }, { status: 429 });
   }
 
@@ -89,7 +89,7 @@ export async function POST(request: Request) {
   };
   cookieStore.set(localSessionCookie, token, options);
   cookieStore.set(authRoleCookie, "family", options);
-  completionsByEmail.reset(parsed.data.email);
+  await completionsByEmail.reset(parsed.data.email);
 
   return NextResponse.json({ ok: true, role: "family", redirectTo: "/family/profile?setup=1" }, { status: 201 });
 }

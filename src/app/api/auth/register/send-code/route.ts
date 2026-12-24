@@ -2,15 +2,15 @@ import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { resolveAuthMode } from "@/lib/env";
-import { createRateLimiter } from "@/lib/rate-limit";
+import { createSharedRateLimiter } from "@/lib/rate-limit";
 import { generateVerificationCode, hashVerificationCode, registrationConfiguration, registrationEmailSchema } from "@/lib/registration-auth";
 import { sendRegistrationCode } from "@/lib/registration-email";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-const requestsByIp = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
-const requestsByEmail = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 3 });
+const requestsByIp = createSharedRateLimiter({ scope: "register:send-code:ip", windowMs: 15 * 60 * 1000, max: 10 });
+const requestsByEmail = createSharedRateLimiter({ scope: "register:send-code:email", windowMs: 15 * 60 * 1000, max: 3 });
 
 export async function POST(request: Request) {
   if (resolveAuthMode() !== "local") {
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   const client = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim()
     ?? requestHeaders.get("x-real-ip")
     ?? "unknown";
-  if (!requestsByIp.check(client).allowed || !requestsByEmail.check(parsed.data.email).allowed) {
+  if (!(await requestsByIp.check(client)).allowed || !(await requestsByEmail.check(parsed.data.email)).allowed) {
     return NextResponse.json({ error: "发送过于频繁，请稍后再试。" }, { status: 429 });
   }
 

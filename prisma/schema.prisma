@@ -168,6 +168,15 @@ model Profile {
   @@map("profiles")
 }
 
+model RateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime @map("reset_at")
+
+  @@index([resetAt])
+  @@map("rate_limit_buckets")
+}
+
 model AuthAccount {
   id           String        @id @default(cuid())
   email        String        @unique
