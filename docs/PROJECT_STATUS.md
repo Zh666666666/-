@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：修复产品上线审计第 1 批患者安全与业务 P0 缺陷：1）`src/lib/data.ts` 与 `demo-store.ts` 改为全量返回未解决预警（按严重度与时间倒序）再合并最近 12 条已解决记录，彻底消除高危预警被 `take: 12` 顶掉的隐患；2）`nurse/page.tsx` 与 `training-history.tsx` 区分加载中/失败（含重试）/空数据，消除断网误报“康复数据稳定”，并按患者 ID 隔离 SOAP 护理草稿；3）`appointments/page.tsx` 与 `/api/appointments` 移除硬编码示例患者和假症状、改用真实授权资料填充，修复 `datetime-local` 本地时间格式化消除 8 小时 UTC 时差，增加未来时间与电话格式校验；新增 4 项单测纳入回归。
+
 2026-12-24：实现基于 PostgreSQL 的多实例共享原子限流（新增 `RateLimitBucket` 模型与迁移 `20261224010000_shared_rate_limit_buckets`，键名 SHA-256 哈希防明文落库，Demo 自动回退内存），接入全部 5 条公开认证接口（含为 `password/reset` 补齐按 IP/邮箱限流），同步覆盖 `supabase/verify-security.sql` 安全审计，新增 PGlite 多实例 40 并发不超发测试。
 
 2026-12-24：完成移动端信息架构瘦身与交互动效升级（[globals.css]、[button.tsx]、[card.tsx]、[role-navigation.tsx]、[family/page.tsx]、[nurse/page.tsx]、[sensor-live/page.tsx]）：新增面板入场动效、卡片悬停青蓝光晕、按钮弹性按压与流光、毛玻璃悬浮底部导航；手机端消除家属端重复 KPI 与护士端冗余顶栏按钮，首屏直接露出核心状态、行动建议、患者列表与动作计数。
@@ -241,6 +243,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-24：第 1 批 P0 修复后 `tsc --noEmit`、`npm test`（157/157）、`npm run lint`（0 警告）、`npm run build` 与 Playwright 双视口回归全部通过。未部署生产。
 
 2026-12-24：共享限流变更后 `npm run db:generate`、`tsc --noEmit`、`npm test`（153/153）、`npm run test:ops`、`npm run lint`、`npm run build` 全部通过；待云端 PostgreSQL 16 CI 验收新迁移。未部署生产。
 
@@ -491,6 +495,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 与 Codex（GPT-6.3 Astra Medium）完成产品上线成熟度审计并修复第 1 批 P0（防预警遗漏、失败态纠偏、SOAP 草稿隔离、预约去假数据与修复 8 小时时区差），独立核验枚举序、单测 157/157、lint 与 build 全通。
 
 2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）实现 PostgreSQL 原子共享限流并接入 5 条认证路由，独立审查 `npm run test:ops` 补齐 `supabase/verify-security.sql` 表覆盖，全部本地门禁通过。
 

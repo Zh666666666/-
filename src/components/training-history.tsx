@@ -37,14 +37,27 @@ const labels = {
 export function TrainingHistory({ role }: { role: "family" | "nurse" }) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [professional, setProfessional] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<"loading" | "failed" | "ready">("loading");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    fetch("/api/sensor-sessions", { cache: "no-store" })
-      .then((response) => response.json())
-      .then((data) => setSessions(Array.isArray(data) ? data : []))
-      .finally(() => setLoading(false));
-  }, []);
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch("/api/sensor-sessions", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("Training history unavailable");
+        const data = await response.json();
+        if (!Array.isArray(data)) throw new Error("Invalid training history");
+        if (controller.signal.aborted) return;
+        setSessions(data);
+        setStatus("ready");
+      } catch {
+        if (!controller.signal.aborted) setStatus("failed");
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [attempt]);
 
   return (
     <main className="rehab-grid min-h-screen px-4 pb-28 pt-5 text-[#12211c] md:px-10">
@@ -61,8 +74,14 @@ export function TrainingHistory({ role }: { role: "family" | "nurse" }) {
           </div>
         </header>
 
-        {loading ? <p className="bg-white p-8 text-center text-slate-500">正在读取训练记录...</p> : null}
-        {!loading && sessions.length === 0 ? <div className="bg-white p-10 text-center"><Activity className="mx-auto size-9 text-slate-400" /><p className="mt-3 font-medium">还没有已结束的训练</p></div> : null}
+        {status === "loading" ? <p role="status" className="bg-white p-8 text-center text-slate-500">正在读取训练记录...</p> : null}
+        {status === "failed" && (
+          <div role="alert" className="space-y-3 bg-white p-8 text-center">
+            <p>训练记录加载失败，请重试。</p>
+            <Button onClick={() => { setStatus("loading"); setAttempt(value => value + 1); }}>重试</Button>
+          </div>
+        )}
+        {status === "ready" && sessions.length === 0 ? <div className="bg-white p-10 text-center"><Activity className="mx-auto size-9 text-slate-400" /><p className="mt-3 font-medium">还没有已结束的训练</p></div> : null}
 
         <div className="grid gap-4">
           {sessions.map((session) => {

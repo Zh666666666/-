@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useState } from "react";
+import { toDatetimeLocal } from "@/lib/appointment-time";
+import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -97,7 +98,11 @@ async function fetchDashboard() {
     throw new Error("Dashboard request failed");
   }
 
-  return (await response.json()) as DashboardData;
+  const data = await response.json();
+  if (![data?.patients, data?.records, data?.alerts, data?.nursingRecords, data?.aiAnalyses].every(Array.isArray)) {
+    throw new Error("Invalid dashboard response");
+  }
+  return data as DashboardData;
 }
 
 function latestRecordFor(records: KneeDataPoint[], patientId: string) {
@@ -116,17 +121,8 @@ function riskVariant(level: PatientSummary["riskLevel"]) {
   return "success" as const;
 }
 
-function severityScore(severity: AlertItem["severity"]) {
-  return severity === "CRITICAL" ? 4 : severity === "HIGH" ? 3 : severity === "MEDIUM" ? 2 : 1;
-}
-
-function datetimeLocalValue(date: Date) {
-  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return localDate.toISOString().slice(0, 16);
-}
-
 function defaultExpectedTime() {
-  return datetimeLocalValue(new Date(Date.now() + 24 * 60 * 60_000));
+  return toDatetimeLocal(new Date(Date.now() + 24 * 60 * 60_000));
 }
 
 const commonNursingDiagnoses = [
@@ -425,45 +421,53 @@ export default function NursePage() {
   const [aiState, setAiState] = useState<AiState>({ running: false, error: null });
   const [chartReady, setChartReady] = useState(false);
   const [recordFilter, setRecordFilter] = useState("ALL");
-  const [soapDraft, setSoapDraft] = useState<SoapDraft>(() => emptySoapDraft());
+  const [soapByPatient, setSoapByPatient] = useState<Record<string, { draft: SoapDraft; saving: boolean; message: string | null }>>({});
+  const soap = selectedPatientId ? soapByPatient[selectedPatientId] : undefined;
+  const soapDraft = soap?.draft ?? emptySoapDraft();
+
+  function updateSoap(changes: { draft?: SetStateAction<SoapDraft>; saving?: boolean; message?: string | null }) {
+    if (!selectedPatientId) return;
+    setSoapByPatient(previous => {
+      const current = previous[selectedPatientId] ?? { draft: emptySoapDraft(), saving: false, message: null };
+      const draft = typeof changes.draft === "function" ? changes.draft(current.draft) : changes.draft ?? current.draft;
+      return { ...previous, [selectedPatientId]: { ...current, ...changes, draft } };
+    });
+  }
   const [activeWorkspace, setActiveWorkspace] = useState<NurseWorkspace>("overview");
-  const [soapSaving, setSoapSaving] = useState(false);
-  const [soapMessage, setSoapMessage] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const pendingRequest = useRef<symbol | null>(null);
 
   async function refreshDashboard() {
-    const nextDashboard = await fetchDashboard();
-    setDashboard(nextDashboard);
-    setSelectedPatientId((current) => current ?? nextDashboard.patients[0]?.id ?? null);
+    const id = Symbol();
+    pendingRequest.current = id;
+    try {
+      const nextDashboard = await fetchDashboard();
+      if (id !== pendingRequest.current) return;
+      setDashboard(nextDashboard);
+      setSelectedPatientId(current => nextDashboard.patients.some(patient => patient.id === current)
+        ? current : nextDashboard.patients[0]?.id ?? null);
+      setLoadFailed(false);
+    } catch {
+      if (id === pendingRequest.current) setLoadFailed(true);
+    } finally {
+      if (id === pendingRequest.current) pendingRequest.current = null;
+    }
   }
 
   useEffect(() => {
     setChartReady(true);
+    refreshDashboard();
+    return () => { pendingRequest.current = null; };
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      try {
-        await refreshDashboard();
-      } catch {
-        if (!cancelled) {
-          setSyncState("polling");
-        }
-      }
+    function pollDashboard() {
+      if (!pendingRequest.current) refreshDashboard();
     }
 
-    load();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!supabase) {
       setSyncState("polling");
-      const timer = window.setInterval(refreshDashboard, 3500);
+      const timer = window.setInterval(pollDashboard, 3500);
       return () => window.clearInterval(timer);
     }
 
@@ -471,7 +475,7 @@ export default function NursePage() {
     const channel = subscribeToSharedTables("nurse-dashboard", refreshDashboard, undefined, (status) => {
       setSyncState(status === "SUBSCRIBED" ? "realtime" : "connecting");
     });
-    const fallbackTimer = window.setInterval(refreshDashboard, 12000);
+    const fallbackTimer = window.setInterval(pollDashboard, 12000);
 
     return () => {
       window.clearInterval(fallbackTimer);
@@ -557,12 +561,11 @@ export default function NursePage() {
 
   async function createSoapRecord() {
     if (!selectedPatientId || !soapDraft.guidance.trim()) {
-      setSoapMessage("请选择患者并填写护理指导摘要。");
+      updateSoap({ message: "请选择患者并填写护理指导摘要。" });
       return;
     }
 
-    setSoapSaving(true);
-    setSoapMessage(null);
+    updateSoap({ saving: true, message: null });
 
     try {
       const response = await fetch("/api/nursing-records", {
@@ -588,13 +591,12 @@ export default function NursePage() {
         throw new Error("Create SOAP record failed");
       }
 
-      setSoapDraft(emptySoapDraft());
-      setSoapMessage("SOAP 护理记录已保存并同步。");
+      updateSoap({ draft: emptySoapDraft(), message: "SOAP 护理记录已保存并同步。" });
       await refreshDashboard();
     } catch {
-      setSoapMessage("SOAP 护理记录保存失败，请稍后重试。");
+      updateSoap({ message: "SOAP 护理记录保存失败，请稍后重试。" });
     } finally {
-      setSoapSaving(false);
+      updateSoap({ saving: false });
     }
   }
 
@@ -638,19 +640,26 @@ export default function NursePage() {
   function applySoapTemplate(key: SoapTemplateKey) {
     const template = soapTemplateFor(key, selectedPatient);
     const label = soapTemplateOptions.find((item) => item.key === key)?.label ?? "SOAP 记录";
-    setSoapDraft(template);
-    setSoapMessage(`已生成${label}草稿，可继续编辑并保存。`);
+    updateSoap({ draft: template, message: `已生成${label}草稿，可继续编辑并保存。` });
     setActiveWorkspace("records");
   }
 
-  const patients = dashboard?.patients ?? [];
-  const records = dashboard?.records ?? [];
-  const alerts = dashboard?.alerts.filter((alert) => alert.status !== "RESOLVED").sort((a, b) => severityScore(b.severity) - severityScore(a.severity)) ?? [];
-  const allAlerts = dashboard?.alerts ?? [];
-  const nursingRecords = dashboard?.nursingRecords ?? [];
+  if (loadFailed || !dashboard || dashboard.patients.length === 0) {
+    return (
+      <main className="mx-auto max-w-xl space-y-4 p-8">
+        <h1 className="text-xl font-semibold">护士工作台</h1>
+        <p role={loadFailed ? "alert" : "status"}>
+          {loadFailed ? "看板加载失败，无法确认患者预警状态。" : dashboard ? "暂无可查看的患者数据。" : "正在加载护士看板…"}
+        </p>
+        {(loadFailed || dashboard) && <Button onClick={refreshDashboard}>重试</Button>}
+      </main>
+    );
+  }
+
+  const { patients, records, alerts: allAlerts, nursingRecords, aiAnalyses } = dashboard;
+  const alerts = allAlerts.filter(alert => alert.status !== "RESOLVED");
   const filteredNursingRecords = recordFilter === "ALL" ? nursingRecords : nursingRecords.filter((record) => record.actionType === recordFilter);
-  const aiAnalyses = dashboard?.aiAnalyses ?? [];
-  const selectedPatient = patients.find((patient) => patient.id === selectedPatientId) ?? patients[0] ?? null;
+  const selectedPatient = patients.find((patient) => patient.id === selectedPatientId) ?? null;
   const selectedRecords = selectedPatient ? records.filter((record) => record.patientId === selectedPatient.id).slice(-24) : [];
   const selectedLatest = selectedPatient ? latestRecordFor(records, selectedPatient.id) : null;
   const selectedAnalyses = selectedPatient ? aiAnalyses.filter((analysis) => analysis.patientId === selectedPatient.id) : [];
@@ -1012,10 +1021,10 @@ export default function NursePage() {
                 {alerts.length === 0 ? (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900">
                     <CheckCircle2 className="mb-3 size-7" />
-                    暂无开放预警，患者康复数据稳定。可继续关注家属已读情况和训练依从性。
+                    暂无开放预警。可继续关注家属已读情况和训练依从性。
                   </div>
                 ) : (
-                  alerts.slice(0, 6).map((alert) => {
+                  alerts.map((alert) => {
                     const patient = patients.find((item) => item.id === alert.patientId);
 
                     return (
@@ -1067,7 +1076,7 @@ export default function NursePage() {
                     </button>
                   ))}
                 </div>
-                <SoapRecordDialog selectedPatient={selectedPatient} draft={soapDraft} setDraft={setSoapDraft} saving={soapSaving} message={soapMessage} onSubmit={createSoapRecord} />
+                <SoapRecordDialog selectedPatient={selectedPatient} draft={soapDraft} setDraft={draft => updateSoap({ draft })} saving={soap?.saving ?? false} message={soap?.message ?? null} onSubmit={createSoapRecord} />
                 {filteredNursingRecords.length === 0 ? (
                   <p className="rounded-2xl bg-white/70 p-4 text-[#576860]">暂无匹配护理记录。</p>
                 ) : (
@@ -1401,7 +1410,7 @@ function AlertHandlingDialog({ alert, patient, onSubmit }: { alert: AlertItem; p
               <div>
                 <p className="mb-2 flex items-center gap-2 text-sm font-medium text-slate-700">
                   <CalendarClock className="size-4" />
-                  预约上门时间
+                  预约上门时间（本地时间）
                 </p>
                 <Input type="datetime-local" value={expectedTime} onChange={(event) => setExpectedTime(event.target.value)} />
               </div>

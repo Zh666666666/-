@@ -9,10 +9,16 @@ import { getDataAccessContext } from "@/lib/server-access";
 import { accessiblePatientIds, canAccessPatient } from "@/lib/access-control";
 
 const appointmentSchema = z.object({
-  patientName: z.string().min(1).max(80),
-  patientPhone: z.string().max(30).optional().nullable(),
-  expectedTime: z.string().datetime(),
-  description: z.string().min(1).max(2000),
+  patientName: z.string().trim().min(1).max(80),
+  patientPhone: z.string().trim().max(30)
+    .regex(/^\+?\d+(?:[ -]\d+)*$/)
+    .transform(phone => phone.replace(/[ -]/g, ""))
+    .pipe(z.string().regex(/^\+?\d{7,15}$/))
+    .optional().nullable(),
+  expectedTime: z.string().datetime().refine(value => Date.parse(value) >= Date.now() - 5 * 60_000, {
+    message: "期望时间不能早于当前时间超过 5 分钟。",
+  }),
+  description: z.string().trim().min(1).max(2000),
   patientId: z.string().min(1).max(128).optional().nullable(),
 });
 

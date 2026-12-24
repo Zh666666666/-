@@ -11,13 +11,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { toDatetimeLocal } from "@/lib/appointment-time";
 import type { UserRole } from "@/lib/auth";
 import { subscribeToSharedTables, removeRealtimeChannel } from "@/lib/realtime";
-import type { AppointmentItem, AppointmentStatus } from "@/lib/rehab";
+import type { AppointmentItem, AppointmentStatus, DashboardData, ProfileItem } from "@/lib/rehab";
 import { supabase } from "@/lib/supabase";
 
-function toDatetimeLocal(value: string) {
-  return value.slice(0, 16);
+async function readJson<T>(path: string): Promise<T> {
+  const response = await fetch(path, { cache: "no-store" });
+  if (!response.ok) throw new Error("Request failed");
+  return response.json();
 }
 
 function statusLabel(status: AppointmentStatus) {
@@ -32,14 +35,22 @@ const appointmentCareSteps = [
 
 function AppointmentManageDialog({ appointment, onSubmit }: { appointment: AppointmentItem; onSubmit: (id: string, status: AppointmentStatus, scheduledTime: string | null, responseNote: string) => Promise<void> }) {
   const [status, setStatus] = useState<AppointmentStatus>("CONFIRMED");
-  const [scheduledTime, setScheduledTime] = useState(toDatetimeLocal(new Date(Date.now() + 2 * 60 * 60_000).toISOString()));
+  const [scheduledTime, setScheduledTime] = useState(toDatetimeLocal(new Date(Date.now() + 2 * 60 * 60_000)));
   const [responseNote, setResponseNote] = useState("已安排骨科康复护士上门，请保持电话畅通。我们会先听家属描述，再查看膝关节肿胀、疼痛、步态和训练记录，一起把后续照护节奏定下来。");
   const [saving, setSaving] = useState(false);
 
+  const [error, setError] = useState(false);
+
   async function submit() {
     setSaving(true);
-    await onSubmit(appointment.id, status, scheduledTime, responseNote);
-    setSaving(false);
+    setError(false);
+    try {
+      await onSubmit(appointment.id, status, scheduledTime, responseNote);
+    } catch {
+      setError(true);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -58,9 +69,14 @@ function AppointmentManageDialog({ appointment, onSubmit }: { appointment: Appoi
             <Button variant={status === "CONFIRMED" ? "elder" : "outline"} onClick={() => setStatus("CONFIRMED")}><CheckCircle2 className="size-5" />确认并安排</Button>
             <Button variant={status === "REJECTED" ? "destructive" : "outline"} onClick={() => setStatus("REJECTED")}><XCircle className="size-5" />拒绝预约</Button>
           </div>
-          {status === "CONFIRMED" ? <Input type="datetime-local" value={scheduledTime} onChange={(event) => setScheduledTime(event.target.value)} /> : null}
+          {status === "CONFIRMED" && (
+            <label>安排时间（本地时间）
+              <Input type="datetime-local" value={scheduledTime} onChange={(event) => setScheduledTime(event.target.value)} />
+            </label>
+          )}
+          {error && <StatusNotice tone="error">预约处理失败，请检查安排时间并重试。</StatusNotice>}
           <Textarea value={responseNote} onChange={(event) => setResponseNote(event.target.value)} placeholder="填写护士回复" />
-          <Button size="lg" variant="elder" onClick={submit} disabled={saving}>{saving ? "正在保存" : "保存处理结果"}</Button>
+          <Button size="lg" variant="elder" onClick={submit} disabled={saving || (status === "CONFIRMED" && !scheduledTime)}>{saving ? "正在保存" : "保存处理结果"}</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -68,32 +84,61 @@ function AppointmentManageDialog({ appointment, onSubmit }: { appointment: Appoi
 }
 
 export default function AppointmentsPage() {
-  const [role, setRole] = useState<UserRole>("family");
+  const [role, setRole] = useState<UserRole | null>(null);
+  const [profileFailed, setProfileFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [listFailed, setListFailed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
   const [syncMode, setSyncMode] = useState<"realtime" | "polling" | "connecting">("connecting");
-  const [patientName, setPatientName] = useState("王桂兰");
-  const [patientPhone, setPatientPhone] = useState("13800000001");
-  const [expectedTime, setExpectedTime] = useState(toDatetimeLocal(new Date(Date.now() + 24 * 60 * 60_000).toISOString()));
-  const [description, setDescription] = useState("家人最近训练后膝关节有些肿胀，也担心自己练得不对。希望护士上门评估屈膝角度、疼痛、步态和居家照护方式，并教家属如何陪练更安心。");
+  const [patientName, setPatientName] = useState("");
+  const [patientPhone, setPatientPhone] = useState("");
+  const [expectedTime, setExpectedTime] = useState("");
+  const [description, setDescription] = useState("");
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; message: string } | null>(null);
 
   async function loadAppointments() {
-    const response = await fetch("/api/appointments", { cache: "no-store" });
-    setAppointments(await response.json());
+    try {
+      const data = await readJson<AppointmentItem[]>("/api/appointments");
+      if (!Array.isArray(data)) throw new Error("Invalid appointments");
+      setAppointments(data);
+      setListFailed(false);
+    } catch {
+      setListFailed(true);
+    }
   }
 
   useEffect(() => {
-    async function loadRole() {
-      const response = await fetch("/api/auth/role", { cache: "no-store" });
-      const data = (await response.json()) as { role: UserRole | null };
-      setRole(data.role ?? "family");
+    let cancelled = false;
+    async function loadProfile() {
+      try {
+        const { role } = await readJson<{ role: UserRole | null }>("/api/auth/role");
+        if (role !== "family" && role !== "nurse") throw new Error("Missing role");
+        if (role === "family") {
+          const [dashboard, profile] = await Promise.all([
+            readJson<DashboardData>("/api/dashboard"),
+            readJson<ProfileItem | null>("/api/profile"),
+          ]);
+          const patient = profile?.patientId
+            ? dashboard.patients.find(item => item.id === profile.patientId)
+            : dashboard.patients.length === 1 ? dashboard.patients[0] : null;
+          if (!patient?.name || (profile && profile.role !== "family")) throw new Error("Missing patient");
+          if (cancelled) return;
+          setPatientName(patient.name);
+          setPatientPhone(profile?.phone?.trim() || patient.phone?.trim() || "");
+          setExpectedTime(toDatetimeLocal(new Date(Date.now() + 24 * 60 * 60_000)));
+        }
+        if (!cancelled) setRole(role);
+      } catch {
+        if (!cancelled) setProfileFailed(true);
+      }
     }
-
-    loadRole();
-    loadAppointments();
-  }, []);
+    loadProfile();
+    return () => { cancelled = true; };
+  }, [attempt]);
 
   useEffect(() => {
+    loadAppointments();
     if (!supabase) {
       setSyncMode("polling");
       const timer = window.setInterval(loadAppointments, 3500);
@@ -108,18 +153,26 @@ export default function AppointmentsPage() {
   }, []);
 
   async function submitAppointment() {
-    const response = await fetch("/api/appointments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ patientName, patientPhone, expectedTime: new Date(expectedTime).toISOString(), description }),
-    });
-
-    if (response.ok) {
-      await loadAppointments();
+    setSubmitting(true);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/appointments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ patientName, patientPhone, expectedTime: new Date(expectedTime).toISOString(), description }),
+      });
+      if (response.status === 400) {
+        setNotice({ tone: "error", message: "请检查联系电话（7 至 15 位数字）、期望时间和预约说明。" });
+        return;
+      }
+      if (!response.ok) throw new Error("Appointment submission failed");
       setDescription("");
-      setNotice({ tone: "success", message: "预约已提交，护士端会实时收到。您把担心说出来，就是在帮家人获得更稳妥的照护。" });
-    } else {
+      setNotice({ tone: "success", message: "预约已提交，请等待护士确认。" });
+      await loadAppointments();
+    } catch {
       setNotice({ tone: "error", message: "预约提交失败，请稍后重试。" });
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -135,12 +188,9 @@ export default function AppointmentsPage() {
       }),
     });
 
-    if (response.ok) {
-      await loadAppointments();
-      setNotice({ tone: "success", message: "预约处理结果已保存并同步。" });
-    } else {
-      setNotice({ tone: "error", message: "预约处理失败，请稍后重试。" });
-    }
+    if (!response.ok) throw new Error("Appointment update failed");
+    await loadAppointments();
+    setNotice({ tone: "success", message: "预约处理结果已保存。" });
   }
 
   return (
@@ -150,7 +200,7 @@ export default function AppointmentsPage() {
           <div>
             <Badge variant={syncMode === "realtime" ? "success" : "warning"} className="gap-2 px-3 py-1 text-sm">
               <Radio className="size-4" />
-              {syncMode === "realtime" ? "预约实时同步" : syncMode === "polling" ? "Demo 轮询同步" : "正在连接同步通道"}
+              {syncMode === "realtime" ? "预约实时同步" : syncMode === "polling" ? "定时同步" : "正在连接同步通道"}
             </Badge>
             <h1 className="display-md mt-4 text-2xl md:text-[2rem]">预约上门护理</h1>
             <p className="mt-3 text-base leading-7 text-slate-600 md:text-lg md:leading-8">当家属拿不准疼痛、肿胀、训练动作或照护方式时，可以直接把担心写下来。预约不是打扰，而是让护士更早介入、更稳妥地陪家人恢复。</p>
@@ -161,6 +211,18 @@ export default function AppointmentsPage() {
           </Button>
         </header>
 
+        {profileFailed ? (
+          <div role="alert" className="flex items-center gap-3">
+            <StatusNotice tone="error">无法加载账户或关联患者资料，请确认患者绑定后重试。</StatusNotice>
+            <Button onClick={() => { setProfileFailed(false); setAttempt(value => value + 1); }}>重试</Button>
+          </div>
+        ) : !role && <p role="status">正在加载预约资料…</p>}
+        {listFailed && (
+          <div role="alert" className="flex items-center gap-3">
+            <StatusNotice tone="error">预约列表同步失败，请重试。</StatusNotice>
+            <Button onClick={loadAppointments}>重试</Button>
+          </div>
+        )}
         {notice ? <StatusNotice tone={notice.tone}>{notice.message}</StatusNotice> : null}
 
         {role === "family" ? (
@@ -188,13 +250,15 @@ export default function AppointmentsPage() {
               <CardTitle className="flex items-center gap-3 text-2xl"><CalendarClock className="size-7 text-emerald-700" />提交预约</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
-              <Input value={patientName} onChange={(event) => setPatientName(event.target.value)} placeholder="家人姓名" />
+              <Input value={patientName} readOnly placeholder="家人姓名" />
               <Input value={patientPhone} onChange={(event) => setPatientPhone(event.target.value)} placeholder="家属联系电话" />
-              <Input type="datetime-local" value={expectedTime} onChange={(event) => setExpectedTime(event.target.value)} />
+              <label>期望时间（本地时间）
+                <Input type="datetime-local" value={expectedTime} onChange={(event) => setExpectedTime(event.target.value)} />
+              </label>
               <div className="md:col-span-2">
                 <Textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="请写下家人哪里不舒服、家属最担心什么、希望护士重点看什么" />
               </div>
-              <Button className="md:col-span-2" size="lg" variant="elder" onClick={submitAppointment}>提交预约</Button>
+              <Button className="md:col-span-2" size="lg" variant="elder" onClick={submitAppointment} disabled={submitting || !patientPhone.trim() || !expectedTime || !description.trim()}>提交预约</Button>
             </CardContent>
           </Card>
         ) : null}
@@ -207,11 +271,11 @@ export default function AppointmentsPage() {
                   <div className="flex flex-wrap items-center gap-3">
                     <Badge variant={appointment.status === "PENDING" ? "warning" : appointment.status === "CONFIRMED" ? "success" : "destructive"}>{statusLabel(appointment.status)}</Badge>
                     <span className="text-lg font-medium">{appointment.patientName}</span>
-                    <span className="text-sm text-slate-500">期望：{new Date(appointment.expectedTime).toLocaleString("zh-CN")}</span>
+                    <span className="text-sm text-slate-500">期望（本地时间）：{new Date(appointment.expectedTime).toLocaleString("zh-CN")}</span>
                   </div>
                   <p className="mt-3 leading-7 text-slate-700">{appointment.description}</p>
                   {appointment.responseNote ? <p className="mt-2 rounded-2xl bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-900">护士回复：{appointment.responseNote}</p> : null}
-                  {appointment.scheduledTime ? <p className="mt-2 text-sm font-semibold text-emerald-700">安排时间：{new Date(appointment.scheduledTime).toLocaleString("zh-CN")}</p> : null}
+                  {appointment.scheduledTime ? <p className="mt-2 text-sm font-semibold text-emerald-700">安排时间（本地时间）：{new Date(appointment.scheduledTime).toLocaleString("zh-CN")}</p> : null}
                 </div>
                 {role === "nurse" && appointment.status === "PENDING" ? (
                   <div className="flex flex-col gap-2 sm:flex-row md:flex-col">

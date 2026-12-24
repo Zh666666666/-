@@ -236,6 +236,7 @@ function initialState(): DemoState {
     profiles: [
       {
         id: "demo-profile-family",
+        patientId: seedPatients[0].id,
         userId: "demo-family-user",
         role: "family",
         name: seedPatients[0].name,
@@ -353,7 +354,7 @@ function initialState(): DemoState {
     ],
     patients: seedPatients,
     records,
-    alerts: alerts.slice(-8).reverse(),
+    alerts,
     nursingRecords: [
       {
         id: createId("nursing"),
@@ -388,7 +389,17 @@ function getState() {
   return state;
 }
 
-export function getDemoDashboardData(): DashboardData {
+const alertPriority = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+
+export function dashboardAlerts(alerts: AlertItem[]) {
+  const newestFirst = (a: AlertItem, b: AlertItem) => Date.parse(b.createdAt) - Date.parse(a.createdAt);
+  const unresolved = alerts.filter(alert => alert.status !== "RESOLVED")
+    .sort((a, b) => alertPriority[b.severity] - alertPriority[a.severity] || newestFirst(a, b));
+  const resolved = alerts.filter(alert => alert.status === "RESOLVED").sort(newestFirst).slice(0, 12);
+  return [...unresolved, ...resolved];
+}
+
+export function getDemoDashboardData(patientIds?: string[]): DashboardData {
   const state = getState();
 
   const familyProfile = state.profiles.find((profile) => profile.role === "family");
@@ -409,7 +420,7 @@ export function getDemoDashboardData(): DashboardData {
   return {
     patients,
     records: [...state.records],
-    alerts: [...state.alerts],
+    alerts: dashboardAlerts(patientIds ? state.alerts.filter(alert => patientIds.includes(alert.patientId)) : state.alerts),
     nursingRecords: state.nursingRecords.map(serializeNursingRecord),
     aiAnalyses: [...state.aiAnalyses],
   };
@@ -522,7 +533,7 @@ export function addDemoKneeRecord(input: KneeRecordInput) {
   state.records = [...state.records, record].slice(-160);
 
   if (alert) {
-    state.alerts = [alert, ...state.alerts].slice(0, 20);
+    state.alerts.unshift(alert);
   }
 
   return { record, alert };
