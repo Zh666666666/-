@@ -668,7 +668,7 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
                   </MetricEducationDialog>
                 </div>
 
-                <div className="grid gap-4 md:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4 md:gap-4">
                   <MetricCard icon={Activity} metric="extension" label="伸直度" value={fallbackRecord ? `${extension.toFixed(0)}°` : "未记录"} tone="text-[#2f6076]" />
                   <MetricCard icon={HeartPulse} metric="frequency" label="活动频次" value={frequency != null ? `${frequency} 次` : "未记录"} tone="text-[#3c6552]" />
                   <MetricCard icon={CheckCircle2} metric="duration" label="训练时长" value={duration != null ? `${duration} 分钟` : "未记录"} tone="text-[#8f6427]" />
@@ -726,15 +726,15 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
 
         {activeWorkspace === "nurse" ? (
           <div className="family-view-enter grid gap-5 lg:grid-cols-2">
-            <Card className={cn(panelClass, "bg-[#fcf4e4]") }>
-              <CardHeader>
+            <Card className={cn(panelClass, "rounded-[22px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:bg-[#fcf4e4] md:shadow-e2")}>
+              <CardHeader className="p-4 pb-2 md:p-6 md:pb-3">
                 <p className="text-xs font-semibold text-[#8f6427]">分析与人工确认</p>
-                <CardTitle className="mt-2 flex items-center gap-3 text-3xl font-semibold tracking-normal">
-                  <Sparkles className="size-7 text-[#8f6427]" />
+                <CardTitle className="mt-1 flex items-center gap-2 text-lg font-semibold tracking-normal md:mt-2 md:gap-3 md:text-3xl">
+                  <Sparkles className="size-5 text-[#8f6427] md:size-7" />
                   护士评估
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className="space-y-3 p-4 pt-2 md:space-y-4 md:p-6 md:pt-2">
                 {latestAnalysis ? (
                   <div className="rounded-xl border border-[var(--hairline)] bg-white/72 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -757,15 +757,15 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
               </CardContent>
             </Card>
 
-            <Card className={panelClass}>
-              <CardHeader>
+            <Card className={cn(panelClass, "rounded-[22px] border-0 shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:shadow-e2")}>
+              <CardHeader className="p-4 pb-2 md:p-6 md:pb-3">
                 <p className="text-xs font-semibold text-[#8f6427]">护士处理记录</p>
-                <CardTitle className="mt-2 flex items-center gap-3 text-3xl font-semibold tracking-normal">
-                  <FileText className="size-7 text-[#497a62]" />
+                <CardTitle className="mt-1 flex items-center gap-2 text-lg font-semibold tracking-normal md:mt-2 md:gap-3 md:text-3xl">
+                  <FileText className="size-5 text-[#497a62] md:size-7" />
                   护士处理动态
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className="space-y-3 p-4 pt-2 md:space-y-4 md:p-6 md:pt-2">
                 {latestAlert ? (
                   <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-950">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -888,13 +888,13 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
 function MetricCard({ icon: Icon, metric, label, value, tone }: { icon: typeof Activity; metric: MetricEducationKey; label: string; value: string; tone: string }) {
   return (
     <MetricEducationDialog metric={metric}>
-      <button className="rounded-xl border border-[var(--hairline)] bg-white/70 p-5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition-all hover:-translate-y-0.5 hover:bg-white hover:shadow-e3">
-        <div className="flex items-center justify-between text-sm text-[#576860]">
+      <button className="rounded-[16px] border border-black/[0.05] bg-[#F9F9FB] p-3.5 text-left transition-all md:rounded-xl md:border-[var(--hairline)] md:bg-white/70 md:p-5 md:shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] md:hover:-translate-y-0.5 md:hover:bg-white md:hover:shadow-e3">
+        <div className="flex items-center justify-between text-xs text-[#636366] md:text-sm md:text-[#576860]">
           <span>{label}</span>
-          <Icon className={`size-5 ${tone}`} />
+          <Icon className={`size-4 md:size-5 ${tone}`} />
         </div>
-        <p className={`tabular mt-4 text-3xl font-semibold tracking-normal md:text-4xl ${tone}`}>{value}</p>
-        <p className="mt-2 text-xs font-semibold text-[#61716a]">点击查看指标说明</p>
+        <p className={`tabular mt-2 text-2xl font-bold tracking-normal md:mt-4 md:text-4xl md:font-semibold ${tone}`}>{value}</p>
+        <p className="mt-1 text-[0.6875rem] font-medium text-[#8E8E93] md:mt-2 md:text-xs md:font-semibold md:text-[#61716a]">点击看说明</p>
       </button>
     </MetricEducationDialog>
   );

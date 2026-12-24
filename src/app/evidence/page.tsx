@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
   Download,
   FileCheck2,
   Gauge,
@@ -164,9 +166,25 @@ export default function EvidencePage() {
   }
 
   return (
-    <main className="rehab-grid min-h-screen px-4 pb-40 pt-4 text-slate-950 md:px-10 md:pb-10 md:pt-6">
-      <section className="mx-auto max-w-7xl space-y-5">
-        <header className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-5 shadow-e2 md:p-6">
+    <main className="min-h-screen bg-[#F2F2F7] px-4 pb-28 pt-4 text-[#1C1C1E] md:rehab-grid md:bg-canvas md:px-10 md:pb-10 md:pt-6">
+      <section className="mx-auto max-w-7xl space-y-4 md:space-y-5">
+        {/* 移动端：极简 Apple 顶栏 */}
+        <header className="md:hidden">
+          <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+            <ChevronLeft className="size-4.5" />
+            浏览
+          </Link>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <h1 className="text-[1.75rem] font-bold tracking-tight text-[#1C1C1E]">训练记录与回放</h1>
+            {evidence ? (
+              <Badge variant={loopComplete ? "success" : "warning"}>{loopComplete ? "已完成" : "待处置"}</Badge>
+            ) : null}
+          </div>
+          <p className="mt-0.5 text-[0.8125rem] text-[#636366]">导入 Android 导出的本地证据包，在本机回放并核对异常</p>
+        </header>
+
+        {/* 桌面与平板：保留原顶栏 */}
+        <header className="hidden rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-6 shadow-e2 md:block">
           <Badge variant="success" className="gap-2 px-3 py-1 text-sm">
             <FileCheck2 className="size-4" />
             无服务器证据闭环
@@ -189,19 +207,19 @@ export default function EvidencePage() {
 
         {error ? <StatusNotice tone="error">{error}</StatusNotice> : null}
 
-        <section className="grid gap-5 lg:grid-cols-[0.8fr_1.2fr]" aria-label="导入证据包">
-          <Card className="border-[var(--hairline)] bg-white shadow-e2">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-xl text-[#12211c]">
-                <Upload className="size-5 text-emerald-700" />
+        <section className="grid gap-3.5 md:gap-5 lg:grid-cols-[0.8fr_1.2fr]" aria-label="导入证据包">
+          <Card className="rounded-[22px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:border-[var(--hairline)] md:shadow-e2">
+            <CardHeader className="p-4 pb-2 md:p-6 md:pb-3">
+              <CardTitle className="flex items-center gap-2 text-base text-[#1C1C1E] md:text-xl md:text-[#12211c]">
+                <Upload className="size-4.5 text-[#007AFF] md:size-5 md:text-emerald-700" />
                 选择 Android 证据包
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <label className="flex min-h-32 cursor-pointer flex-col items-center justify-center border-2 border-dashed border-[var(--hairline-strong)] bg-[#fdfbf7] px-4 text-center transition-colors hover:border-emerald-600">
-                <Upload className="size-7 text-emerald-700" />
-                <span className="mt-3 font-medium text-[#12211c]">打开 JSON 证据包</span>
-                <span className="mt-1 text-xs text-slate-500">仅接受 tka-local-evidence/v1</span>
+            <CardContent className="space-y-2.5 p-4 pt-2 md:space-y-4 md:p-6 md:pt-2">
+              <label className="flex min-h-20 cursor-pointer flex-col items-center justify-center rounded-[14px] border border-dashed border-[#C7C7CC] bg-[#F9F9FB] px-4 py-3 text-center transition-colors active:bg-[#F2F2F7] md:min-h-32 md:rounded-none md:border-2 md:border-[var(--hairline-strong)] md:bg-[#fdfbf7] md:hover:border-emerald-600">
+                <Upload className="size-5 text-[#007AFF] md:size-7 md:text-emerald-700" />
+                <span className="mt-1.5 text-sm font-semibold text-[#1C1C1E] md:mt-3 md:text-base md:font-medium md:text-[#12211c]">打开 JSON 证据包</span>
+                <span className="mt-0.5 text-xs text-[#8E8E93] md:mt-1 md:text-slate-500">仅接受 tka-local-evidence/v1</span>
                 <input
                   className="sr-only"
                   type="file"
@@ -209,28 +227,28 @@ export default function EvidencePage() {
                   onChange={(event) => void importFile(event.target.files?.[0])}
                 />
               </label>
-              <p className="text-xs leading-5 text-slate-500">文件必须声明 HARDWARE 来源、BT50 型号，且样本/事件数量必须与清单一致。</p>
+              <p className="hidden text-xs leading-5 text-slate-500 md:block">文件必须声明 HARDWARE 来源、BT50 型号，且样本/事件数量必须与清单一致。</p>
             </CardContent>
           </Card>
 
-          <Card className="border-[var(--hairline)] bg-white shadow-e2">
-            <CardHeader>
-              <CardTitle className="text-xl text-[#12211c]">粘贴 JSON</CardTitle>
+          <Card className="rounded-[22px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:border-[var(--hairline)] md:shadow-e2">
+            <CardHeader className="p-4 pb-2 md:p-6 md:pb-3">
+              <CardTitle className="text-base text-[#1C1C1E] md:text-xl md:text-[#12211c]">粘贴 JSON</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-3 p-4 pt-2 md:p-6 md:pt-2">
               <Textarea
                 aria-label="证据包 JSON"
                 value={rawInput}
                 onChange={(event) => setRawInput(event.target.value)}
                 placeholder="也可以在这里粘贴 Android 导出的完整 JSON"
-                className="min-h-32 font-mono text-xs"
+                className="min-h-24 rounded-[12px] font-mono text-xs md:min-h-32 md:rounded-md"
               />
               <div className="flex flex-wrap gap-2">
-                <Button onClick={parseText} disabled={!rawInput.trim()}>
+                <Button onClick={parseText} disabled={!rawInput.trim()} className="rounded-full md:rounded-lg">
                   <FileCheck2 className="size-4" />
                   校验证据包
                 </Button>
-                <Button variant="outline" onClick={() => { setRawInput(""); setEvidence(null); setError(null); }}>
+                <Button variant="outline" onClick={() => { setRawInput(""); setEvidence(null); setError(null); }} className="rounded-full md:rounded-lg">
                   <RotateCcw className="size-4" />
                   清空
                 </Button>
@@ -240,10 +258,10 @@ export default function EvidencePage() {
         </section>
 
         {!evidence || !summary ? (
-          <div className="flex min-h-64 flex-col items-center justify-center border border-[var(--hairline)] bg-white px-5 text-center shadow-e1">
-            <FileCheck2 className="size-10 text-slate-300" />
-            <h2 className="mt-4 text-xl font-medium text-[#12211c]">等待真实任务证据包</h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">在 Android 连接 BT50，开始并结束本地任务，然后点击“导出最近证据包”。</p>
+          <div className="flex min-h-28 flex-col items-center justify-center rounded-[20px] bg-white px-5 py-6 text-center shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:min-h-64 md:rounded-none md:border md:border-[var(--hairline)] md:shadow-e1">
+            <FileCheck2 className="size-7 text-[#C7C7CC] md:size-10 md:text-slate-300" />
+            <h2 className="mt-2.5 text-base font-semibold text-[#1C1C1E] md:mt-4 md:text-xl md:font-medium md:text-[#12211c]">等待真实任务证据包</h2>
+            <p className="mt-1 max-w-xl text-xs leading-5 text-[#8E8E93] md:mt-2 md:text-sm md:leading-6 md:text-slate-500">在 Android 连接 BT50 结束任务后，点击“导出最近证据包”导入此处。</p>
           </div>
         ) : (
           <>

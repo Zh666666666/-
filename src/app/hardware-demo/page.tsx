@@ -8,6 +8,7 @@ import {
   BatteryMedium,
   Bluetooth,
   CheckCircle2,
+  ChevronLeft,
   CloudUpload,
   Pause,
   Play,
@@ -91,9 +92,18 @@ export default function HardwareDemoPage() {
 
 function ProductionHardwareDiagnostic() {
   return (
-    <main className="rehab-grid min-h-screen overflow-x-hidden px-4 py-4 text-[#12211c] md:px-8 md:py-6">
+    <main className="min-h-screen overflow-x-hidden bg-[#F2F2F7] px-4 pb-28 pt-4 text-[#1C1C1E] md:rehab-grid md:bg-canvas md:px-8 md:pb-10 md:py-6">
       <section className="mx-auto grid w-full min-w-0 max-w-5xl gap-4">
-        <header className="min-w-0 overflow-hidden rounded-lg border border-[var(--hairline)] bg-white p-5 shadow-e1 md:p-7">
+        <header className="md:hidden">
+          <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+            <ChevronLeft className="size-4.5" />
+            浏览
+          </Link>
+          <h1 className="mt-1 text-[1.75rem] font-bold tracking-tight text-[#1C1C1E]">硬件联调检查</h1>
+          <p className="mt-0.5 text-xs text-[#636366]">生产环境仅读取真实上传，不会生成模拟帧</p>
+        </header>
+
+        <header className="hidden min-w-0 overflow-hidden rounded-lg border border-[var(--hairline)] bg-white p-7 shadow-e1 md:block">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="success" className="gap-2 px-3 py-1">
               <Bluetooth className="size-4" />
@@ -250,9 +260,23 @@ function DemoHardwarePage() {
   }
 
   return (
-    <main className="rehab-grid min-h-screen overflow-x-hidden px-4 py-4 text-[#12211c] md:px-8 md:py-6">
+    <main className="min-h-screen overflow-x-hidden bg-[#F2F2F7] px-4 pb-28 pt-4 text-[#1C1C1E] md:rehab-grid md:bg-canvas md:px-8 md:pb-10 md:py-6">
       <section className="mx-auto grid w-full min-w-0 max-w-7xl gap-4">
-        <header className="min-w-0 overflow-hidden rounded-lg border border-[var(--hairline)] bg-white p-4 shadow-e1 md:p-5">
+        <header className="flex items-end justify-between gap-2 md:hidden">
+          <div>
+            <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+              <ChevronLeft className="size-4.5" />
+              浏览
+            </Link>
+            <h1 className="mt-1 text-[1.75rem] font-bold tracking-tight text-[#1C1C1E]">硬件联调</h1>
+          </div>
+          <Button size="sm" onClick={() => setRunning((value) => !value)} variant={running ? "secondary" : "elder"} className="rounded-full">
+            {running ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+            {running ? "暂停" : "开始"}
+          </Button>
+        </header>
+
+        <header className="hidden min-w-0 overflow-hidden rounded-lg border border-[var(--hairline)] bg-white p-5 shadow-e1 md:block">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">

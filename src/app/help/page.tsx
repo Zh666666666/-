@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Bluetooth, HeartPulse, Mail, ShieldCheck, Smartphone, UserRound } from "lucide-react";
+import { ArrowLeft, Bluetooth, ChevronRight, HeartPulse, Mail, ShieldCheck, Smartphone, UserRound } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 
 export const metadata = {
@@ -54,29 +54,31 @@ const topics = [
 
 export default function HelpPage() {
   return (
-    <main className="min-h-dvh bg-canvas px-4 py-6 text-ink-900">
-      <div className="mx-auto max-w-3xl space-y-5">
-        <nav className="flex items-center justify-between text-sm font-medium text-sage-700">
+    <main className="min-h-dvh bg-[#F2F2F7] px-4 py-5 text-[#1C1C1E] md:bg-canvas md:py-6 md:text-ink-900">
+      <div className="mx-auto max-w-3xl space-y-4 md:space-y-5">
+        <nav className="flex items-center justify-between text-sm font-medium text-[#007AFF] md:text-sage-700">
           <Link className="flex items-center gap-1" href="/"><ArrowLeft className="size-4" />返回首页</Link>
-          <Link className="inline-flex items-center" href="/login">返回登录</Link>
+          <Link className="inline-flex items-center" href="/login">登录</Link>
         </nav>
-        <h1 className="text-2xl font-semibold">使用帮助与排障中心</h1>
-        <aside className="rounded-2xl border border-red-200 bg-red-50 p-4 text-red-900">
-          <h2 className="flex items-center gap-2 font-semibold"><HeartPulse className="size-5" />紧急情况请立即就医</h2>
-          <p className="mt-2 leading-7">出现胸痛、呼吸困难等急症时，立即停止训练并联系当地急救服务。平台不提供实时急救监护，请勿等待预警或护士回复。</p>
+        <h1 className="text-[1.75rem] font-bold tracking-tight md:text-2xl md:font-semibold">使用帮助与排障</h1>
+        <aside className="rounded-[20px] border border-red-200/80 bg-red-50 p-4 text-red-900 md:rounded-2xl">
+          <h2 className="flex items-center gap-2 text-sm font-semibold md:text-base"><HeartPulse className="size-4.5 md:size-5" />紧急情况请立即就医</h2>
+          <p className="mt-1.5 text-xs leading-5 md:mt-2 md:text-sm md:leading-7">出现胸痛、呼吸困难等急症时，立即停止训练并联系当地急救服务。平台不提供实时急救监护，请勿等待预警或护士回复。</p>
         </aside>
-        <nav aria-label="帮助目录" className="grid gap-2 sm:grid-cols-2">
+        <nav aria-label="帮助目录" className="divide-y divide-[#F2F2F7] overflow-hidden rounded-[22px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:grid md:grid-cols-2 md:gap-2 md:divide-y-0 md:rounded-none md:bg-transparent md:shadow-none">
           {topics.map(({ id, icon: Icon, title }) => (
-            <a key={id} href={`#${id}`} className="flex min-h-12 items-center gap-3 rounded-xl bg-sage-50 px-4 py-2 text-sm font-medium text-sage-700 hover:underline">
-              <Icon className="size-5 shrink-0" />{title}
+            <a key={id} href={`#${id}`} className="flex min-h-[50px] items-center gap-3 px-4 py-3 text-sm font-medium text-[#1C1C1E] active:bg-[#F2F2F7]/70 md:rounded-xl md:bg-sage-50 md:text-sage-700 md:hover:underline">
+              <Icon className="size-4.5 shrink-0 text-[#007AFF] md:size-5 md:text-sage-700" />
+              <span className="flex-1">{title}</span>
+              <ChevronRight className="size-4 text-[#C7C7CC] md:hidden" />
             </a>
           ))}
         </nav>
         {topics.map(({ id, title, steps }) => (
-          <Card key={id} id={id} className="scroll-mt-4">
-            <CardContent className="pt-4 md:pt-5">
-              <h2 className="mb-3 text-lg font-semibold">{title}</h2>
-              <ol className="list-decimal space-y-3 pl-5 leading-7 marker:font-semibold marker:text-sage-700">
+          <Card key={id} id={id} className="scroll-mt-4 rounded-[22px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border">
+            <CardContent className="p-4 md:p-6 md:pt-5">
+              <h2 className="mb-2.5 text-base font-semibold md:mb-3 md:text-lg">{title}</h2>
+              <ol className="list-decimal space-y-2 pl-5 text-sm leading-6 marker:font-semibold marker:text-[#007AFF] md:space-y-3 md:text-base md:leading-7 md:marker:text-sage-700">
                 {steps.map(step => <li key={step}>{step}</li>)}
               </ol>
             </CardContent>

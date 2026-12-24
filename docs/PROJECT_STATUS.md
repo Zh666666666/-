@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-24：全站彻查并消除移动端（`< md`）全部次级页面的巨型方框、多层套框与冗余横幅（平板与桌面端保留不变）：统一改为 `#F2F2F7` 轻盈画布 + `< 浏览` 原生返回顶栏 + 单层圆角 Apple 分组列表，覆盖 `family/tcm-knowledge`（6 张巨框合并为 1 张分组手风琴白卡）、`family/devices`（移除占半屏深色横幅与三层套框，改轻盈双传感状态卡）、`family/guidance`（移除首屏话术墙与重复提醒框）、`appointments`、`evidence`、`sensor-live`（统一单 DOM 响应式顶栏）、`training-history`、`profile-form`（修复编辑按钮换行并移除冗余入口）、`hardware-demo`、`help` 与 `gateway-credentials`。
+
 2026-12-24：参照 iOS 26 Apple Health 重构移动端（`< md`）交互与信息架构（平板与桌面端布局完全保留不变）：1）新增受保护的第二页路由 `/browse`（`src/app/browse/page.tsx`），以搜索栏 + 两列彩色大图标圆角磁贴统一收纳全部次要功能（实时监测、训练记录、护士指导、预约护理、历史趋势、设备连接、康复科普、手工记痛 / 护理工具），并同步纳入 `middleware.ts` 权限拦截与 `robots.ts` 屏蔽；2）升级 `src/components/role-navigation.tsx` 移动端导航为居中悬浮液态玻璃双 Tab 胶囊（`摘要` | `浏览`），将个人信息、设备入口、长辈大字模式切换（新增 `AccessibilityToggle` `row` 变体）、使用帮助、隐私协议、演示身份切换与退出登录统一收口到右上角圆形头像触发的全屏 Apple 风格设置 Sheet；3）精简 `src/app/family/page.tsx` 与 `src/app/nurse/page.tsx` 移动端 `摘要` 首页，仅保留最紧要的一目了然内容（半圆弧形膝关节角度仪、今日重点提醒与一键打卡 / 病区三格摘要与单层患者列表）。
 
 2026-12-24：按大厂医疗产品标准完成第 3 批升级（P0-11 主管护士解除/移交前在途风险透明汇总与二次确认护栏）：`GET /api/patient-access` 为护士受管患者返回 `handoverRisks`（未解决预警、待确认预约、即将撤销的活跃网关凭据数）；`patient-access-manager.tsx` 解除归属前弹出风险核对弹窗并要求勾选确认，保持既有 `NURSE_RELEASE` 契约向后兼容；补充 `handoverRisks` 单测（总测试达 173 项）。
@@ -259,6 +261,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-24：全站移动端次级页 Apple 极简化改造已完成，`tsc --noEmit`、`npm run lint`（0 警告）、`npm test`、`npm run build`（60 页）及 390px/1280px Playwright 护理闭环、核心页面与 8 个子页面回归全通，0 页内报错、0 横向溢出；未部署生产。
 
 2026-12-24：移动端 Apple Health 双 Tab（`摘要` | `浏览`）与右上角个人中心重构已完成，`tsc --noEmit`、`npm run lint`（0 警告）、`npm test`、`npm run build`（60 页）及 390px/1024px/1280px Playwright 护理闭环与核心页面回归全通，0 页内错误、0 横向溢出；待云端 CI 最终核验，未部署生产。
 
@@ -525,6 +529,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 彻查全部 23 个页面并完成全站 10 个移动端次级页与共享组件的去臃肿改造，彻底消除巨型方框、多层嵌套卡片与冗余深色横幅，完成 8 页 390px 截屏逐页验收并修复 `sensor-live` 双视口统一顶栏与 `profile-form` 标题栏对齐，全套门禁与 E2E 回归绿灯。
 
 2026-12-24：Antigravity 参照用户提供的 Apple Health 截屏完成移动端 `< md` 信息架构与交互重构（保留 iPad/桌面端布局不变），新增 `/browse` 浏览页、悬浮液态玻璃双 Tab 导航与右上角个人中心全屏 Sheet，完成 390px/1024px/1280px 真机浏览器截屏核查并修复半圆角度仪进度条同步、护士端移动端标题下划线与重复底栏项，全套门禁与 E2E 回归通过。
 

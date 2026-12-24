@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CalendarClock, CheckCircle2, ClipboardList, HeartHandshake, Radio, Settings2, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, ChevronLeft, ClipboardList, HeartHandshake, Radio, Settings2, XCircle } from "lucide-react";
 
 import { StatusNotice } from "@/components/status-notice";
 import { Badge } from "@/components/ui/badge";
@@ -220,17 +220,33 @@ export default function AppointmentsPage() {
   }
 
   return (
-    <main className="rehab-grid min-h-screen px-4 pb-40 pt-4 text-slate-950 md:px-10 md:pb-10 md:pt-6">
-      <section className="mx-auto max-w-6xl space-y-6">
-        <header className="flex flex-col gap-4 rounded-2xl border border-[var(--hairline)] bg-white p-5 shadow-e2 md:rounded-2xl md:p-6 lg:flex-row lg:items-center lg:justify-between">
+    <main className="min-h-screen bg-[#F2F2F7] px-4 pb-28 pt-4 text-[#1C1C1E] md:rehab-grid md:bg-canvas md:px-10 md:pb-10 md:pt-6">
+      <section className="mx-auto max-w-6xl space-y-4 md:space-y-6">
+        {/* 移动端：极简 Apple 顶栏（首屏直接进入提交表单或预约单列表） */}
+        <header className="md:hidden">
+          <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+            <ChevronLeft className="size-4.5" />
+            浏览
+          </Link>
+          <div className="mt-1 flex items-baseline justify-between gap-2">
+            <h1 className="text-[1.75rem] font-bold tracking-tight text-[#1C1C1E]">预约护理</h1>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8E8E93]">
+              <span className={`size-1.5 rounded-full ${syncMode === "realtime" ? "bg-[#34C759]" : "bg-[#FF9500]"}`} />
+              {syncMode === "realtime" ? "实时同步" : "定时同步"}
+            </span>
+          </div>
+          <p className="mt-0.5 text-[0.8125rem] text-[#636366]">疼痛、肿胀或训练动作拿不准时，直接提交让护士评估</p>
+        </header>
+
+        {/* 桌面与平板：保留原有顶栏 */}
+        <header className="hidden flex-col gap-4 rounded-2xl border border-[var(--hairline)] bg-white p-6 shadow-e2 md:flex lg:flex-row lg:items-center lg:justify-between">
           <div>
             <Badge variant={syncMode === "realtime" ? "success" : "warning"} className="gap-2 px-3 py-1 text-sm">
               <Radio className="size-4" />
               {syncMode === "realtime" ? "预约实时同步" : syncMode === "polling" ? "定时同步" : "正在连接同步通道"}
             </Badge>
-            <h1 className="display-md mt-4 text-2xl md:text-[2rem]">预约上门护理</h1>
-            <p className="mt-3 text-base leading-7 text-slate-600 md:text-lg md:leading-8">当家属拿不准疼痛、肿胀、训练动作或照护方式时，可以直接把担心写下来。预约不是打扰，而是让护士更早介入、更稳妥地陪家人恢复。</p>
-            <p className="mt-3 rounded-lg border border-[rgba(60,101,82,0.14)] bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-900">护士确认后会同步安排时间、上门重点和回复说明，让家属知道下一步该做什么、不该硬撑什么。</p>
+            <h1 className="display-md mt-4 text-[2rem]">预约上门护理</h1>
+            <p className="mt-2 text-base leading-7 text-slate-600">当家属拿不准疼痛、肿胀、训练动作或照护方式时，可以直接把担心写下来，让护士更早介入评估。</p>
           </div>
           <Button asChild size="lg" variant="outline">
             <Link href={role === "nurse" ? "/nurse" : "/family"}>返回工作台</Link>
@@ -252,7 +268,7 @@ export default function AppointmentsPage() {
         {notice ? <StatusNotice tone={notice.tone}>{notice.message}</StatusNotice> : null}
 
         {role === "family" ? (
-          <Card className="border-[var(--hairline)] bg-gradient-to-br from-brass-100 via-white to-sage-50">
+          <Card className="hidden border-[var(--hairline)] bg-gradient-to-br from-brass-100 via-white to-sage-50 md:block">
             <CardContent className="grid gap-4 p-5 md:grid-cols-[auto_1fr] md:p-6">
               <div className="flex size-14 items-center justify-center rounded-xl bg-brass-200 text-brass-800">
                 <HeartHandshake className="size-7" />
@@ -271,28 +287,28 @@ export default function AppointmentsPage() {
         ) : null}
 
         {role === "family" ? (
-          <Card className="bg-white/90">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-3 text-2xl"><CalendarClock className="size-7 text-emerald-700" />提交预约</CardTitle>
+          <Card className="rounded-[22px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:bg-white/90">
+            <CardHeader className="p-4 pb-2 md:p-6 md:pb-3">
+              <CardTitle className="flex items-center gap-2 text-lg md:gap-3 md:text-2xl"><CalendarClock className="size-5 text-[#007AFF] md:size-7 md:text-emerald-700" />提交预约</CardTitle>
             </CardHeader>
-            <CardContent className="grid gap-4 md:grid-cols-2">
-              <Input value={patientName} readOnly placeholder="家人姓名" />
-              <Input value={patientPhone} onChange={(event) => setPatientPhone(event.target.value)} placeholder="家属联系电话" />
-              <label>期望时间（本地时间）
-                <Input type="datetime-local" value={expectedTime} onChange={(event) => setExpectedTime(event.target.value)} />
+            <CardContent className="grid gap-3 p-4 pt-2 md:grid-cols-2 md:gap-4 md:p-6 md:pt-2">
+              <Input value={patientName} readOnly placeholder="家人姓名" className="h-11 rounded-[12px] md:h-10 md:rounded-md" />
+              <Input value={patientPhone} onChange={(event) => setPatientPhone(event.target.value)} placeholder="家属联系电话" className="h-11 rounded-[12px] md:h-10 md:rounded-md" />
+              <label className="space-y-1 text-xs font-medium text-[#636366] md:text-sm">期望时间（本地时间）
+                <Input type="datetime-local" value={expectedTime} onChange={(event) => setExpectedTime(event.target.value)} className="h-11 rounded-[12px] md:h-10 md:rounded-md" />
               </label>
               <div className="md:col-span-2">
-                <Textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="请写下家人哪里不舒服、家属最担心什么、希望护士重点看什么" />
+                <Textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="请写下哪里不舒服、最担心什么，方便护士提前准备" className="min-h-24 rounded-[12px] md:rounded-md" />
               </div>
-              <Button className="md:col-span-2" size="lg" variant="elder" onClick={submitAppointment} disabled={submitting || !patientPhone.trim() || !expectedTime || !description.trim()}>提交预约</Button>
+              <Button className="rounded-[14px] md:col-span-2 md:rounded-lg" size="lg" variant="elder" onClick={submitAppointment} disabled={submitting || !patientPhone.trim() || !expectedTime || !description.trim()}>提交预约</Button>
             </CardContent>
           </Card>
         ) : null}
 
-        <div className="grid gap-4">
+        <div className="grid gap-3 md:gap-4">
           {appointments.map((appointment) => (
-            <Card key={appointment.id} className="bg-white/90">
-              <CardContent className="grid gap-4 p-5 md:grid-cols-[1fr_auto] md:items-center">
+            <Card key={appointment.id} className="rounded-[22px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:bg-white/90">
+              <CardContent className="grid gap-3 p-4 md:grid-cols-[1fr_auto] md:items-center md:gap-4 md:p-5">
                 <div>
                   <div className="flex flex-wrap items-center gap-3">
                     <Badge variant={appointment.status === "PENDING" ? "warning" : appointment.status === "CONFIRMED" ? "success" : "destructive"}>{statusLabel(appointment.status)}</Badge>

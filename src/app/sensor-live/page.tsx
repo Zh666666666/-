@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -7,6 +8,7 @@ import {
   BrainCircuit,
   Calculator,
   CheckCircle2,
+  ChevronLeft,
   Fingerprint,
   Gauge,
   Loader2,
@@ -488,67 +490,77 @@ export default function SensorLivePage() {
   }
 
   return (
-    <main className="rehab-grid app-workspace min-h-screen px-3 pb-40 pt-2 text-slate-950 md:px-8 md:pb-10 md:pt-5">
-      <section className="mx-auto max-w-7xl space-y-2 md:space-y-5">
-        <header className="panel-ink grain rim-light relative overflow-hidden rounded-xl border border-white/8 p-3 text-white md:p-5">
-          <div className="relative z-10 flex flex-col gap-2 md:gap-4 lg:flex-row lg:items-center lg:justify-between">
+    <main className="app-workspace min-h-screen bg-[#F2F2F7] px-4 pb-28 pt-4 text-[#1C1C1E] md:rehab-grid md:bg-canvas md:px-8 md:pb-10 md:pt-5">
+      <section className="mx-auto max-w-7xl space-y-3.5 md:space-y-5">
+        {/* 统一顶栏：移动端极简 Apple 轻盈顶栏；平板/桌面端保留深色指挥栏（单 DOM 实例确保双视口无重复控件） */}
+        <header className="relative overflow-hidden text-[#1C1C1E] md:rounded-xl md:border md:border-white/8 md:bg-ink-900 md:p-5 md:text-white md:shadow-e3">
+          <div className="relative z-10 flex flex-col gap-3 md:gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-2xl">
-              <Badge className="hidden gap-2 border border-white/15 md:inline-flex bg-white/10 px-2.5 py-1 text-xs text-white">
+              <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70 md:hidden">
+                <ChevronLeft className="size-4.5" />
+                浏览
+              </Link>
+              <Badge className="hidden gap-2 border border-white/15 bg-white/10 px-2.5 py-1 text-xs text-white md:inline-flex">
                 <Activity className="size-4" />
                 实时训练
               </Badge>
-              <h1 className="text-base md:mt-3 font-semibold tracking-normal text-white md:text-3xl">
-                现在练得怎么样，一眼看明白。
+              <h1 className="mt-0.5 text-[1.75rem] font-bold tracking-tight text-[#1C1C1E] md:mt-3 md:text-3xl md:font-semibold md:tracking-normal md:text-white">
+                <span className="md:hidden">实时监测</span>
+                <span className="hidden md:inline">现在练得怎么样，一眼看明白。</span>
               </h1>
-              <p className="mt-2 hidden text-sm leading-6 md:block text-[#dbe5df] md:text-base md:leading-7">
+              <p className="mt-2 hidden text-base leading-7 text-[#dbe5df] md:block">
                 这里先告诉您设备是否正常、动作完成情况和下一步怎么做。系统拿不准时会明确说“暂时无法判断”，不会把不完整数据当成结论。
               </p>
-              <p className="mt-1 text-xs md:mt-2 text-[#a8c6b4]">
-                患者 {patientName}
-                 · 最近更新 {formatClock(lastRefresh)}
+              <p className="mt-0.5 text-xs text-[#8E8E93] md:mt-2 md:text-[#a8c6b4]">
+                患者 {patientName} · 最近更新 {formatClock(lastRefresh)}
               </p>
             </div>
-            <div className="grid min-w-0 gap-2 md:gap-2.5 md:rounded-lg md:border md:border-white/10 md:bg-white/[0.07] md:p-3 md:backdrop-blur lg:min-w-[420px]">
-              {viewerRole === "nurse" ? (
-                <label className="grid min-w-0 items-center gap-2 text-sm max-md:grid-cols-[auto_minmax(0,1fr)] font-medium text-[#e5dbc9]">
-                  <span className="flex items-center gap-2"><UsersRound className="size-4" />当前监测患者</span>
-                  <select
-                    value={patientId ?? ""}
-                    onChange={(event) => selectPatient(event.target.value)}
-                    className="h-9 min-w-0 rounded-lg md:h-11 border border-white/15 bg-[#1b3129] px-3 text-sm font-semibold text-white outline-none"
+
+            <div className="grid min-w-0 gap-2.5 md:rounded-lg md:border md:border-white/10 md:bg-white/[0.07] md:p-3 md:backdrop-blur lg:min-w-[420px]">
+              <div className="flex items-center justify-between gap-2 md:block">
+                {viewerRole === "nurse" ? (
+                  <label className="grid min-w-0 flex-1 items-center gap-2 text-xs font-medium text-[#636366] md:text-sm md:text-[#e5dbc9]">
+                    <span className="hidden items-center gap-2 md:flex"><UsersRound className="size-4" />当前监测患者</span>
+                    <select
+                      value={patientId ?? ""}
+                      onChange={(event) => selectPatient(event.target.value)}
+                      className="h-10 min-w-0 rounded-[14px] bg-white px-3 text-sm font-semibold text-[#1C1C1E] shadow-[0_1px_3px_rgba(0,0,0,0.04)] outline-none md:h-11 md:rounded-lg md:border md:border-white/15 md:bg-[#1b3129] md:text-white md:shadow-none"
+                    >
+                      {patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.name} · {patient.id}</option>)}
+                    </select>
+                  </label>
+                ) : (
+                  <div className="flex items-center gap-1.5 md:block md:rounded-md md:border md:border-white/10 md:bg-white/[0.08] md:px-3 md:py-2.5">
+                    <p className="text-xs text-[#8E8E93] md:text-[#a8c6b4]">当前家人</p>
+                    <p className="text-sm font-semibold text-[#1C1C1E] md:mt-1 md:text-base md:font-medium md:text-white">{patientName}</p>
+                  </div>
+                )}
+
+                <div className="flex shrink-0 items-center gap-1.5 md:mt-2.5 md:grid md:grid-cols-2 md:gap-2">
+                  <Button
+                    variant="outline"
+                    className="h-9 gap-1 rounded-full border-0 bg-white px-3 text-xs font-semibold text-[#007AFF] shadow-[0_1px_3px_rgba(0,0,0,0.06)] md:rounded-lg md:border md:border-white/20 md:bg-white/10 md:px-2 md:text-sm md:text-white md:shadow-none md:hover:bg-white/15 md:hover:text-white"
+                    disabled={!patientId || loading}
+                    onClick={() => patientId && void loadLive(patientId)}
                   >
-                    {patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.name} · {patient.id}</option>)}
-                  </select>
-                </label>
-              ) : (
-                <div className="max-md:flex max-md:items-center max-md:gap-2 md:rounded-md md:border md:border-white/10 md:bg-white/[0.08] md:px-3 md:py-2.5">
-                  <p className="text-xs text-[#a8c6b4]">当前家人</p>
-                  <p className="text-sm font-medium md:mt-1 md:text-base text-white">{patientName}</p>
+                    <RefreshCw className="size-3.5 md:size-4" />
+                    刷新
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="h-9 gap-1 rounded-full border-0 bg-white px-3 text-xs font-semibold text-[#1C1C1E] shadow-[0_1px_3px_rgba(0,0,0,0.06)] md:rounded-lg md:border md:border-white/20 md:bg-white/10 md:px-2 md:text-sm md:text-white md:shadow-none md:hover:bg-white/15 md:hover:text-white"
+                    onClick={() => setShowProfessional((current) => !current)}
+                  >
+                    <BrainCircuit className="size-3.5 text-[#007AFF] md:size-4 md:text-white" />
+                    {showProfessional ? "返回易懂视图" : "专业详情"}
+                  </Button>
                 </div>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant="outline"
-                  className="h-9 gap-1 px-2 border-white/20 bg-white/10 text-white hover:bg-white/15 hover:text-white"
-                  disabled={!patientId || loading}
-                  onClick={() => patientId && void loadLive(patientId)}
-                >
-                  <RefreshCw className="size-5" />
-                  刷新
-                </Button>
-                <Button
-                  variant="outline"
-                  className="h-9 gap-1 px-2 border-white/20 bg-white/10 text-white hover:bg-white/15 hover:text-white"
-                  onClick={() => setShowProfessional((current) => !current)}
-                >
-                  <BrainCircuit className="size-4" />
-                  {showProfessional ? "返回易懂视图" : "专业详情"}
-                </Button>
               </div>
-              <div className="grid grid-cols-3 gap-2 text-center text-[0.6875rem] text-[#dbe5df]">
-                <span className="rounded-md border border-white/[0.06] bg-white/[0.07] px-2 py-1.5"><b className="block text-sm text-white">{streamState === "LIVE" ? "实时" : streamState === "FALLBACK" ? "轮询" : "连接中"}</b>传输方式</span>
-                <span className="rounded-md border border-white/[0.06] bg-white/[0.07] px-2 py-1.5"><b className="block text-sm text-white">{onlineCount} 只</b>实时设备</span>
-                <span className="rounded-md border border-white/[0.06] bg-white/[0.07] px-2 py-1.5"><b className="block text-sm text-white">{clinicalReady ? "可用" : "等待"}</b>训练评估</span>
+
+              <div className="grid grid-cols-3 divide-x divide-[#F2F2F7] rounded-[20px] bg-white py-2.5 text-center text-[0.6875rem] text-[#8E8E93] shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:gap-2 md:divide-x-0 md:rounded-none md:bg-transparent md:py-0 md:text-[#dbe5df] md:shadow-none">
+                <span className="px-2 md:rounded-md md:border md:border-white/[0.06] md:bg-white/[0.07] md:py-1.5"><b className="block text-sm text-[#1C1C1E] md:text-white">{streamState === "LIVE" ? "实时" : streamState === "FALLBACK" ? "轮询" : "连接中"}</b>传输方式</span>
+                <span className="px-2 md:rounded-md md:border md:border-white/[0.06] md:bg-white/[0.07] md:py-1.5"><b className="block text-sm text-[#0F766E] md:text-white">{onlineCount} 只</b>实时设备</span>
+                <span className="px-2 md:rounded-md md:border md:border-white/[0.06] md:bg-white/[0.07] md:py-1.5"><b className="block text-sm text-[#1C1C1E] md:text-white">{clinicalReady ? "可用" : "等待"}</b>训练评估</span>
               </div>
             </div>
           </div>
@@ -556,25 +568,25 @@ export default function SensorLivePage() {
 
         {error ? <StatusNotice tone="error">{error}</StatusNotice> : null}
 
-        <section className="family-view-enter grid gap-2 md:gap-4 lg:grid-cols-[1.1fr_0.9fr]" aria-label="家属易懂实时状态">
-          <Card className={`border-2 shadow-e1 ${urgentWarning ? "border-red-200 bg-red-50" : stable ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
-            <CardContent className="p-3 md:p-6">
+        <section className="family-view-enter grid gap-3 md:gap-4 lg:grid-cols-[1.1fr_0.9fr]" aria-label="家属易懂实时状态">
+          <Card className={`rounded-[22px] border shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border-2 md:shadow-e1 ${urgentWarning ? "border-red-200 bg-red-50" : stable ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+            <CardContent className="p-4 md:p-6">
               <div className="flex items-start gap-3">
-                {urgentWarning ? <AlertTriangle className="mt-1 size-6 shrink-0 text-red-700" /> : stable ? <ShieldCheck className="mt-1 size-6 shrink-0 text-emerald-700" /> : <ShieldAlert className="mt-1 size-6 shrink-0 text-amber-700" />}
+                {urgentWarning ? <AlertTriangle className="mt-0.5 size-5 shrink-0 text-red-700 md:mt-1 md:size-6" /> : stable ? <ShieldCheck className="mt-0.5 size-5 shrink-0 text-emerald-700 md:mt-1 md:size-6" /> : <ShieldAlert className="mt-0.5 size-5 shrink-0 text-amber-700 md:mt-1 md:size-6" />}
                 <div>
-                  <p className="text-sm font-medium text-slate-500">现在是否需要注意</p>
-                  <h2 className="mt-1 text-lg md:text-2xl font-semibold text-[#12211c]">{familySafetyTitle}</h2>
-                  <p className="mt-1 text-sm leading-5 md:mt-3 md:leading-7 text-slate-700">{familySafetyDetail}</p>
+                  <p className="text-xs font-medium text-[#636366] md:text-sm md:text-slate-500">现在是否需要注意</p>
+                  <h2 className="mt-0.5 text-base font-semibold text-[#1C1C1E] md:mt-1 md:text-2xl md:text-[#12211c]">{familySafetyTitle}</h2>
+                  <p className="mt-1 text-[0.8125rem] leading-5 text-slate-700 md:mt-3 md:text-sm md:leading-7">{familySafetyDetail}</p>
                 </div>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border-[var(--hairline)] bg-white shadow-e2">
-            <CardContent className="p-3 md:p-6">
-              <p className="text-sm font-medium text-slate-500">现在该怎么做</p>
-              <p className="mt-1 text-sm font-semibold leading-5 md:mt-2 md:text-lg md:leading-8 text-[#12211c]">{nextAction}</p>
-              <div className="mt-2 flex flex-wrap gap-1 md:mt-4 md:gap-2">
+          <Card className="rounded-[22px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:border-[var(--hairline)] md:shadow-e2">
+            <CardContent className="p-4 md:p-6">
+              <p className="text-xs font-medium text-[#8E8E93] md:text-sm md:text-slate-500">现在该怎么做</p>
+              <p className="mt-1 text-[0.9375rem] font-semibold leading-6 text-[#1C1C1E] md:mt-2 md:text-lg md:leading-8 md:text-[#12211c]">{nextAction}</p>
+              <div className="mt-2.5 flex flex-wrap gap-1.5 md:mt-4 md:gap-2">
                 <Badge variant={realtimeQualified ? "success" : "warning"}>{realtimeQualified ? "两只设备上传正常" : dualActive ? "两只设备有数据，正在追赶实时" : "等待两只设备实时数据"}</Badge>
                 <Badge variant={stable ? "success" : "outline"}>{stable ? "未触发提醒" : guidance.tone === "waiting" ? "等待数据" : "请核对记录"}</Badge>
               </div>
@@ -582,8 +594,8 @@ export default function SensorLivePage() {
           </Card>
         </section>
 
-        <p className="text-xs text-slate-600 md:text-sm">这里只看最近 36 秒。整次训练的次数和时长，请在结束后查看训练记录。</p>
-        <section className={`grid grid-cols-2 gap-2 md:gap-4 ${showProfessional ? "lg:grid-cols-4" : ""}`} aria-label="最近一段训练情况">
+        <p className="px-0.5 text-xs text-[#8E8E93] md:text-sm md:text-slate-600">这里只看最近 36 秒。整次训练的次数和时长，请在结束后查看训练记录。</p>
+        <section className={`grid grid-cols-2 gap-3 md:gap-4 ${showProfessional ? "lg:grid-cols-4" : ""}`} aria-label="最近一段训练情况">
           {[
             ...(showProfessional ? [
               { label: "近期活动范围", value: metrics?.rom.value, suffix: "°", note: clinicalReady ? "已通过质量核对" : "同步实测预览，可信度较低" },
@@ -592,26 +604,26 @@ export default function SensorLivePage() {
             { label: showProfessional ? "完成完整屈伸" : "已完成动作", value: metrics?.training.repetitions, suffix: " 次", note: "弯曲后回到起始位置才计一次" },
             { label: showProfessional ? "实际训练时间" : "已经活动", value: metrics?.training.activeDurationSeconds, suffix: " 秒", note: "静止和断开期间不会计入" },
           ].map((item) => (
-            <Card key={item.label} className="border-[var(--hairline)] bg-white shadow-e2">
-              <CardContent className="p-3 md:p-5">
-                <p className="text-sm font-semibold text-slate-500">{item.label}</p>
-                <p className="mt-1 text-2xl md:mt-2 md:text-3xl font-semibold tabular-nums text-[#12211c]">
+            <Card key={item.label} className="rounded-[20px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:border-[var(--hairline)] md:shadow-e2">
+              <CardContent className="p-3.5 md:p-5">
+                <p className="text-xs font-semibold text-[#8E8E93] md:text-sm md:text-slate-500">{item.label}</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-[#1C1C1E] md:mt-2 md:text-3xl md:font-semibold md:text-[#12211c]">
                   {typeof item.value === "number" ? formatNumber(item.value, Number.isInteger(item.value) ? 0 : 1) : "--"}
-                  <span className="ml-1 text-sm text-slate-500">{item.suffix}</span>
+                  <span className="ml-1 text-xs font-medium text-[#8E8E93] md:text-sm md:text-slate-500">{item.suffix}</span>
                 </p>
-                <p className="mt-2 text-xs leading-5 text-slate-500">{item.note}</p>
+                <p className="mt-1.5 text-[0.6875rem] leading-4 text-[#8E8E93] md:mt-2 md:text-xs md:leading-5 md:text-slate-500">{item.note}</p>
               </CardContent>
             </Card>
           ))}
         </section>
 
         {!showProfessional ? (
-          <button type="button" onClick={() => setShowProfessional(true)} className="flex w-full items-center justify-between rounded-lg border border-[var(--hairline)] bg-white px-5 py-4 text-left shadow-e1 hover:bg-slate-50">
+          <button type="button" onClick={() => setShowProfessional(true)} className="flex w-full items-center justify-between rounded-[20px] bg-white px-4 py-3.5 text-left shadow-[0_1px_3px_rgba(0,0,0,0.04)] active:bg-[#F9F9FB] md:rounded-lg md:border md:border-[var(--hairline)] md:px-5 md:py-4 md:shadow-e1 md:hover:bg-slate-50">
             <span>
-              <b className="block text-[#12211c]">查看专业详情</b>
-              <span className="mt-1 block text-sm text-slate-500">包含数据一致性、3D 姿态、原始传感器数值、质量门和公式</span>
+              <b className="block text-[0.9375rem] text-[#1C1C1E] md:text-base md:text-[#12211c]">查看专业详情</b>
+              <span className="mt-0.5 block text-xs text-[#8E8E93] md:mt-1 md:text-sm md:text-slate-500">3D 姿态、原始传感器数值、质量门与公式</span>
             </span>
-            <BrainCircuit className="size-5 text-emerald-700" />
+            <BrainCircuit className="size-5 shrink-0 text-[#007AFF] md:text-emerald-700" />
           </button>
         ) : null}
 

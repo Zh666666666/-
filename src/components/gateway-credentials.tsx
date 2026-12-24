@@ -33,8 +33,8 @@ export function GatewayCredentials({ patientId }: { patientId: string }) {
     } catch (e) { setError(e instanceof Error ? e.message : "操作失败"); }
     finally { setBusy(false); }
   }
-  return <section className="mx-auto my-6 max-w-6xl space-y-4 border-t p-4 md:p-6">
-    <h2 className="flex items-center gap-2 text-xl font-semibold"><KeyRound className="size-5" />采集手机授权</h2>
+  return <section className="mx-auto mt-4 max-w-6xl space-y-3 rounded-[22px] bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:my-6 md:space-y-4 md:rounded-none md:border-t md:bg-transparent md:p-6 md:shadow-none">
+    <h2 className="flex items-center gap-2 text-base font-semibold md:text-xl"><KeyRound className="size-4.5 text-[#007AFF] md:size-5 md:text-current" />采集手机授权</h2>
     <div className="flex flex-wrap items-end gap-3">
       <label className="min-w-0 flex-1">手机名称<Input maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} /></label>
       <Button disabled={busy || !label.trim()} onClick={() => void mutate()}>{busy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}生成采集凭据</Button>

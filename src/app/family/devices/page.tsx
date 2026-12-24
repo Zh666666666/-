@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, BatteryMedium, CheckCircle2, ClipboardCopy, Gauge, LinkIcon, Loader2, Radio, ShieldCheck, Smartphone, Wifi } from "lucide-react";
+import { Activity, BatteryMedium, CheckCircle2, ChevronLeft, ClipboardCopy, Gauge, LinkIcon, Loader2, Radio, ShieldCheck, Smartphone, Wifi } from "lucide-react";
 
 import { StatusNotice } from "@/components/status-notice";
 import { GatewayCredentials } from "@/components/gateway-credentials";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import type { CalibrationRecordItem, DashboardData, DeviceBindingItem, DevicePlacement } from "@/lib/rehab";
+import { cn } from "@/lib/utils";
 
 type DeviceForm = {
   name: string;
@@ -137,6 +138,16 @@ export default function FamilyDevicesPage() {
   const readyForHardware = Boolean(bindingByPlacement.get("THIGH") && bindingByPlacement.get("SHANK") && latestCalibration);
   const calibrationConfirmed = Object.values(calibrationChecks).every(Boolean);
 
+  async function copyPatientId() {
+    if (!patientId) return;
+    try {
+      await navigator.clipboard.writeText(patientId);
+      setMessage(`患者 ID 已复制：${patientId}`);
+    } catch {
+      setError("复制失败，请长按患者 ID 手动复制");
+    }
+  }
+
   async function bindDevice() {
     if (!patientId) {
       setError("还没有读取到患者档案");
@@ -245,18 +256,37 @@ export default function FamilyDevicesPage() {
   }
 
   return (
-    <main className="rehab-grid min-h-screen px-4 pb-40 pt-4 text-slate-950 md:px-10 md:pb-10 md:pt-6">
-      <section className="mx-auto max-w-6xl space-y-5 md:space-y-6">
-        <header className="panel-ink grain rim-light relative overflow-hidden rounded-2xl border border-white/8 p-5 text-white md:p-7">
-          <div className="relative z-10 flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+    <main className="min-h-screen bg-[#F2F2F7] px-4 pb-28 pt-4 text-[#1C1C1E] md:rehab-grid md:bg-canvas md:px-10 md:pb-10 md:pt-6">
+      <section className="mx-auto max-w-6xl space-y-4 md:space-y-6">
+        {/* 移动端：极简 Apple 顶栏（移除占满半屏的深色巨型横幅） */}
+        <header className="flex items-end justify-between gap-3 md:hidden">
+          <div>
+            <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+              <ChevronLeft className="size-4.5" />
+              浏览
+            </Link>
+            <h1 className="mt-1 text-[1.75rem] font-bold tracking-tight text-[#1C1C1E]">设备连接</h1>
+          </div>
+          <Link
+            href="/sensor-live"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 text-[0.8125rem] font-semibold text-[#007AFF] shadow-[0_1px_3px_rgba(0,0,0,0.06)] active:scale-95 transition-transform"
+          >
+            <Radio className="size-3.5" />
+            实时监测
+          </Link>
+        </header>
+
+        {/* 桌面与平板：保留完整顶栏 */}
+        <header className="panel-ink grain rim-light relative hidden overflow-hidden rounded-2xl border border-white/8 p-7 text-white md:block">
+          <div className="relative z-10 flex items-center justify-between gap-5">
             <div>
               <Badge className="gap-2 border border-white/15 bg-white/10 px-3 py-1 text-sm text-white">
                 <Radio className="size-4" />
-                双 WT9011DCL-BT50 已进入实物接入阶段
+                双 WT9011DCL-BT50 实物接入
               </Badge>
-              <h1 className="mt-4 text-3xl font-semibold tracking-[-0.03em] text-white md:text-5xl">设备身份、患者与实时链路</h1>
-              <p className="mt-3 max-w-2xl text-base leading-7 text-[#e5dbc9] md:text-lg md:leading-8">
-                两只传感器已经到位。这里用于确认大腿/小腿设备档案和患者 ID；Android 网关使用同一患者 ID 后，双路连接成功即自动记录并上传。
+              <h1 className="mt-3 text-3xl font-semibold tracking-[-0.02em] text-white">设备身份、患者与实时链路</h1>
+              <p className="mt-2 max-w-2xl text-sm leading-7 text-[#e5dbc9]">
+                确认大腿/小腿设备档案与患者 ID；Android 网关使用同一患者 ID 后，双路连接成功即自动上传。
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -265,9 +295,6 @@ export default function FamilyDevicesPage() {
                   <Radio className="size-5" />
                   打开实时看板
                 </Link>
-              </Button>
-              <Button asChild size="lg" variant="outline">
-                <Link href="/hardware-demo">硬件演示</Link>
               </Button>
               <Button asChild size="lg" variant="outline">
                 <Link href="/family">返回家属端</Link>
@@ -279,7 +306,120 @@ export default function FamilyDevicesPage() {
         {error ? <StatusNotice tone="error">{error}</StatusNotice> : null}
         {message ? <StatusNotice tone="success">{message}</StatusNotice> : null}
 
-        <div className="grid gap-5 lg:grid-cols-[1fr_0.9fr]">
+        {/* ---------- 移动端：扁平单层 Apple 分组白卡（彻底消除三层套框和深色黑洞卡） ---------- */}
+        <div className="space-y-4 md:hidden">
+          {/* 1. 患者与网关 ID */}
+          <div className="divide-y divide-[#F2F2F7] overflow-hidden rounded-[22px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+            <div className="flex items-center justify-between px-4 py-3.5">
+              <span className="text-[0.875rem] text-[#636366]">当前患者</span>
+              <span className="text-[0.9375rem] font-semibold text-[#1C1C1E]">{patientName}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+              <div className="min-w-0">
+                <p className="text-[0.75rem] font-medium text-[#8E8E93]">Android 网关患者 ID</p>
+                <p className="mt-0.5 truncate font-mono text-[0.8125rem] font-medium text-[#1C1C1E]">{patientId ?? "读取中..."}</p>
+              </div>
+              <button
+                type="button"
+                disabled={!patientId}
+                onClick={copyPatientId}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#007AFF]/10 px-3 py-1.5 text-xs font-semibold text-[#007AFF] active:opacity-70 disabled:opacity-40"
+              >
+                <ClipboardCopy className="size-3.5" />
+                复制
+              </button>
+            </div>
+          </div>
+
+          {/* 2. 双传感器状态（紧凑两列白卡） */}
+          <div className="grid grid-cols-2 gap-3">
+            {(["THIGH", "SHANK"] as DevicePlacement[]).map((placement) => {
+              const device = bindingByPlacement.get(placement)?.device;
+              return (
+                <div key={placement} className="rounded-[20px] bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold text-[#636366]">{placementLabels[placement]}</span>
+                    <span className={cn("size-2 rounded-full", device ? "bg-[#34C759]" : "bg-[#C7C7CC]")} />
+                  </div>
+                  <p className="mt-2 truncate font-mono text-sm font-semibold text-[#1C1C1E]">{device?.serialNo ?? "未绑定"}</p>
+                  <p className="mt-1 text-[0.75rem] text-[#8E8E93]">
+                    {device ? `电量 ${device.batteryLevel ?? "--"}% · ${device.status}` : "待绑定序列号"}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* 3. 绑定传感器表单（单层白卡） */}
+          <div className="space-y-3 rounded-[22px] bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+            <h2 className="text-[0.9375rem] font-semibold text-[#1C1C1E]">绑定 WT9011DCL-BT50</h2>
+            <div className="grid grid-cols-2 gap-1 rounded-[11px] bg-[#F2F2F7] p-1">
+              {(["THIGH", "SHANK"] as DevicePlacement[]).map((placement) => (
+                <button
+                  key={placement}
+                  type="button"
+                  onClick={() => setForm((current) => ({ ...current, placement }))}
+                  className={cn(
+                    "rounded-[8px] py-1.5 text-xs font-semibold transition-all",
+                    form.placement === placement ? "bg-white text-[#1C1C1E] shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-[#636366]",
+                  )}
+                >
+                  {placementLabels[placement]}
+                </button>
+              ))}
+            </div>
+            <Input
+              value={form.name}
+              onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+              placeholder="设备名称"
+              className="h-11 rounded-[12px] border-[#E5E5EA] bg-[#F9F9FB]"
+            />
+            <Input
+              value={form.serialNo}
+              onChange={(event) => setForm((current) => ({ ...current, serialNo: event.target.value }))}
+              placeholder="序列号，例如 WT9011DCL-THIGH-001"
+              className="h-11 rounded-[12px] border-[#E5E5EA] bg-[#F9F9FB]"
+            />
+            <Button size="lg" variant="elder" onClick={bindDevice} disabled={saving || loading} className="w-full rounded-[14px]">
+              {saving ? <Loader2 className="size-4 animate-spin" /> : <LinkIcon className="size-4" />}
+              绑定到患者
+            </Button>
+          </div>
+
+          {/* 4. 基础校准清单（单层白卡） */}
+          <div className="space-y-3 rounded-[22px] bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[0.9375rem] font-semibold text-[#1C1C1E]">佩戴零点校准</h2>
+              <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", latestCalibration?.quality === "GOOD" ? "bg-[#34C759]/12 text-[#248A3D]" : "bg-[#FF9500]/12 text-[#C93400]")}>
+                {latestCalibration?.quality === "GOOD" ? `已校准 · ${formatTime(latestCalibration?.createdAt)}` : "待校准"}
+              </span>
+            </div>
+            <div className="divide-y divide-[#F2F2F7]">
+              {([
+                ["placement", "1. 大腿与小腿传感器位置正确、方向一致"],
+                ["extension", "2. 腿放松保持舒适伸直位，勿强行压直"],
+                ["stillness", "3. 两只传感器已连接且身体保持静止"],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="flex cursor-pointer items-center gap-3 py-2.5 text-[0.875rem] text-[#3A3A3C]">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-[#007AFF]"
+                    checked={calibrationChecks[key]}
+                    onChange={(event) => setCalibrationChecks((current) => ({ ...current, [key]: event.target.checked }))}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <Button className="w-full rounded-[14px]" onClick={calibrate} disabled={saving || loading || !calibrationConfirmed}>
+              <ShieldCheck className="size-4" />
+              完成基础校准
+            </Button>
+          </div>
+        </div>
+
+        {/* ---------- 桌面与平板：原有双栏视图（完全保留） ---------- */}
+        <div className="hidden gap-5 md:grid lg:grid-cols-[1fr_0.9fr]">
           <Card className="bg-white/90 shadow-e1">
             <CardHeader>
               <CardTitle className="flex items-center gap-3 text-2xl">
@@ -297,22 +437,7 @@ export default function FamilyDevicesPage() {
                   <p className="mt-2 text-xs leading-5 text-slate-500">
                     Android 网关平台地址填写 `https://www.dorianaistudio.cloud`，患者 ID 必须与下面这一串完全一致。完成一次 Token 验证后，两只传感器连接成功会自动开始实时上传。
                   </p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="mt-3"
-                    disabled={!patientId}
-                    onClick={async () => {
-                      if (!patientId) return;
-                      try {
-                        await navigator.clipboard.writeText(patientId);
-                        setMessage(`患者 ID 已复制：${patientId}`);
-                      } catch {
-                        setError("复制失败，请长按患者 ID 手动复制");
-                      }
-                    }}
-                  >
+                  <Button type="button" size="sm" variant="outline" className="mt-3" disabled={!patientId} onClick={copyPatientId}>
                     <ClipboardCopy className="size-4" />
                     复制患者 ID
                   </Button>

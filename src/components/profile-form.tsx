@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Bell, CheckCircle2, History, KeyRound, LogOut, Save, ShieldCheck, UserRound } from "lucide-react";
+import { Bell, CheckCircle2, ChevronLeft, History, KeyRound, LogOut, Save, ShieldCheck, UserRound } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -125,12 +125,25 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
   const currentStep = steps.findIndex(step => !step.done);
 
   return (
-    <main className="rehab-grid min-h-screen px-4 pb-32 pt-5 text-slate-950 md:px-10 md:pb-10">
-      <section className="mx-auto max-w-5xl space-y-5">
-        <header className="flex flex-col gap-4 rounded-xl border border-[var(--hairline)] bg-white p-5 shadow-e2 md:flex-row md:items-center md:justify-between md:p-6">
+    <main className="min-h-screen bg-[#F2F2F7] px-4 pb-28 pt-4 text-[#1C1C1E] md:rehab-grid md:bg-canvas md:px-10 md:pb-10 md:pt-5">
+      <section className="mx-auto max-w-5xl space-y-4 md:space-y-5">
+        {/* 移动端：极简 Apple 顶栏 */}
+        <header className="md:hidden">
+          <Link href={backHref} className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+            <ChevronLeft className="size-4.5" />
+            摘要
+          </Link>
+          <h1 className="mt-1 text-[1.75rem] font-bold tracking-tight text-[#1C1C1E]">{role === "family" ? "个人资料与档案" : "护士资料"}</h1>
+          <p className="mt-0.5 text-xs text-[#636366]">
+            {role === "family" ? "联系人资料与患者病历分开保存，患者档案与主管护士共享" : "维护你的联系方式与执业信息"}
+          </p>
+        </header>
+
+        {/* 桌面与平板：保留原顶栏 */}
+        <header className="hidden flex-col gap-4 rounded-xl border border-[var(--hairline)] bg-white p-6 shadow-e2 md:flex md:flex-row md:items-center md:justify-between">
           <div>
             <Badge variant="success" className="gap-2"><UserRound className="size-4" />{role === "family" ? "家属账号" : "护士账号"}</Badge>
-            <h1 className="display-md mt-3 text-2xl md:text-3xl">{title}</h1>
+            <h1 className="display-md mt-3 text-3xl">{title}</h1>
             <p className="mt-2 text-sm leading-6 text-slate-600">
               {role === "family" ? "账号联系人资料与患者病历分开保存；下方患者档案会与主管护士共享。" : "维护你的联系方式和工作信息；你只会看到由归属码绑定给你的患者。"}
             </p>
@@ -140,7 +153,9 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
             <Button variant="outline" onClick={logout} disabled={loggingOut}><LogOut className="size-4" />{loggingOut ? "正在退出" : "退出登录"}</Button>
           </div>
         </header>
-        <AccessibilityToggle />
+        <div className="hidden md:block">
+          <AccessibilityToggle />
+        </div>
         {logoutError && <p role="alert" className="text-sm text-red-700">{logoutError}</p>}
 
         {message ? <p className="flex items-center gap-2 rounded-lg border border-[rgba(47,125,92,0.20)] bg-[var(--success-soft)] px-3.5 py-2.5 text-[0.8125rem] font-medium leading-5 text-emerald-800"><CheckCircle2 className="size-4 shrink-0" />{message}</p> : null}
@@ -166,7 +181,7 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
 
         <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
           <Card id="contact" className="scroll-mt-6 bg-white/95">
-            <CardHeader className="flex-row items-center justify-between">
+            <CardHeader className="flex flex-row items-center justify-between gap-3">
               <CardTitle className="flex items-center gap-2"><UserRound className="size-6 text-emerald-700" />基本资料</CardTitle>
               <Button variant={editing ? "secondary" : "outline"} onClick={() => setEditing((value) => !value)}>{editing ? "取消" : "编辑"}</Button>
             </CardHeader>
@@ -203,7 +218,7 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
               </CardContent>
             </Card>
 
-            <Card className="bg-white/95">
+            <Card className="hidden bg-white/95 md:block">
               <CardHeader><CardTitle className="flex items-center gap-2"><History className="size-6 text-emerald-700" />常用功能</CardTitle></CardHeader>
               <CardContent className="grid gap-2">
                 <Button asChild variant="outline" className="justify-start"><Link href={`${backHref}/history`}><History className="size-4" />查看训练历史</Link></Button>
