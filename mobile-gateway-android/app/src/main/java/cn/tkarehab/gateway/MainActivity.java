@@ -18,6 +18,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
 import androidx.security.crypto.EncryptedSharedPreferences;
@@ -26,7 +27,10 @@ import androidx.security.crypto.MasterKey;
 import com.wit.witsdk.Bluetooth.WitBluetoothManager;
 
 import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -62,6 +66,12 @@ public final class MainActivity extends AppCompatActivity {
     private Button start;
     private Button stop;
     private Button exportEvidence;
+    private TextView historyTotal;
+    private LinearLayout historyRows;
+    private String latestId;
+    private boolean starting;
+    private volatile boolean recording;
+    private int historyVersion;
     private LinearLayout platformSettings;
     private boolean advancedVisible;
     private LiveSensorPanel thighPanel;
@@ -114,7 +124,13 @@ public final class MainActivity extends AppCompatActivity {
 
         try {
             evidenceStore = new LocalEvidenceStore(this);
-            renderEvidenceSummary(evidenceStore.latestSummary());
+            evidenceWorker.execute(() -> {
+                try {
+                    renderEvidenceSummary(evidenceStore.latestSummary());
+                } catch (Exception error) {
+                    renderStatus("读取最近任务失败" + detail(error));
+                }
+            });
         } catch (Exception error) {
             renderStatus("本地证据存储初始化失败" + detail(error));
         }
@@ -142,7 +158,7 @@ public final class MainActivity extends AppCompatActivity {
                         @Override
                         public void onDrainComplete() {
                             runOnUiThread(() -> {
-                                if (evidenceStore == null || !evidenceStore.isActive()) {
+                                if (!recording && !starting) {
                                     start.setEnabled(true);
                                 }
                             });
@@ -350,7 +366,9 @@ public final class MainActivity extends AppCompatActivity {
             tabs[i].setTextColor(active ? 0xFFFFFFFF : 0xFF476461);
             tabs[i].getCompoundDrawables()[0].setTint(active ? MINT : 0xFF476461);
         }
-        if (selected != 2) {
+        if (selected == 2) {
+            refreshHistory();
+        } else {
             getSystemService(android.view.inputmethod.InputMethodManager.class)
                     .hideSoftInputFromWindow(tabs[0].getWindowToken(), 0);
         }
@@ -448,7 +466,7 @@ public final class MainActivity extends AppCompatActivity {
                 renderStatus("请先连接大腿和小腿两只设备。");
                 return;
             }
-            if (stop.isEnabled() || stopInProgress.get() || (evidenceStore != null && evidenceStore.isActive())
+            if (stop.isEnabled() || stopInProgress.get() || starting || recording
                     || (platformGateway != null && platformGateway.isStartRequested())) {
                 renderStatus("请先结束当前训练，再进行本机试测。");
                 return;
@@ -543,6 +561,15 @@ public final class MainActivity extends AppCompatActivity {
         exportEvidence = actionButton("导出最近证据包", 0xFF33443B, view -> exportLatestEvidence());
         exportEvidence.setEnabled(false);
         records.addView(exportEvidence);
+        records.addView(sectionTitle("本机历史任务"));
+        LinearLayout history = column();
+        history.setBackground(hairlineCard(0xFFFFFFFF, dp(16)));
+        history.setPadding(dp(12), dp(12), dp(12), dp(12));
+        historyTotal = label("正在读取本机任务…", 15, INK);
+        history.addView(historyTotal);
+        historyRows = column();
+        history.addView(historyRows);
+        records.addView(history);
         sessionState = label("尚未开始训练", 14, INK);
         sessionState.setGravity(Gravity.CENTER);
         sessionState.setPadding(dp(12), dp(6), dp(12), dp(6));
@@ -671,7 +698,7 @@ public final class MainActivity extends AppCompatActivity {
         }
         persistPlatformConfiguration(validation);
         String token = apiToken.getText().toString().trim();
-        if (evidenceStore != null && evidenceStore.isActive() && thighConnected && shankConnected) {
+        if (recording && thighConnected && shankConnected) {
             renderStatus("正在重新验证平台配置并恢复网页上传…");
             platformGateway.start(validation.baseUrl, validation.patientId, token);
             return;
@@ -685,6 +712,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void startSession() {
+        if (starting || stopInProgress.get()) return;
         if (trial != null) endTrial();
         if (stop.isEnabled()) {
             return;
@@ -703,29 +731,38 @@ public final class MainActivity extends AppCompatActivity {
             renderStatus("请先扫描并连接至少一只传感器。");
             return;
         }
-        try {
-            LocalEvidenceStore.Summary summary = evidenceStore.start(
-                    patientId.getText().toString(),
-                    BuildConfig.VERSION_NAME
-            );
-            renderEvidenceSummary(summary);
-        } catch (Exception error) {
-            renderStatus("无法开始本地采集" + detail(error));
-            return;
-        }
+        // History and capture share the store monitor. Never wait for an export on the UI thread.
+        starting = true;
+        start.setEnabled(false);
+        String subject = patientId.getText().toString();
+        GatewayConfig.Validation validation = GatewayConfig.validate(apiUrl.getText().toString(), subject);
+        String token = apiToken.getText().toString().trim();
+        sessionState.setText("正在准备本地采集…");
+        evidenceWorker.execute(() -> {
+            try {
+                LocalEvidenceStore.Summary summary = evidenceStore.start(subject, BuildConfig.VERSION_NAME);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    starting = false;
+                    renderEvidenceSummary(summary);
+                    completeStart(validation, token);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    starting = false;
+                    start.setEnabled(true);
+                    sessionState.setText("无法开始本地采集");
+                    renderStatus("无法开始本地采集" + detail(error));
+                });
+            }
+        });
+    }
 
-        GatewayConfig.Validation validation = GatewayConfig.validate(
-                apiUrl.getText().toString(),
-                patientId.getText().toString()
-        );
+    private void completeStart(GatewayConfig.Validation validation, String token) {
         boolean uploadEnabled = validation.valid && platformGateway != null;
         if (uploadEnabled) {
-            persistPlatformConfiguration(validation);
-            platformGateway.start(
-                    validation.baseUrl,
-                    validation.patientId,
-                    apiToken.getText().toString().trim()
-            );
+            persistPlatformConfiguration(validation, token);
+            platformGateway.start(validation.baseUrl, validation.patientId, token);
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         start.setEnabled(false);
@@ -766,7 +803,6 @@ public final class MainActivity extends AppCompatActivity {
                     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                     start.setEnabled(platformGateway == null || !platformGateway.isDraining());
                     stop.setEnabled(false);
-                    exportEvidence.setEnabled(true);
                     sessionState.setText("采集状态：本地任务已结束（仍可预览实时数据）");
                     sessionState.setTextColor(0xFF6F4C1C);
                     sessionState.setBackground(hairlineCard(0xFFFBF1DD, dp(16)));
@@ -787,42 +823,147 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void exportLatestEvidence() {
+    private static String formatStorage(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024));
+    }
+
+    private void refreshHistory() {
         if (evidenceStore == null) {
-            renderStatus("本地证据存储不可用，无法导出。");
+            historyTotal.setText("本地证据存储不可用，无法读取历史任务。");
             return;
         }
-        if (!exportInProgress.compareAndSet(false, true)) return;
+        if (evidenceWorker.isShutdown()) return;
+        int version = ++historyVersion;
+        evidenceWorker.execute(() -> {
+            try {
+                List<LocalEvidenceStore.Summary> sessions = evidenceStore.listSessions();
+                String total = "共 " + sessions.size() + " 个任务  ·  占用 "
+                        + formatStorage(evidenceStore.totalStorageBytes());
+                SimpleDateFormat date = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA);
+                String[] descriptions = new String[sessions.size()];
+                for (int i = 0; i < sessions.size(); i++) {
+                    LocalEvidenceStore.Summary item = sessions.get(i);
+                    String state = "ACTIVE".equals(item.status) ? "进行中"
+                            : "COMPLETED".equals(item.status) ? "已结束" : "状态未知";
+                    String time = item.startedAtMs > 0 ? date.format(new Date(item.startedAtMs)) : "未知";
+                    descriptions[i] = state + "  ·  开始时间 " + time
+                            + "\n样本 " + item.sampleCount + "  ·  事件 " + item.eventCount
+                            + "  ·  " + formatStorage(item.storageBytes);
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing() || version != historyVersion) return;
+                    historyTotal.setText(total);
+                    historyRows.removeAllViews();
+                    if (sessions.isEmpty()) {
+                        historyRows.addView(label("暂无本机历史任务，开始训练后可在这里查看。", 14, INK));
+                    } else {
+                        appendHistoryRows(version, sessions, descriptions, 0);
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (version != historyVersion || isDestroyed()) return;
+                    historyRows.removeAllViews();
+                    historyTotal.setText("读取历史任务失败，请重新打开记录页重试。" + detail(error));
+                });
+            }
+        });
+    }
+
+    private void appendHistoryRows(int version, List<LocalEvidenceStore.Summary> sessions,
+                                   String[] descriptions, int offset) {
+        if (version != historyVersion || isDestroyed() || isFinishing()) return;
+        int end = Math.min(offset + 6, sessions.size());
+        for (int i = offset; i < end; i++) {
+            LocalEvidenceStore.Summary item = sessions.get(i);
+            String description = descriptions[i];
+            TextView summary = label(description, 14, INK);
+            summary.setPadding(dp(3), dp(14), dp(3), dp(6));
+            historyRows.addView(summary);
+            LinearLayout actions = new LinearLayout(this);
+            actions.addView(actionButton("导出", 0xFF33443B,
+                    v -> exportEvidencePackage(item.sessionId)), weightedButton());
+            Button delete = actionButton("删除", 0xFFB04338, v -> new AlertDialog.Builder(this)
+                    .setTitle("删除本机任务？")
+                    .setMessage(description + "\n\n任务记录和导出缓存将被删除，无法恢复。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("确认删除", (dialog, which) -> deleteHistory(item.sessionId))
+                    .show());
+            delete.setEnabled("COMPLETED".equals(item.status));
+            actions.addView(delete, weightedButton());
+            historyRows.addView(actions);
+        }
+        if (end < sessions.size()) {
+            historyRows.postOnAnimation(() -> appendHistoryRows(version, sessions, descriptions, end));
+        }
+    }
+
+    private void showEvidenceError(String title, String reason) {
+        if (isDestroyed() || isFinishing()) return;
+        new AlertDialog.Builder(this).setTitle(title).setMessage(reason)
+                .setPositiveButton("知道了", null).show();
+    }
+
+    private void deleteHistory(String sessionId) {
+        evidenceWorker.execute(() -> {
+            try {
+                evidenceStore.deleteSession(sessionId);
+                renderEvidenceSummary(evidenceStore.latestSummary());
+                renderStatus("本机任务已删除。");
+            } catch (Exception error) {
+                runOnUiThread(() -> showEvidenceError("删除或更新本机任务失败",
+                        "请检查任务状态和本机文件" + detail(error)));
+            } finally {
+                runOnUiThread(this::refreshHistory);
+            }
+        });
+    }
+
+    private void exportLatestEvidence() {
+        exportEvidencePackage(null);
+    }
+
+    private void exportEvidencePackage(String sessionId) {
+        if (!exportInProgress.compareAndSet(false, true)) {
+            renderStatus("正在导出证据包，请稍候。");
+            return;
+        }
         exportEvidence.setEnabled(false);
         renderStatus("正在后台生成证据包；样本较多时可能需要几秒，请勿重复点击。");
         evidenceWorker.execute(() -> {
             try {
-                File file = evidenceStore.exportLatest();
+                File file = sessionId == null ? evidenceStore.exportLatest()
+                        : evidenceStore.exportSessionToCache(sessionId);
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("application/json");
+                share.putExtra(Intent.EXTRA_STREAM,
+                        FileProvider.getUriForFile(this, BuildConfig.APPLICATION_ID + ".fileprovider", file));
+                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 runOnUiThread(() -> {
-                    Intent share = new Intent(Intent.ACTION_SEND);
-                    share.setType("application/json");
-                    share.putExtra(
-                            Intent.EXTRA_STREAM,
-                            FileProvider.getUriForFile(this, BuildConfig.APPLICATION_ID + ".fileprovider", file)
-                    );
-                    share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    startActivity(Intent.createChooser(share, "导出 TKA 本地证据包"));
-                    renderStatus("证据包已生成：" + file.getName());
-                    exportEvidence.setEnabled(true);
-                    exportInProgress.set(false);
+                    if (isDestroyed() || isFinishing()) return;
+                    try {
+                        startActivity(Intent.createChooser(share, "导出 TKA 本地证据包"));
+                        renderStatus("证据包已生成：" + file.getName());
+                    } catch (RuntimeException error) {
+                        showEvidenceError("分享失败", "无法打开系统分享窗口，请检查可用的分享应用。" + detail(error));
+                    }
                 });
             } catch (Exception error) {
+                runOnUiThread(() -> showEvidenceError("证据包导出失败",
+                        "无法生成分享文件，请检查任务文件是否完整及缓存空间是否充足。" + detail(error)));
+            } finally {
                 runOnUiThread(() -> {
-                    renderStatus("证据包导出失败" + detail(error));
-                    exportEvidence.setEnabled(true);
                     exportInProgress.set(false);
+                    exportEvidence.setEnabled(latestId != null && !recording);
                 });
             }
         });
     }
 
     private void queueEvidenceSample(SensorSample sample) {
-        if (evidenceStore == null || !evidenceStore.isActive()) return;
+        if (!recording || evidenceWorker.isShutdown()) return;
         long previous = lastEvidenceQueuedAtMs.get();
         if (sample.recordedAtMs - previous < 450L
                 || !lastEvidenceQueuedAtMs.compareAndSet(previous, sample.recordedAtMs)) {
@@ -847,12 +988,16 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void persistPlatformConfiguration(GatewayConfig.Validation validation) {
+        persistPlatformConfiguration(validation, apiToken.getText().toString().trim());
+    }
+
+    private void persistPlatformConfiguration(GatewayConfig.Validation validation, String token) {
         preferences.edit()
                 .putString("apiUrl", validation.baseUrl)
                 .putString("patientId", validation.patientId)
                 .apply();
         if (securePreferences != null) {
-            securePreferences.edit().putString("apiToken", apiToken.getText().toString().trim()).apply();
+            securePreferences.edit().putString("apiToken", token).apply();
         }
     }
 
@@ -946,12 +1091,14 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void handleConnectionChanged(String address, boolean connected) {
-        if (evidenceStore != null && evidenceStore.isActive()) {
-            try {
-                renderEvidenceSummary(evidenceStore.recordConnectionEvent(address, connected));
-            } catch (Exception error) {
-                renderStatus("连接事件无法写入证据包" + detail(error));
-            }
+        if ((recording || starting) && !evidenceWorker.isShutdown()) {
+            evidenceWorker.execute(() -> {
+                try {
+                    if (evidenceStore.isActive()) renderEvidenceSummary(evidenceStore.recordConnectionEvent(address, connected));
+                } catch (Exception error) {
+                    renderStatus("连接事件无法写入证据包" + detail(error));
+                }
+            });
         }
         if (address.equals(connectedThighAddress)) {
             thighConnected = connected;
@@ -993,17 +1140,17 @@ public final class MainActivity extends AppCompatActivity {
         if (platformGateway != null) {
             platformGateway.onPlacementRevisionChanged(revision);
         }
-        if (evidenceStore != null && evidenceStore.isActive()) {
-            try {
-                evidenceStore.finish("PLACEMENT_CHANGED");
-                renderEvidenceSummary(evidenceStore.start(
-                        patientId.getText().toString(),
-                        BuildConfig.VERSION_NAME
-                ));
-            } catch (Exception error) {
-                renderStatus("佩戴位置已更新，但本地任务切换失败" + detail(error));
-                return;
-            }
+        if ((recording || starting) && !evidenceWorker.isShutdown()) {
+            String subject = patientId.getText().toString();
+            evidenceWorker.execute(() -> {
+                try {
+                    if (!evidenceStore.isActive()) return;
+                    renderEvidenceSummary(evidenceStore.finish("PLACEMENT_CHANGED"));
+                    renderEvidenceSummary(evidenceStore.start(subject, BuildConfig.VERSION_NAME));
+                } catch (Exception error) {
+                    renderStatus("佩戴位置已更新，但本地任务切换失败" + detail(error));
+                }
+            });
         }
         syncState.setText(
                 "网页同步：佩戴位置版本 " + revision
@@ -1127,7 +1274,12 @@ public final class MainActivity extends AppCompatActivity {
 
     private void renderEvidenceSummary(LocalEvidenceStore.Summary summary) {
         runOnUiThread(() -> {
-            if (localEvidenceState == null) return;
+            if (isDestroyed() || isFinishing()) return;
+            boolean active = summary != null && "ACTIVE".equals(summary.status);
+            boolean changed = summary != null && (!summary.sessionId.equals(latestId) || active != recording);
+            recording = active;
+            latestId = summary == null ? null : summary.sessionId;
+            if (changed && pages[2].getVisibility() == View.VISIBLE) refreshHistory();
             if (summary == null) {
                 localEvidenceState.setText("本地证据：暂无任务。连接 BT50 后即可开始。");
                 exportEvidence.setEnabled(false);
@@ -1139,7 +1291,7 @@ public final class MainActivity extends AppCompatActivity {
                             + "\n已保存样本：" + summary.sampleCount
                             + " · 事件：" + summary.eventCount
             );
-            exportEvidence.setEnabled(!"ACTIVE".equals(summary.status));
+            exportEvidence.setEnabled(!active && !exportInProgress.get());
         });
     }
 
