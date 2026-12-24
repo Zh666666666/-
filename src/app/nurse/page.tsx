@@ -892,7 +892,7 @@ export default function NursePage() {
                     </Button>
                   ) : null}
                   {selectedLatest ? (
-                    <Badge variant={selectedLatest.flexionAngle < 78 || (selectedLatest.source === "MANUAL" && selectedLatest.painScore >= 7) ? "destructive" : "success"} className="px-3 py-1 text-sm">
+                    <Badge variant={selectedLatest.flexionAngle < 78 || (selectedLatest.source === "MANUAL" && (selectedLatest.painScore ?? 0) >= 7) ? "destructive" : "success"} className="px-3 py-1 text-sm">
                       最新 {formatTime(selectedLatest.recordedAt)}
                     </Badge>
                   ) : null}

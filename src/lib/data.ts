@@ -1,5 +1,5 @@
-import { dashboardReportsQuery } from "@/lib/dashboard-reports";
-import type { AiAnalysisItem } from "@/lib/rehab";
+import { dashboardHistoryQuery, dashboardReportsQuery } from "@/lib/dashboard-reports";
+import type { AiAnalysisItem, KneeDataPoint } from "@/lib/rehab";
 import { getDemoDashboardData } from "@/lib/demo-store";
 import { getRuntimeReadiness, isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
@@ -36,7 +36,7 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
 
   const patientIds = patientScope ? (Array.isArray(patientScope) ? patientScope : [patientScope]) : undefined;
   const patientWhere = patientIds ? { patientId: { in: patientIds } } : undefined;
-  const [patients, records, alerts, nursingRecords, aiAnalyses, nurseProfiles] = await Promise.all([
+  const [patients, records, alerts, nursingRecords, aiAnalyses, nurseProfiles, history] = await Promise.all([
     prisma.patient.findMany({
       where: patientIds ? { id: { in: patientIds } } : undefined,
       orderBy: [
@@ -61,6 +61,7 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
     }),
     prisma.$queryRaw<Array<Omit<AiAnalysisItem, "createdAt"> & { createdAt: Date }>>(dashboardReportsQuery(patientIds)),
     prisma.profile.findMany({ where: { role: "nurse" }, select: { userId: true, name: true } }),
+    prisma.$queryRaw<{ point: KneeDataPoint }[]>(dashboardHistoryQuery(patientIds)),
   ]);
 
   const nurseNames = new Map(nurseProfiles.map((profile) => [profile.userId, profile.name]));
@@ -74,7 +75,7 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
       createdAt: undefined,
       updatedAt: patient.updatedAt.toISOString(),
     })) as DashboardData["patients"],
-    records: records.toReversed().map((record) => ({
+    records: [...history.map(row => row.point), ...records.map((record) => ({
       id: record.id,
       patientId: record.patientId,
       flexionAngle: record.flexionAngle,
@@ -86,7 +87,7 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
       signalStrength: record.signalStrength,
       source: record.source,
       recordedAt: record.recordedAt.toISOString(),
-    })),
+    }))].sort((a,b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt)),
     alerts: alerts.map((alert) => ({
       id: alert.id,
       patientId: alert.patientId,

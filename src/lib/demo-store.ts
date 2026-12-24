@@ -21,7 +21,8 @@ import {
   type ProfileItem,
   type UserRole,
 } from "@/lib/rehab";
-import { calculateRehabMetrics } from "@/lib/rehab-metrics";
+import { calculateRehabMetrics, calculateLiveWindow, liveSamplesPerSide } from "@/lib/rehab-metrics";
+import { sessionHistoryPoint } from "@/lib/session-history";
 import { measurementVersion, measurementIssue } from "@/lib/measurement-version";
 import { resolveSensorDataSource } from "@/lib/sample-provenance";
 import {
@@ -45,7 +46,7 @@ type DemoState = Omit<DashboardData, "nursingRecords"> & {
   calibrationRecords: (CalibrationRecordItem & { baseline?: unknown })[];
 };
 
-const MAX_DEMO_SENSOR_SAMPLES = 500;
+const MAX_DEMO_SENSOR_SAMPLES = liveSamplesPerSide * 2 + 100;
 
 function resolveKneeAngleMode(raw: unknown, confidence: number | null | undefined): SensorSampleItem["kneeAngleMode"] {
   if (raw && typeof raw === "object" && "kneeAngleMode" in raw) {
@@ -700,8 +701,18 @@ export function finishDemoSensorSession(id: string, status: "COMPLETED" | "ABORT
     return null;
   }
 
+  if (session.status !== "ACTIVE") return session;
   session.status = status;
   session.endedAt = new Date().toISOString();
+  const samples = state.sensorSamples.filter(s => s.sessionId === id && s.patientId === session.patientId);
+  if (status === "COMPLETED" && samples.length === session.sampleCount && samples[0]?.angleVersion) {
+    const metrics = calculateRehabMetrics({
+      samples, clinicalRecords: state.records, calibration: demoCalibration(samples[0]),
+      patientId: session.patientId, now: new Date(samples[0].recordedAt),
+    });
+    const point = sessionHistoryPoint(session, samples, metrics);
+    if (point) state.records = [...state.records, point].slice(-160);
+  }
   return session;
 }
 
@@ -775,6 +786,7 @@ export function addDemoSensorSample(input: SensorSampleInput) {
   };
 
   state.sensorSamples = [sample, ...state.sensorSamples].slice(0, MAX_DEMO_SENSOR_SAMPLES);
+  if (sample.angleVersion) return { sample, record: null, alert: null, duplicate: false };
 
   const oppositePlacement = sample.placement === "THIGH" ? "SHANK" : sample.placement === "SHANK" ? "THIGH" : null;
   const calibration = demoCalibration(sample);
@@ -868,18 +880,18 @@ export function getDemoSensorLiveSnapshot(patientId: string) {
   const latest = samples[0] ?? null;
   const dualActive = Boolean(latestByPlacement.THIGH && latestByPlacement.SHANK);
   const dashboard = getDemoDashboardData();
-  const clinicalRecords = dashboard.records
-    .filter((record) => record.patientId === patientId)
-    .slice(-12);
+  const session = getState().sensorSessions.find(s => s.id === latest?.sessionId && s.patientId === patientId);
+  const window = getState().sensorSamples.filter(s => s.patientId === patientId
+    && s.sessionId === latest?.sessionId && s.placementRevision === latest?.placementRevision);
   const patient = dashboard.patients.find((item) => item.id === patientId);
   const calibration = demoCalibration(latest ?? undefined);
-  const metrics = calculateRehabMetrics({
+  const { metrics, clinicalRecords } = calculateLiveWindow({
     patientId,
-    samples,
-    clinicalRecords,
+    samples: window,
+    clinicalRecords: dashboard.records.filter(r => r.patientId === patientId && r.source === "MANUAL"),
     targetFlexion: patient?.targetFlexion,
     calibration,
-  });
+  }, session?.status);
 
   return {
     patientId,

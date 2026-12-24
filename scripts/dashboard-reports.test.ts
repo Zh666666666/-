@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { accessiblePatientIds } from "../src/lib/access-control";
-import { dashboardReportsQuery } from "../src/lib/dashboard-reports";
+import { dashboardHistoryQuery, dashboardReportsQuery } from "../src/lib/dashboard-reports";
 import { calculateRehabMetrics, evidencePairs } from "../src/lib/rehab-metrics";
 import { calibration, epoch, motion } from "./synthetic-motion";
 import { matchesAnalysisSession } from "../src/lib/ai-evidence";
@@ -59,4 +59,29 @@ test("dashboard retains two reports per authorized patient under skewed activity
   }));
   assert.deepEqual(await load([]), []);
   assert.equal((await load(["p2"])).length, 2);
+});
+
+test("dashboard reads only scoped, completed and retained session points", async t => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`
+    CREATE TABLE patients (id text PRIMARY KEY);
+    INSERT INTO patients VALUES ('a'), ('b');
+    CREATE TABLE sensor_sessions (id text, patient_id text, status text, source text, started_at timestamp, summary jsonb);
+    INSERT INTO sensor_sessions
+    SELECT k, owner, status, source, now() - age * interval '1 day',
+           jsonb_build_object('historyPoint',jsonb_build_object('id','training:'||k,'patientId',p))
+    FROM (VALUES ('1','a','a','COMPLETED','HARDWARE',0), ('2','b','b','COMPLETED','HARDWARE',1),
+      ('3','a','b','COMPLETED','HARDWARE',0), ('4','a','a','ABORTED','HARDWARE',0),
+      ('5','a','a','COMPLETED','DEMO',0), ('6','a','a','COMPLETED','HARDWARE',16))
+    AS x(k,owner,p,status,source,age);
+  `);
+  async function history(ids?: string[]) {
+    const query = dashboardHistoryQuery(ids);
+    return (await db.query<{point:{id:string}}>(query.text, query.values)).rows.map(r => r.point.id).sort();
+  }
+  assert.deepEqual(await history(), ["training:1", "training:2"]);
+  assert.deepEqual(await history(["a"]), ["training:1"]);
+  assert.deepEqual(await history(["b"]), ["training:2"]);
+  assert.deepEqual(await history([]), []);
 });

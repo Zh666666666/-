@@ -98,9 +98,9 @@ export type KneeDataPoint = {
   extensionAngle: number;
   activityFrequency: number;
   activityDuration: number;
-  painScore: number;
+  painScore: number | null;
   batteryLevel: number | null;
-  signalStrength: number;
+  signalStrength: number | null;
   source: "SMART_BRACE" | "HARDWARE" | "MANUAL" | "DEMO";
   recordedAt: string;
 };
@@ -387,7 +387,7 @@ export function assessKneeRecord(record: {
   flexionAngle: number;
   activityFrequency: number;
   activityDuration: number;
-  painScore?: number;
+  painScore?: number | null;
 }): {
   type: AlertType;
   severity: AlertSeverity;

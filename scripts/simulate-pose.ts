@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { epoch, calibration } from "./synthetic-motion";
-import { calculateRehabMetrics, evidencePairs } from "../src/lib/rehab-metrics";
+import { calculateLiveWindow, calculateRehabMetrics, evidencePairs, liveSamplesPerSide } from "../src/lib/rehab-metrics";
+import { sessionHistoryPoint } from "../src/lib/session-history";
 import { baseline, modes, poseSamples, type Mode } from "./pose-samples";
 import { canAnalyzeSession } from "../src/lib/ai-evidence";
 import { callbackDrift } from "../src/lib/callback-drift";
@@ -112,3 +113,42 @@ for (const [seconds, slope] of [[4, 16], [8, 8], [16, 4], [32, 2]]) {
 assert.equal(callbackDrift(timing(3, 20, "SHANK")), false);
 assert.equal(callbackDrift(timing(24, 4, "SHANK", true)), true);
 console.log("4/8/16/32 s gradual skew, sparse callbacks, shared jitter and rate changes checked");
+
+for (const [upper, lower] of [[50,50], [50,20], [20,50], [50,10], [10,50]]) {
+  for (const drift of ["THIGH", "SHANK", "both", "none"]) {
+    const frames = poseSamples(upper, lower, 7, 0, "bend", 0, 64);
+    for (const s of frames) {
+      const t = Date.parse(s.recordedAt) - epoch;
+      if (drift === "both" || drift === s.placement) {
+        s.recordedAt = new Date(epoch + t + Math.round(t * 0.002)).toISOString();
+      }
+      s.clinicalEligible = true;
+      s.flexionAngle = 95 * (1 - Math.cos(Math.PI * t / 2000)) / 2;
+    }
+    const input = { samples: frames, calibration: { ...calibration, baseline },
+      clinicalRecords: [], now: new Date(epoch + 64500) };
+    const take = (n: number) => ["THIGH", "SHANK"].flatMap(side =>
+      frames.filter(s => s.placement === side).slice(-n)).reverse();
+    const whole = calculateRehabMetrics(input);
+    const live = calculateLiveWindow({ ...input, samples: take(liveSamplesPerSide) }, "ACTIVE");
+    const delayed = drift === "THIGH" || drift === "SHANK";
+    assert.equal(callbackDrift(take(1000).sort((a,b) => a.recordedAt.localeCompare(b.recordedAt))), false);
+    for (const m of [whole, live.metrics]) {
+      assert.equal(m.dataQuality.reasonCodes.includes("CALLBACK_DRIFT"), delayed);
+      assert.equal(m.clinicalEligible, !delayed, [upper,lower,drift,...m.dataQuality.reasonCodes].join("/"));
+    }
+    const session = { id: frames[0].sessionId!, patientId: frames[0].patientId, status: "COMPLETED", source: "HARDWARE" };
+    const point = sessionHistoryPoint(session, frames, whole);
+    assert.equal(Boolean(point), !delayed);
+    assert.equal(live.clinicalRecords.length, delayed ? 0 : 3);
+    if (!delayed) {
+      assert.equal(point?.activityFrequency, 16);
+      assert.ok(live.clinicalRecords.every(p => Math.abs(p.flexionAngle - 95) < 3));
+      assert.equal(sessionHistoryPoint({ ...session, status: "ABORTED" }, frames, whole), null);
+      assert.equal(sessionHistoryPoint({ ...session, patientId: "other" }, frames, whole), null);
+      assert.equal(sessionHistoryPoint({ ...session, id: "other" }, frames, whole), null);
+      assert.deepEqual(calculateLiveWindow(input, "ABORTED").clinicalRecords, []);
+    }
+  }
+}
+console.log("20 high-rate live/whole comparisons: gradual skew vs shared delay and controls");

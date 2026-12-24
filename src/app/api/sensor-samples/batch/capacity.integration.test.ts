@@ -145,6 +145,7 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
         raw: { syntheticCapacityTest: true, kneeAngleMode: "DUAL_SENSOR", angleVersion, zeroGeneration: "legacy", softwareZero: zero },
       }));
       assert.equal((await (await POST(request(token, motion))).json()).accepted, 80);
+      assert.equal(await prisma.kneeDataRecord.count({ where: { patientId: patient.id } }), 0);
       const alerts = () => prisma.alertLog.count({ where: { patientId: patient.id, type: "ROM_LOW" } });
       assert.equal(await alerts(), 0);
       const finish = () => PATCH(new Request("http://localhost/api/sensor-sessions/" + session.id, {
@@ -153,6 +154,10 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
       const result = await (await finish()).json();
       assert.equal(result.summary.metrics.training.repetitions, inconsistent ? null : 2);
       assert.equal(result.summary.metrics.clinicalEligible, !inconsistent);
+      assert.equal(result.summary.historyPoint?.activityFrequency ?? null, inconsistent ? null : 2);
+      const late = await (await POST(request(token, [{ ...motion[0], gatewaySampleId: motion[0].gatewaySampleId + "-late" }]))).json();
+      assert.equal(late.results[0].status, 409);
+      assert.equal(await prisma.sensorSample.count({ where: { sessionId: session.id } }), 80);
       if (inconsistent) {
         assert.ok(result.summary.metrics.dataQuality.reasonCodes.includes("POSE_DISAGREEMENT"));
         assert.equal(result.summary.metrics.risk.score, null);

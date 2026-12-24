@@ -57,7 +57,7 @@ type LiveSnapshot = {
   latest: SensorSampleItem | null;
   latestByPlacement: Partial<Record<DevicePlacement, SensorSampleItem | null>>;
   samples: SensorSampleItem[];
-  clinicalRecords: KneeDataPoint[];
+  clinicalRecords: Pick<KneeDataPoint, "recordedAt" | "flexionAngle" | "source">[];
   metrics: RehabMetrics;
 };
 
@@ -582,7 +582,7 @@ export default function SensorLivePage() {
           </Card>
         </section>
 
-        <p className="text-sm text-slate-600">以下只统计最近一段动作。随着新动作加入，次数和时长会变化，不是整次训练的累计值。</p>
+        <p className="text-sm text-slate-600">这里只看最近 36 秒。整次训练的次数和时长，请在结束后查看训练记录。</p>
         <section className={`grid gap-4 ${showProfessional ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-2"}`} aria-label="最近一段训练情况">
           {[
             ...(showProfessional ? [
@@ -900,14 +900,16 @@ export default function SensorLivePage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-xl text-[#12211c]">
                 <Activity className="size-5 text-emerald-700" />
-                临床趋势（10 秒聚合）
+                本次弯曲趋势（每 10 秒取 P95）
               </CardTitle>
             </CardHeader>
             <CardContent className="relative h-72 min-w-0">
               {clinicalSeries.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-sm text-slate-500">
                   <AlertTriangle className="size-5 text-amber-600" />
-                  尚无临床聚合点。单传感器 confidence=0.35 只保留原始帧。
+                  {metrics?.dataQuality.reasonCodes.includes("CALLBACK_DRIFT")
+                    ? "两路数据逐渐错开，已暂停显示趋势。"
+                    : "等待本次训练通过核对，并收齐完整的 10 秒双路数据。"}
                 </div>
               ) : (
                 <div className="absolute inset-0 pt-1"><ResponsiveContainer width="100%" height="100%" minWidth={0}>
@@ -916,7 +918,7 @@ export default function SensorLivePage() {
                     <XAxis dataKey="time" tick={{ fontSize: 11 }} minTickGap={20} />
                     <YAxis tick={{ fontSize: 11 }} domain={[0, 150]} />
                     <Tooltip />
-                    <Line type="monotone" dataKey="flexion" name="临床屈曲°" stroke="#12211c" strokeWidth={2.5} dot />
+                    <Line type="linear" dataKey="flexion" name="弯曲角度 P95（°）" stroke="#12211c" strokeWidth={2.5} dot />
                   </LineChart>
                 </ResponsiveContainer></div>
               )}

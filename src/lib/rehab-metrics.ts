@@ -379,14 +379,44 @@ export function evidencePairs(samples: SensorSampleItem[]) {
   }).flat();
 }
 
-export function calculateRehabMetrics({
+// Keep the longest (32 s) drift window plus a margin at 50 Hz. The response
+// still contains only the requested preview frames, not this analysis buffer.
+export const liveSamplesPerSide = 1800;
+
+export function calculateLiveWindow(input: MetricInput, status?: string) {
+  const newest = input.samples.reduce((t, s) => Math.max(t, Date.parse(s.recordedAt)), 0);
+  const samples = input.samples.filter(s => !(Date.parse(s.recordedAt) < newest - 36_000));
+  const { metrics, synchronizedPairs } = evaluate({ ...input, samples });
+  const clinicalRecords: { recordedAt: string; flexionAngle: number; source: "HARDWARE" }[] = [];
+  if (status !== "ABORTED" && metrics.clinicalEligible && metrics.dataQuality.calibrationStatus === "GOOD") {
+    // Use complete clock-aligned bins, so polling does not move the boundaries.
+    const start = synchronizedPairs[0].at;
+    const end = synchronizedPairs.at(-1)!.at;
+    for (let t = Math.ceil(start / 10000) * 10000; t + 10000 <= end; t += 10000) {
+      const bin = synchronizedPairs.filter(p => p.at >= t && p.at < t + 10000);
+      if (!bin.length || bin[0].at - t > 250 || t + 10000 - bin.at(-1)!.at > 250
+        || bin.some((p,i) => i > 0 && p.at - bin[i-1].at > 250)) continue;
+      const peak = quantile(bin.map(p => p.flexionAngle), 0.95);
+      if (peak !== null) clinicalRecords.push({
+        recordedAt: new Date(t + 10000).toISOString(), flexionAngle: round(peak), source: "HARDWARE",
+      });
+    }
+  }
+  return { metrics, clinicalRecords };
+}
+
+export function calculateRehabMetrics(input: MetricInput): RehabMetrics {
+  return evaluate(input).metrics;
+}
+
+function evaluate({
   patientId,
   samples,
   clinicalRecords,
   targetFlexion = 110,
   calibration = null,
   now = new Date(),
-}: MetricInput): RehabMetrics {
+}: MetricInput) {
   const target = clamp(targetFlexion ?? 110, 60, 150);
   const owners = new Set(samples.map(s => s.patientId));
   const owner = patientId ?? (owners.size === 1 ? samples[0].patientId : null);
@@ -578,7 +608,7 @@ export function calculateRehabMetrics({
         ? "WATCH"
         : "STABLE";
 
-  return {
+  const metrics: RehabMetrics = {
     generatedAt: now.toISOString(),
     clinicalEligible,
     provenance: resolveProvenance(ordered),
@@ -635,4 +665,5 @@ export function calculateRehabMetrics({
       "当前网关角度仍是双传感器 Pitch 差值预览；在四元数相对姿态和功能轴校准落地前，本结果只用于训练监测，不作为临床量角器替代。",
     ],
   };
+  return { metrics, synchronizedPairs };
 }

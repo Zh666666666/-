@@ -10,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { sessionFlexionReview } from "@/lib/rehab-metrics";
 import { canAnalyzeSession } from "@/lib/ai-evidence";
 import { alertCooldownMs } from "@/lib/sensor-ingestion";
+import { sessionHistoryPoint } from "@/lib/session-history";
 import { evaluateSensorSession, familyStatus, scheduleSensorDataPurge } from "@/lib/session-evaluation";
 
 const sessionUpdateSchema = z.object({
@@ -56,6 +57,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const summary = evaluation ? {
     status: review ? "NEEDS_ATTENTION" : familyStatus(evaluation.metrics, status === "ABORTED"),
     metrics: evaluation.metrics,
+    historyPoint: sessionHistoryPoint(evaluation.session, evaluation.samples, evaluation.metrics),
     generatedAt: new Date().toISOString(),
     retention: { rawFramesHours: 72, summaryDays: 15 },
   } : null;

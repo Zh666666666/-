@@ -9,7 +9,7 @@ import { gatewayUnauthorizedResponse, gatewayDeviceUnauthorizedResponse } from "
 import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import { measurementIssue, measurementVersion } from "@/lib/measurement-version";
-import { calculateRehabMetrics } from "@/lib/rehab-metrics";
+import { calculateLiveWindow, liveSamplesPerSide } from "@/lib/rehab-metrics";
 import { isJsonWithinBytes } from "@/lib/request-limits";
 import { isLivePair } from "@/lib/sensor-freshness";
 import type { SensorSampleItem } from "@/lib/rehab";
@@ -204,7 +204,7 @@ export async function GET(request: Request) {
     sessionId: session.id,
     placementRevision: session.placementRevision,
   } : { patientId, sessionId: null };
-  const [samples, metricThigh, metricShank, clinicalRecords, patient, calibration, manual] = await Promise.all([
+  const [samples, metricThigh, metricShank, patient, calibration, manual] = await Promise.all([
     prisma.sensorSample.findMany({
       where: sampleWhere,
       orderBy: { recordedAt: "desc" },
@@ -213,17 +213,12 @@ export async function GET(request: Request) {
     prisma.sensorSample.findMany({
       where: { ...sampleWhere, placement: "THIGH" },
       orderBy: { recordedAt: "desc" },
-      take: 1_000,
+      take: liveSamplesPerSide,
     }),
     prisma.sensorSample.findMany({
       where: { ...sampleWhere, placement: "SHANK" },
       orderBy: { recordedAt: "desc" },
-      take: 1_000,
-    }),
-    prisma.kneeDataRecord.findMany({
-      where: { patientId },
-      orderBy: { recordedAt: "desc" },
-      take: 12,
+      take: liveSamplesPerSide,
     }),
     prisma.patient.findUnique({
       where: { id: patientId },
@@ -257,14 +252,13 @@ export async function GET(request: Request) {
   const latest = serialized[0] ?? null;
   const now = Date.now();
   const dualActive = isLivePair(latestByPlacement.THIGH, latestByPlacement.SHANK, now);
-  const serializedClinicalRecords = clinicalRecords.map(serializeKneeRecord).reverse();
-  const metrics = calculateRehabMetrics({
+  const { metrics, clinicalRecords } = calculateLiveWindow({
     patientId,
     samples: metricSamples,
     clinicalRecords: manual.map(serializeKneeRecord),
     targetFlexion: patient?.targetFlexion,
     calibration,
-  });
+  }, session?.status);
 
   return NextResponse.json({
     patientId,
@@ -277,7 +271,7 @@ export async function GET(request: Request) {
     latest,
     latestByPlacement,
     samples: serialized,
-    clinicalRecords: serializedClinicalRecords,
+    clinicalRecords,
     metrics,
   });
 }
@@ -414,6 +408,7 @@ export async function POST(request: Request) {
     raw: ingestRaw as Prisma.InputJsonValue,
   };
 
+  const closedDuringUpload = new Error("Session closed during upload");
   const result = await prisma.$transaction(async (transaction) => {
     const duplicate = Boolean(body.gatewaySampleId) && (
       await transaction.sensorSample.createMany({ data: sampleData, skipDuplicates: true })
@@ -427,10 +422,13 @@ export async function POST(request: Request) {
     }
 
     if (body.sessionId) {
-      await transaction.sensorSession.update({
-        where: { id: body.sessionId },
+      // Serialize the final frame with session closure. Roll back the insert
+      // if completion won the race after the initial authorization check.
+      const updated = await transaction.sensorSession.updateMany({
+        where: { id: body.sessionId, patientId: body.patientId, status: "ACTIVE", placementRevision: body.placementRevision },
         data: { sampleCount: { increment: 1 } },
       });
+      if (!updated.count) throw closedDuringUpload;
     }
 
     if (body.deviceId) {
@@ -443,6 +441,12 @@ export async function POST(request: Request) {
           status: typeof body.batteryLevel === "number" && body.batteryLevel <= 20 ? "LOW_BATTERY" : "ONLINE",
         },
       });
+    }
+
+    // A versioned callback cannot establish repetitions or duration. Publish
+    // only the finalized summary after the whole session passes evaluation.
+    if (measurementVersion(body.raw).angleVersion) {
+      return { sample, kneeRecord: null, alert: null, duplicate: false };
     }
 
     const currentMode = resolveKneeAngleMode(body.raw, body.confidence);
@@ -566,8 +570,12 @@ export async function POST(request: Request) {
     const alert = null;
 
     return { sample, kneeRecord, alert, duplicate: false };
+  }).catch(error => {
+    if (error === closedDuringUpload) return null;
+    throw error;
   });
 
+  if (!result) return NextResponse.json({ error: "Sensor session is not active", code: "SESSION_NOT_ACTIVE" }, { status: 409 });
   const { sample, kneeRecord, alert, duplicate } = result;
 
   if (duplicate && (
