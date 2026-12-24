@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { AccessibilityToggle } from "@/components/accessibility-toggle";
 import { LegalLinks } from "@/components/legal-links";
 import { PatientAccessManager } from "@/components/patient-access-manager";
 import { PatientMedicalRecord } from "@/components/patient-medical-record";
@@ -134,11 +135,12 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
               {role === "family" ? "账号联系人资料与患者病历分开保存；下方患者档案会与主管护士共享。" : "维护你的联系方式和工作信息；你只会看到由归属码绑定给你的患者。"}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline"><Link href={backHref}>返回工作台</Link></Button>
             <Button variant="outline" onClick={logout} disabled={loggingOut}><LogOut className="size-4" />{loggingOut ? "正在退出" : "退出登录"}</Button>
           </div>
         </header>
+        <AccessibilityToggle />
         {logoutError && <p role="alert" className="text-sm text-red-700">{logoutError}</p>}
 
         {message ? <p className="flex items-center gap-2 rounded-lg border border-[rgba(47,125,92,0.20)] bg-[var(--success-soft)] px-3.5 py-2.5 text-[0.8125rem] font-medium leading-5 text-emerald-800"><CheckCircle2 className="size-4 shrink-0" />{message}</p> : null}

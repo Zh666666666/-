@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Activity, CalendarClock, ChevronRight, FileCheck2, HeartPulse, Home, LogOut, Radio, ShieldCheck, Stethoscope, UserRound } from "lucide-react";
 
+import { AccessibilityToggle } from "@/components/accessibility-toggle";
 import { BrandLockup } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import type { UserRole } from "@/lib/auth";
@@ -88,7 +89,7 @@ export function RoleNavigation() {
     window.location.assign("/login");
   }
 
-  if (!role || pathname === "/" || pathname === "/login" || pathname === "/register") {
+  if (!role || pathname === "/" || pathname === "/help" || pathname === "/login" || pathname === "/register") {
     return null;
   }
 
@@ -161,6 +162,7 @@ export function RoleNavigation() {
           </div>
 
           <div className="mt-auto space-y-2 border-t border-hairline pt-4">
+            <AccessibilityToggle />
             <div className="mb-2 flex items-center gap-3 rounded-xl bg-sand-50 px-3 py-2.5">
               <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brass-200 text-xs font-semibold text-brass-800">
                 {role === "family" ? "家" : "护"}

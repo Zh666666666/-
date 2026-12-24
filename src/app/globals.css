@@ -363,6 +363,14 @@
     -webkit-text-size-adjust: 100%;
   }
 
+  html[data-text-scale="large"] {
+    font-size: 112.5%;
+    --muted-foreground: #334155;
+    --subtle-foreground: #3d5066;
+    --color-slate-500: #40526a;
+    --color-slate-600: #334155;
+  }
+
   body {
     min-height: 100vh;
     overflow-x: hidden;
@@ -915,6 +923,24 @@
 .spin-slow {
   transform-origin: var(--spin-origin, 50% 50%);
   animation: spin-360 120s linear infinite;
+}
+
+html[data-text-scale="large"] :is(button, [data-slot="button"], nav a) {
+  min-height: 48px;
+  min-width: 48px;
+}
+
+@media (max-width: 767px) {
+  html[data-text-scale="large"] main {
+    overflow-wrap: anywhere;
+  }
+
+  html[data-text-scale="large"] :is(button, [data-slot="button"]) {
+    max-width: 100%;
+    white-space: normal;
+    height: auto;
+    flex-shrink: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
