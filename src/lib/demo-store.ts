@@ -69,11 +69,11 @@ type KneeRecordInput = {
   patientId: string;
   flexionAngle: number;
   extensionAngle?: number;
-  activityFrequency: number;
-  activityDuration: number;
-  painScore?: number;
+  activityFrequency: number | null;
+  activityDuration: number | null;
+  painScore?: number | null;
   batteryLevel?: number;
-  signalStrength?: number;
+  signalStrength?: number | null;
   source?: KneeDataPoint["source"];
   recordedAt?: string;
   assessmentScope?: "full" | "rom-only";
@@ -511,9 +511,9 @@ export function addDemoKneeRecord(input: KneeRecordInput) {
     extensionAngle: input.extensionAngle ?? 0,
     activityFrequency: input.activityFrequency,
     activityDuration: input.activityDuration,
-    painScore: input.painScore ?? 0,
+    painScore: input.painScore === undefined ? 0 : input.painScore,
     batteryLevel: input.batteryLevel ?? 92,
-    signalStrength: input.signalStrength ?? 96,
+    signalStrength: input.signalStrength === undefined ? 96 : input.signalStrength,
     source: input.source ?? "SMART_BRACE",
     recordedAt: input.recordedAt ?? new Date().toISOString(),
   } satisfies KneeDataPoint;
@@ -836,11 +836,11 @@ export function addDemoSensorSample(input: SensorSampleInput) {
         patientId: input.patientId,
         flexionAngle: trustedPairAngle,
         extensionAngle: Math.max(0, input.extensionAngle ?? 0),
-        activityFrequency: 1,
-        activityDuration: 1,
-        painScore: 0,
+        activityFrequency: null,
+        activityDuration: null,
+        painScore: null,
         batteryLevel: input.batteryLevel ?? device?.batteryLevel ?? 92,
-        signalStrength: input.signalStrength ?? device?.signalStrength ?? 96,
+        signalStrength: input.signalStrength ?? null,
         source,
         recordedAt: now,
         assessmentScope: "rom-only",

@@ -665,7 +665,8 @@ export default function NursePage() {
   const latestByPatient = patients.map((patient) => latestRecordFor(records, patient.id)).filter(Boolean) as KneeDataPoint[];
   const averageFlexion = latestByPatient.length ? latestByPatient.reduce((sum, record) => sum + record.flexionAngle, 0) / latestByPatient.length : null;
   const averageExtension = latestByPatient.length ? latestByPatient.reduce((sum, record) => sum + record.extensionAngle, 0) / latestByPatient.length : null;
-  const averageDuration = latestByPatient.length ? latestByPatient.reduce((sum, record) => sum + record.activityDuration, 0) / latestByPatient.length : null;
+  const durations = latestByPatient.map(record => record.activityDuration).filter(value => value != null);
+  const averageDuration = durations.length ? durations.reduce((sum, value) => sum + value, 0) / durations.length : null;
 
   return (
     <main className="ambient app-workspace relative min-h-screen bg-canvas pb-32 text-ink-900 md:pb-0">
@@ -860,7 +861,7 @@ export default function NursePage() {
                       <div className="mt-3 grid grid-cols-3 gap-1.5 text-center text-[11px] md:mt-4 md:gap-2 md:text-xs">
                         <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#e2ede6] text-[#3c6552]")}>屈曲 {latest ? `${latest.flexionAngle.toFixed(0)}°` : "--"}</span>
                         <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#e2ede6] text-[#3c6552]")}>频次 {latest?.activityFrequency ?? "--"}</span>
-                        <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#fbf1dd] text-[#6f4c1c]")}>疼痛 {latest?.source === "MANUAL" ? latest.painScore : "未填"}</span>
+                        <span className={cn("rounded-xl px-2 py-1.5 md:rounded-2xl md:py-2", active ? "bg-white/10" : "bg-[#fbf1dd] text-[#6f4c1c]")}>疼痛 {latest?.source === "MANUAL" && latest.painScore != null ? latest.painScore : "未填"}</span>
                       </div>
                     </button>
                     {alert ? <p className="mt-3 rounded-2xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{alert.title}</p> : null}
@@ -892,7 +893,7 @@ export default function NursePage() {
                     </Button>
                   ) : null}
                   {selectedLatest ? (
-                    <Badge variant={selectedLatest.flexionAngle < 78 || (selectedLatest.source === "MANUAL" && (selectedLatest.painScore ?? 0) >= 7) ? "destructive" : "success"} className="px-3 py-1 text-sm">
+                    <Badge variant={selectedLatest.flexionAngle < 78 || (selectedLatest.source === "MANUAL" && selectedLatest.painScore != null && selectedLatest.painScore >= 7) ? "destructive" : "success"} className="px-3 py-1 text-sm">
                       最新 {formatTime(selectedLatest.recordedAt)}
                     </Badge>
                   ) : null}
@@ -902,8 +903,8 @@ export default function NursePage() {
                 <div className="grid gap-4 md:grid-cols-4">
                   <PatientMetric icon={Activity} metric="flexion" label="屈曲角度" value={selectedLatest ? `${selectedLatest.flexionAngle.toFixed(0)}°` : "--"} danger={(selectedLatest?.flexionAngle ?? 100) < 78} />
                   <PatientMetric icon={Stethoscope} metric="extension" label="伸直度" value={selectedLatest ? `${selectedLatest.extensionAngle.toFixed(0)}°` : "--"} danger={(selectedLatest?.extensionAngle ?? 0) > 8} />
-                  <PatientMetric icon={HeartPulse} metric="frequency" label="活动频次" value={selectedLatest ? `${selectedLatest.activityFrequency} 次` : "--"} danger={(selectedLatest?.activityFrequency ?? 8) < 6} />
-                  <PatientMetric icon={Clock3} metric="duration" label="训练时长" value={selectedLatest ? `${selectedLatest.activityDuration} 分` : "--"} danger={(selectedLatest?.activityDuration ?? 20) < 18} />
+                  <PatientMetric icon={HeartPulse} metric="frequency" label="活动频次" value={selectedLatest?.activityFrequency != null ? `${selectedLatest.activityFrequency} 次` : "--"} danger={selectedLatest?.activityFrequency != null && selectedLatest.activityFrequency < 6} />
+                  <PatientMetric icon={Clock3} metric="duration" label="训练时长" value={selectedLatest?.activityDuration != null ? `${selectedLatest.activityDuration} 分` : "--"} danger={selectedLatest?.activityDuration != null && selectedLatest.activityDuration < 18} />
                 </div>
 
                 <div className="relative h-[280px] min-h-[280px] min-w-0 rounded-xl border border-slate-200 bg-slate-50 md:h-[340px] md:min-h-[340px]">
@@ -1106,14 +1107,14 @@ function PatientDetailDialog({ patient, records, alerts, nursingRecords, aiAnaly
         <div className="grid gap-4">
           <section className="grid gap-3 md:grid-cols-4">
             <DetailMetric label="最新屈曲" value={latest ? `${latest.flexionAngle.toFixed(0)}°` : "--"} danger={(latest?.flexionAngle ?? 100) < 78} />
-            <DetailMetric label="训练频次" value={latest ? `${latest.activityFrequency} 次` : "--"} danger={(latest?.activityFrequency ?? 8) < 6} />
-            <DetailMetric label="训练时长" value={latest ? `${latest.activityDuration} 分` : "--"} danger={(latest?.activityDuration ?? 20) < 18} />
+            <DetailMetric label="训练频次" value={latest?.activityFrequency != null ? `${latest.activityFrequency} 次` : "--"} danger={latest?.activityFrequency != null && latest.activityFrequency < 6} />
+            <DetailMetric label="训练时长" value={latest?.activityDuration != null ? `${latest.activityDuration} 分` : "--"} danger={latest?.activityDuration != null && latest.activityDuration < 18} />
             <DetailMetric label="开放预警" value={`${openAlerts.length}`} danger={openAlerts.length > 0} />
           </section>
           <section className="grid gap-4 lg:grid-cols-3">
             <DetailList title="最近采集" empty="暂无采集数据">
               {records.slice(-5).reverse().map((record) => (
-                <p key={record.id} className="rounded-2xl bg-slate-50 px-3 py-2 text-sm text-slate-700">{formatTime(record.recordedAt)} · 屈曲 {record.flexionAngle.toFixed(0)}° · 疼痛 {record.source === "MANUAL" ? record.painScore + "/10" : "未填"}</p>
+                <p key={record.id} className="rounded-2xl bg-slate-50 px-3 py-2 text-sm text-slate-700">{formatTime(record.recordedAt)} · 屈曲 {record.flexionAngle.toFixed(0)}° · 疼痛 {record.source === "MANUAL" && record.painScore != null ? record.painScore + "/10" : "未填"}</p>
               ))}
             </DetailList>
             <DetailList title="预警历史" empty="暂无预警">

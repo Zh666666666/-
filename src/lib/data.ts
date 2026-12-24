@@ -3,7 +3,7 @@ import type { AiAnalysisItem, KneeDataPoint } from "@/lib/rehab";
 import { getDemoDashboardData } from "@/lib/demo-store";
 import { getRuntimeReadiness, isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
-import { serializeNursingRecord, type DashboardData } from "@/lib/rehab";
+import { serializeKneeRecord, serializeNursingRecord, type DashboardData } from "@/lib/rehab";
 
 const includePatientOrder = {
   orderBy: { createdAt: "desc" as const },
@@ -75,19 +75,7 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
       createdAt: undefined,
       updatedAt: patient.updatedAt.toISOString(),
     })) as DashboardData["patients"],
-    records: [...history.map(row => row.point), ...records.map((record) => ({
-      id: record.id,
-      patientId: record.patientId,
-      flexionAngle: record.flexionAngle,
-      extensionAngle: record.extensionAngle,
-      activityFrequency: record.activityFrequency,
-      activityDuration: record.activityDuration,
-      painScore: record.painScore,
-      batteryLevel: record.batteryLevel,
-      signalStrength: record.signalStrength,
-      source: record.source,
-      recordedAt: record.recordedAt.toISOString(),
-    }))].sort((a,b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt)),
+    records: [...history.map(row => row.point), ...records.map(serializeKneeRecord)].sort((a,b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt)),
     alerts: alerts.map((alert) => ({
       id: alert.id,
       patientId: alert.patientId,

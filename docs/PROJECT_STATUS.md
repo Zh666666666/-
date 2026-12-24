@@ -21,6 +21,10 @@
 
 ## 已完成事项
 
+2026-12-24：新增一页式使用与实机验收指南 `docs/USER_FIELD_GUIDE.md`，覆盖 App 安装自检、双 BT50 佩戴归零、本机记录管理与导出、Web `/evidence` 闭环及 5 分钟量角器真值定量诊断命令。
+
+2026-12-24：偿还数据模型债务：将 `KneeDataRecord` 的 `activityFrequency`、`activityDuration`、`painScore`、`signalStrength` 迁移为可空（新增迁移 `20261224000000_nullable_knee_record_metrics`），硬件瞬时记录不再写入 `1/1/0/96` 假占位值，家属/护士端与评估逻辑区分 `null` 与真实零值，手工记录校验保持不变。
+
 2026-12-24：新增核心页面浏览器端到端回归脚本 `scripts/test-core-pages-ui.py`，在本地生产构建 demo 模式下实测 390px/1280px 双视口通过 `/login`、`/register`、`/forgot-password`、`/sensor-live` 及 `/evidence`（非法 JSON 拦截、合法 `tka-local-evidence/v1` 导入、事件处理与刷新持久化、复核报告 `tka-local-evidence-review/v1` 导出校验），无未捕获异常与横向溢出。
 
 2026-12-24：Android `MainActivity.java`“记录”页接入本机历史任务管理 UI（总任务数、B/KB/MB 存储占用、最新在前任务列表、按任务导出与中文错误提示、删除二次确认弹窗及 `ACTIVE` 任务保护），并将全部证据存储读写迁至后台 `evidenceWorker` 线程。
@@ -231,6 +235,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-24：`KneeDataRecord` 可空迁移的 `npm run db:generate`、`tsc --noEmit`、`npm test`、`npm run lint`、`npm run build`（50/50 页面）全部通过；待云端 PostgreSQL 16 CI 验收新迁移。未实机、未部署。
 
 2026-12-24：`scripts/test-core-pages-ui.py` 在 390px 与 1280px 双视口均通过（本地 demo，生产权限另由 PostgreSQL 隔离测试覆盖）；未实机、未部署。
 
@@ -473,6 +479,8 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
    - 增加本机历史任务列表、存储占用、删除确认和导出失败提示；整理一页式安装/采集/导入说明，避免交付时依赖开发人员口头指导。
 
 ## Agent 工作记录
+
+2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）完成 `KneeDataRecord` 四字段可空迁移与 11 文件全链路适配，独立审查迁移 SQL 安全并核验 `db:generate`、`tsc`、`npm test`、`lint`、`build` 全通。未实机、未部署。
 
 2026-12-24：Antigravity 指挥 Codex（GPT-6.3 Astra Medium）编写 `scripts/test-core-pages-ui.py` 并在本地 demo 生产构建服务上实跑 Playwright 390px/1280px 端到端回归全部通过。
 

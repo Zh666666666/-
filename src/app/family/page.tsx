@@ -286,9 +286,9 @@ export default function FamilyPage() {
   const measurementAt = preview != null ? latestHardwareSample?.recordedAt : fallbackRecord?.recordedAt;
   const flexionLabel = preview != null ? "双设备弯曲角度预览" : flexion === null ? "等待首次测量" : "上次记录的弯曲角度";
   const flexionDisplay = flexion === null ? "--" : `${flexion.toFixed(0)}°`;
-  const frequency = latestRecord?.activityFrequency ?? recentRecords[0]?.activityFrequency ?? 0;
+  const frequency = fallbackRecord?.activityFrequency;
   const extension = latestRecord?.extensionAngle ?? recentRecords[0]?.extensionAngle ?? 0;
-  const duration = latestRecord?.activityDuration ?? recentRecords[0]?.activityDuration ?? 0;
+  const duration = fallbackRecord?.activityDuration;
   const battery = latestRecord?.batteryLevel ?? recentRecords.find((record) => record.batteryLevel !== null)?.batteryLevel ?? null;
   const latestAnalysis = aiAnalyses[0] ?? null;
   const latestAlert = alerts.find(alert => alert.status !== "RESOLVED") ?? alerts[0] ?? null;
@@ -524,8 +524,8 @@ export default function FamilyPage() {
 
                 <div className="grid gap-4 md:grid-cols-4">
                   <MetricCard icon={Activity} metric="extension" label="伸直度" value={fallbackRecord ? `${extension.toFixed(0)}°` : "未记录"} tone="text-[#2f6076]" />
-                  <MetricCard icon={HeartPulse} metric="frequency" label="活动频次" value={fallbackRecord ? `${frequency} 次` : "未记录"} tone="text-[#3c6552]" />
-                  <MetricCard icon={CheckCircle2} metric="duration" label="训练时长" value={fallbackRecord ? `${duration} 分钟` : "未记录"} tone="text-[#8f6427]" />
+                  <MetricCard icon={HeartPulse} metric="frequency" label="活动频次" value={frequency != null ? `${frequency} 次` : "未记录"} tone="text-[#3c6552]" />
+                  <MetricCard icon={CheckCircle2} metric="duration" label="训练时长" value={duration != null ? `${duration} 分钟` : "未记录"} tone="text-[#8f6427]" />
                   <MetricCard icon={BatteryCharging} metric="battery" label="传感器电量" value={battery === null ? "暂未读取" : `${battery}%`} tone="text-[#3c6552]" />
                 </div>
               </CardContent>
@@ -566,9 +566,9 @@ export default function FamilyPage() {
                       </div>
                       <Separator className="my-3 bg-[#e5dbc9]" />
                       <div className="grid grid-cols-3 gap-2 text-center text-sm">
-                        <span className="rounded-2xl bg-[#e2ede6] px-2 py-2 text-[#3c6552]">频次 {record.activityFrequency}</span>
-                        <span className="rounded-2xl bg-[#f2ebdf] px-2 py-2 text-[#2f6076]">时长 {record.activityDuration}m</span>
-                        <span className="rounded-2xl bg-[#fbf1dd] px-2 py-2 text-[#6f4c1c]">疼痛 {record.source === "MANUAL" ? record.painScore + "/10" : "未填"}</span>
+                        <span className="rounded-2xl bg-[#e2ede6] px-2 py-2 text-[#3c6552]">频次 {record.activityFrequency ?? "--"}</span>
+                        <span className="rounded-2xl bg-[#f2ebdf] px-2 py-2 text-[#2f6076]">时长 {record.activityDuration == null ? "--" : `${record.activityDuration}m`}</span>
+                        <span className="rounded-2xl bg-[#fbf1dd] px-2 py-2 text-[#6f4c1c]">疼痛 {record.source === "MANUAL" && record.painScore != null ? record.painScore + "/10" : "未填"}</span>
                       </div>
                     </div>
                   ))

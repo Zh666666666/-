@@ -6,7 +6,7 @@ import { runtimeUnavailableResponse } from "@/lib/api-runtime";
 import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import { alertCooldownMs } from "@/lib/sensor-ingestion";
-import { assessKneeRecord } from "@/lib/rehab";
+import { assessKneeRecord, serializeKneeRecord } from "@/lib/rehab";
 import { requestCanAccessPatient } from "@/lib/server-access";
 
 const numeric = z.union([z.number(), z.string().trim().min(1)]).transform(Number);
@@ -75,19 +75,7 @@ export async function POST(request: Request) {
   });
 
   return NextResponse.json({
-    record: {
-      id: record.id,
-      patientId: record.patientId,
-      flexionAngle: record.flexionAngle,
-      extensionAngle: record.extensionAngle,
-      activityFrequency: record.activityFrequency,
-      activityDuration: record.activityDuration,
-      painScore: record.painScore,
-      batteryLevel: record.batteryLevel,
-      signalStrength: record.signalStrength,
-      source: record.source,
-      recordedAt: record.recordedAt.toISOString(),
-    },
+    record: serializeKneeRecord(record),
     alert: alertLog
       ? {
           id: alertLog.id,

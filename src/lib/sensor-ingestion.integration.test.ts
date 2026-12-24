@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { addDemoSensorSample, getDemoDashboardData } from "./demo-store";
+import { assessKneeRecord, serializeKneeRecord } from "./rehab";
 
 const patientId = "demo-patient-1";
 
@@ -55,12 +56,21 @@ test("low instantaneous dual-sensor frames never trigger a session ROM alert", (
         placement,
         recordedAt: new Date(startedAt + index * 500 + offset).toISOString(),
         flexionAngle: 65,
+        signalStrength: index === 0 ? undefined : 0,
         extensionAngle: -20,
         confidence: 0.9,
         raw: { kneeAngleMode: "DUAL_SENSOR" },
       });
 
-      if (result.record) createdRecords += 1;
+      if (result.record) {
+        const record = result.record;
+        assert.equal(record.activityFrequency, null);
+        assert.equal(record.activityDuration, null);
+        assert.equal(record.painScore, null);
+        assert.equal(record.signalStrength, createdRecords === 0 ? null : 0);
+        assert.deepEqual(serializeKneeRecord({ ...record, recordedAt: new Date(record.recordedAt) }), record);
+        createdRecords += 1;
+      }
       if (result.alert) createdAlerts += 1;
     }
   }
@@ -71,4 +81,12 @@ test("low instantaneous dual-sensor frames never trigger a session ROM alert", (
   const after = countHardwareState();
   assert.equal(after.records - before.records, 2);
   assert.equal(after.alerts, before.alerts);
+});
+
+test("assessment skips missing metrics but evaluates measured zeros", () => {
+  const record = { flexionAngle: 90, activityFrequency: null, activityDuration: null, painScore: null };
+  assert.equal(assessKneeRecord(record), null);
+  assert.equal(assessKneeRecord({ ...record, activityFrequency: 0 })?.type, "ACTIVITY_LOW");
+  assert.equal(assessKneeRecord({ ...record, activityDuration: 0 })?.type, "DURATION_LOW");
+  assert.equal(assessKneeRecord({ ...record, painScore: 7 })?.type, "PAIN_HIGH");
 });

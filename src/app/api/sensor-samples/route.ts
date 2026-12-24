@@ -12,7 +12,7 @@ import { measurementIssue, measurementVersion } from "@/lib/measurement-version"
 import { calculateLiveWindow, liveSamplesPerSide } from "@/lib/rehab-metrics";
 import { isJsonWithinBytes } from "@/lib/request-limits";
 import { isLivePair } from "@/lib/sensor-freshness";
-import type { SensorSampleItem } from "@/lib/rehab";
+import { serializeKneeRecord, type SensorSampleItem } from "@/lib/rehab";
 import { resolveSensorDataSource, sensorDataSources } from "@/lib/sample-provenance";
 import { publishSensorLiveEvent } from "@/lib/sensor-live-broker";
 import { requestCanAccessPatient } from "@/lib/server-access";
@@ -58,34 +58,6 @@ const sensorSampleSchema = z.object({
   signalStrength: z.coerce.number().int().min(0).max(100).optional().nullable(),
   raw: z.unknown().refine((value) => isJsonWithinBytes(value), "raw metadata is too large").optional(),
 });
-
-function serializeKneeRecord(record: {
-  id: string;
-  patientId: string;
-  flexionAngle: number;
-  extensionAngle: number;
-  activityFrequency: number;
-  activityDuration: number;
-  painScore: number;
-  batteryLevel: number | null;
-  signalStrength: number;
-  source: "SMART_BRACE" | "HARDWARE" | "MANUAL" | "DEMO";
-  recordedAt: Date;
-}) {
-  return {
-    id: record.id,
-    patientId: record.patientId,
-    flexionAngle: record.flexionAngle,
-    extensionAngle: record.extensionAngle,
-    activityFrequency: record.activityFrequency,
-    activityDuration: record.activityDuration,
-    painScore: record.painScore,
-    batteryLevel: record.batteryLevel,
-    signalStrength: record.signalStrength,
-    source: record.source,
-    recordedAt: record.recordedAt.toISOString(),
-  };
-}
 
 function resolveKneeAngleMode(raw: unknown, confidence: number | null | undefined): SensorSampleItem["kneeAngleMode"] {
   if (raw && typeof raw === "object" && "kneeAngleMode" in raw) {
@@ -555,11 +527,11 @@ export async function POST(request: Request) {
             patientId: body.patientId,
             flexionAngle: trustedPairAngle!,
             extensionAngle: Math.max(0, body.extensionAngle ?? 0),
-            activityFrequency: 1,
-            activityDuration: 1,
-            painScore: 0,
+            activityFrequency: null,
+            activityDuration: null,
+            painScore: null,
             batteryLevel: body.batteryLevel ?? null,
-            signalStrength: body.signalStrength ?? 96,
+            signalStrength: body.signalStrength ?? null,
             source,
             recordedAt,
           },
