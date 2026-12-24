@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowLeft, Mail, ShieldCheck } from "lucide-react";
 
+import { NewPassword, useResendCountdown } from "@/components/new-password";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export function PasswordResetForm() {
+  const { countdown, startCountdown } = useResendCountdown();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -25,6 +27,7 @@ export function PasswordResetForm() {
       const data = await response.json() as { error?: string; message?: string };
       if (!response.ok) throw new Error(data.error ?? "验证码发送失败");
       setSent(true);
+      startCountdown();
       setMessage(data.message ?? "验证码已发送，请检查邮箱。");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "验证码发送失败");
@@ -68,13 +71,14 @@ export function PasswordResetForm() {
             <span className="mb-1.5 block text-[0.8125rem] font-medium text-[#4d5c53]">邮箱</span>
             <Input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
           </label>
-          <Button type="button" variant="outline" className="h-11 w-full" onClick={send} disabled={busy || !email}>
+          <p className="text-xs leading-5 text-[var(--muted-foreground)]">验证码 10 分钟有效，未收到请检查垃圾箱。</p>
+          <Button type="button" variant="outline" className="h-11 w-full" onClick={send} disabled={busy || !email || countdown > 0}>
             {busy && !sent ? (
               <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-ink-900/20 border-t-ink-900" />
             ) : (
               <Mail className="size-4" />
             )}
-            发送验证码
+            {countdown > 0 ? `${countdown} 秒后可重发` : sent ? "重新发送验证码" : "发送验证码"}
           </Button>
           {sent ? (
             <div className="veil space-y-4 border-t border-[var(--hairline)] pt-5">
@@ -90,18 +94,7 @@ export function PasswordResetForm() {
                   required
                 />
               </label>
-              <label className="block">
-                <span className="mb-1.5 block text-[0.8125rem] font-medium text-[#4d5c53]">新密码</span>
-                <Input
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={12}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                />
-                <span className="mt-1.5 block text-[0.75rem] text-[var(--subtle-foreground)]">至少 12 位，包含字母和数字。</span>
-              </label>
+              <NewPassword label="新密码" value={password} onChange={setPassword} />
               <Button className="h-12 w-full" size="lg" type="submit" disabled={busy}>
                 {busy ? (
                   <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-white/25 border-t-white" />

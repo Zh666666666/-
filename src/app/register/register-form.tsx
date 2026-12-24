@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ArrowLeft, CheckCircle2, Mail, ShieldCheck, UserPlus } from "lucide-react";
 
 import { BrandLockup, RangeOfMotionDial } from "@/components/brand";
+import { LegalLinks } from "@/components/legal-links";
+import { NewPassword, useResendCountdown } from "@/components/new-password";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -17,21 +19,17 @@ const assurances = [
 
 export function RegisterForm() {
   const router = useRouter();
+  const { countdown, startCountdown } = useResendCountdown();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [codeSent, setCodeSent] = useState(false);
-  const [countdown, setCountdown] = useState(0);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [healthConsent, setHealthConsent] = useState(false);
   const [loading, setLoading] = useState<"code" | "register" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (countdown <= 0) return;
-    const timer = window.setInterval(() => setCountdown((value) => Math.max(0, value - 1)), 1000);
-    return () => window.clearInterval(timer);
-  }, [countdown]);
 
   async function sendCode() {
     setError(null);
@@ -46,7 +44,7 @@ export function RegisterForm() {
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error ?? "验证码发送失败");
       setCodeSent(true);
-      setCountdown(60);
+      startCountdown();
       setMessage("验证码已发送，请检查邮箱。");
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : "验证码发送失败");
@@ -64,7 +62,7 @@ export function RegisterForm() {
       const response = await fetch("/api/auth/register/complete", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, email, code, password }),
+        body: JSON.stringify({ name, email, code, password, acceptedTerms: acceptedTerms && healthConsent }),
       });
       const data = (await response.json()) as { error?: string; redirectTo?: string };
       if (!response.ok) throw new Error(data.error ?? "注册失败");
@@ -155,6 +153,7 @@ export function RegisterForm() {
                 required
               />
             </Field>
+            <p className="text-xs leading-5 text-[var(--muted-foreground)]">验证码 10 分钟有效，未收到请检查垃圾箱。</p>
             <Button
               type="button"
               variant="outline"
@@ -196,17 +195,20 @@ export function RegisterForm() {
                 <Field label="姓名">
                   <Input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} required />
                 </Field>
-                <Field label="设置密码" hint="至少 12 位，包含字母和数字。">
-                  <Input
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={12}
-                    maxLength={72}
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    required
-                  />
-                </Field>
+                <NewPassword label="设置密码" value={password} onChange={setPassword} />
+                <div className="space-y-2 text-[0.8125rem] leading-5">
+                  <LegalLinks newTab />
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" className="mt-0.5 size-4 shrink-0" required
+                      checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} />
+                    我已阅读并同意上述用户协议、隐私政策与医疗免责声明。
+                  </label>
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" className="mt-0.5 size-4 shrink-0" required
+                      checked={healthConsent} onChange={(event) => setHealthConsent(event.target.checked)} />
+                    我单独同意平台为康复监测和护理随访处理手术资料、训练记录、疼痛评分等敏感健康信息。代填时，我已取得患者授权。
+                  </label>
+                </div>
               </div>
             ) : null}
 
@@ -225,7 +227,7 @@ export function RegisterForm() {
               </p>
             ) : null}
 
-            <Button type="submit" size="lg" className="h-12 w-full" disabled={!codeSent || loading !== null}>
+            <Button type="submit" size="lg" className="h-12 w-full" disabled={!codeSent || !acceptedTerms || !healthConsent || loading !== null}>
               {loading === "register" ? (
                 <span
                   aria-hidden="true"
@@ -240,7 +242,7 @@ export function RegisterForm() {
 
           <p className="mt-7 flex items-center justify-center gap-2 border-t border-[var(--hairline)] pt-5 text-[0.75rem] text-[var(--subtle-foreground)]">
             <ShieldCheck className="size-3.5" />
-            注册即代表同意按医嘱使用平台记录的康复数据
+            请按医嘱使用平台记录康复数据
           </p>
         </div>
       </section>
@@ -248,12 +250,11 @@ export function RegisterForm() {
   );
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
       <span className="mb-1.5 block text-[0.8125rem] font-medium text-[#4d5c53]">{label}</span>
       {children}
-      {hint ? <span className="mt-1.5 block text-[0.75rem] text-[var(--subtle-foreground)]">{hint}</span> : null}
     </label>
   );
 }

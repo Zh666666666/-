@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { authRoleCookie } from "@/lib/auth";
 import { resolveAuthMode } from "@/lib/env";
 import { createLocalSession, localSessionCookie, localSessionMaxAgeSeconds, secretsEqual } from "@/lib/local-auth";
-import { hashPassword, hashVerificationCode, registrationCompletionSchema, registrationConfiguration } from "@/lib/registration-auth";
+import { hashPassword, hashVerificationCode, publicRegistrationSchema, registrationConfiguration } from "@/lib/registration-auth";
 import { prisma } from "@/lib/prisma";
 import { createSharedRateLimiter } from "@/lib/rate-limit";
 
@@ -20,9 +20,13 @@ export async function POST(request: Request) {
   const config = registrationConfiguration();
   if (!config.ready) return NextResponse.json({ error: "邮箱注册服务尚未配置完成。" }, { status: 503 });
 
-  const parsed = registrationCompletionSchema.safeParse(await request.json().catch(() => null));
+  const parsed = publicRegistrationSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "请完整填写资料，密码至少 12 位并包含字母和数字。" }, { status: 400 });
+    const missingConsent = parsed.error.issues.some((issue) => issue.path[0] === "acceptedTerms");
+    const error = missingConsent
+      ? "请阅读并同意相关协议，单独确认敏感健康信息处理。"
+      : "请完整填写资料，密码须为 12–72 位并包含字母和数字。";
+    return NextResponse.json({ error }, { status: 400 });
   }
   const requestHeaders = await headers();
   const client = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim()
@@ -66,6 +70,8 @@ export async function POST(request: Request) {
         passwordHash,
         role: "patient",
         verifiedAt: new Date(),
+        termsVersion: parsed.data.termsVersion,
+        termsAcceptedAt: parsed.data.termsAcceptedAt,
       },
     });
     await transaction.profile.create({

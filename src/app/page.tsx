@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AccountLinks } from "@/components/legal-links";
 import { Activity, ArrowRight, HeartPulse, ShieldCheck } from "lucide-react";
 
 import { BrandLockup, RangeOfMotionDial, TrendRidge } from "@/components/brand";
@@ -7,8 +8,8 @@ import { Button } from "@/components/ui/button";
 const capabilities = [
   {
     icon: Activity,
-    title: "零操作采集",
-    description: "智能护膝自动上传屈曲角度、活动频次、训练时长与疼痛评分，家属无需手动记录。",
+    title: "设备采集与主动填报",
+    description: "连接设备后可自动采集膝关节运动数据，疼痛评分由患者本人或家属主动填报。",
     meta: "Sensor",
   },
   {
@@ -27,7 +28,7 @@ const capabilities = [
 
 const flow = [
   ["01", "家属看到今日照护", "打开即知下一步，不必翻找。"],
-  ["02", "护膝自动同步数据", "训练结束即入库，无需人工录入。"],
+  ["02", "同步训练数据", "设备记录动作，本人或家属填报疼痛。"],
   ["03", "护士处理异常预警", "异常集中呈现，先处理最紧急的。"],
   ["04", "护理记录形成闭环", "指导与记录归档，复盘有完整链路。"],
 ] as const;
@@ -83,7 +84,7 @@ export default function Home() {
               className="rise mt-5 max-w-xl text-[0.9375rem] leading-7 text-white/60 lg:mt-9 lg:text-lg lg:leading-8"
               style={{ ["--i" as string]: 2 }}
             >
-              智能护膝自动记录训练数据，家属按今日任务陪伴康复，护士及时查看预警、给出指导并留下护理记录。
+              设备连接后可自动采集运动数据，疼痛评分需由患者本人或家属主动填报。护士可查看预警、提供指导并留下护理记录。
             </p>
 
             <div className="rise mt-8 flex flex-col gap-2.5 sm:flex-row lg:mt-11" style={{ ["--i" as string]: 3 }}>
@@ -232,9 +233,7 @@ export default function Home() {
       <footer className="border-t border-[var(--hairline)] px-5 py-10 sm:px-8 lg:px-14 xl:px-20">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
           <BrandLockup subtitle="TKA 术后膝关节康复监测管理平台" />
-          <p className="text-[0.75rem] leading-5 text-[var(--subtle-foreground)]">
-            训练与护理数据仅对授权角色可见
-          </p>
+          <AccountLinks />
         </div>
       </footer>
     </main>

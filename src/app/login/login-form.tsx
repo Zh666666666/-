@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AccountLinks } from "@/components/legal-links";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { ArrowRight, Check, Eye, EyeOff, HeartPulse, ShieldCheck, UserPlus } from "lucide-react";
@@ -20,7 +21,7 @@ const roleOptions: Array<{ role: UserRole; title: string; description: string; i
 
 const proofPoints = [
   ["01", "今日照护", "先做当前最重要的一步"],
-  ["02", "实时数据", "护膝数据自动入库"],
+  ["02", "训练记录", "设备采集动作，疼痛需填报"],
   ["03", "护理闭环", "指导、记录、复盘留痕"],
 ] as const;
 
@@ -136,7 +137,7 @@ export function LoginForm() {
             className="rise mt-4 max-w-lg text-[0.875rem] leading-6 text-white/60 lg:mt-7 lg:text-[1.0625rem] lg:leading-8"
             style={{ ["--i" as string]: 2 }}
           >
-            登录后按角色进入对应工作台。家属查看今日照护安排，护士处理预警、指导与护理记录。
+            设备连接后可自动采集运动数据，疼痛评分由患者本人或家属主动填报。护士可查看预警并提供护理指导。
           </p>
         </div>
 
@@ -308,10 +309,9 @@ export function LoginForm() {
             </div>
           </form>
 
-          <p className="mt-7 flex items-center justify-center gap-2 border-t border-[var(--hairline)] pt-5 text-[0.75rem] text-[var(--subtle-foreground)]">
-            <ShieldCheck className="size-3.5" />
-            训练与护理数据仅对授权角色可见
-          </p>
+          <footer className="mt-7 border-t border-[var(--hairline)] pt-5">
+            <AccountLinks showAccountLinks={!isLocalAuthConfigured} />
+          </footer>
         </div>
       </section>
     </main>

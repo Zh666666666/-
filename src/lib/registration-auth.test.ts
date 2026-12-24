@@ -6,7 +6,7 @@ import {
   generateVerificationCode,
   hashPassword,
   hashVerificationCode,
-  registrationCompletionSchema,
+  publicRegistrationSchema,
   registrationConfiguration,
   registrationEmailSchema,
   verifyPassword,
@@ -37,12 +37,23 @@ test("does not allow password reset to reactivate a disabled account", () => {
 
 test("accepts public email registration without an invite code", () => {
   assert.equal(registrationEmailSchema.safeParse({ email: " Visitor@Example.com " }).success, true);
-  assert.equal(registrationCompletionSchema.safeParse({
+  const input = {
     name: "访客用户",
     email: "visitor@example.com",
     code: "123456",
     password: "Visitor-password-2026",
-  }).success, true);
+  };
+  assert.equal(publicRegistrationSchema.safeParse(input).success, false);
+  for (const acceptedTerms of [false, null, "true", 1]) {
+    assert.equal(publicRegistrationSchema.safeParse({ ...input, acceptedTerms }).success, false);
+  }
+
+  const before = Date.now();
+  const result = publicRegistrationSchema.parse({
+    ...input, acceptedTerms: true, termsVersion: "client", termsAcceptedAt: "2000-01-01",
+  });
+  assert.equal(result.termsVersion, "2026-12-24");
+  assert.ok(result.termsAcceptedAt.getTime() >= before && result.termsAcceptedAt.getTime() <= Date.now());
 });
 
 test("registration readiness depends only on the email provider", () => {

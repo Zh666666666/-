@@ -96,6 +96,7 @@ function redirectForMismatchedRole(request: NextRequest, pathname: string, role:
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (pathname === "/legal" || pathname.startsWith("/legal/")) return NextResponse.next();
   const authMode = resolveAuthMode();
 
   if (authMode === "local") {

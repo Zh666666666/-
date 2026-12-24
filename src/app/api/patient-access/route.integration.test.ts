@@ -104,12 +104,17 @@ test("PostgreSQL patient ownership, records, isolation and concurrent actions", 
         const sent = await asUser("family", familyB, () => send.POST(actionRequest("unused", { email })));
         assert.equal(sent.status, 200);
         assert.match(code, /^\d{6}$/);
-        const input = { email, code, name: "Synthetic Family", password: "Synthetic-password-123", role: "nurse" };
+        const input = { email, code, name: "Synthetic Family", password: "Synthetic-password-123", role: "nurse", acceptedTerms: true };
+        const refused = await asUser("family", familyB, () => complete.POST(actionRequest("unused", { ...input, acceptedTerms: false })));
+        assert.equal(refused.status, 400);
+        const before = Date.now();
         const created = await asUser("family", familyB, () => complete.POST(actionRequest("unused", input)));
         assert.equal(created.status, 201);
         const account = await prisma.authAccount.findUniqueOrThrow({ where: { email } });
         userIds.push(account.id);
         assert.equal(account.role, "patient");
+        assert.equal(account.termsVersion, "2026-12-24");
+        assert.ok(account.termsAcceptedAt && account.termsAcceptedAt.getTime() >= before);
         assert.equal((await prisma.profile.findUniqueOrThrow({ where: { userId: account.id } })).patientId, null);
         assert.equal((await asUser("family", familyB, () => complete.POST(actionRequest("unused", input)))).status, 400);
         assert.equal((await post("family", account.id, "SELF_CREATE", {

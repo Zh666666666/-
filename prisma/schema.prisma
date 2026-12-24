@@ -184,6 +184,8 @@ model AuthAccount {
   role         UserRole      @default(patient)
   status       AccountStatus @default(ACTIVE)
   verifiedAt   DateTime      @map("verified_at")
+  termsVersion String?       @map("terms_version")
+  termsAcceptedAt DateTime?  @map("terms_accepted_at")
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
 
