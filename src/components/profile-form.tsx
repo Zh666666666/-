@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Bell, CheckCircle2, ChevronLeft, History, KeyRound, LogOut, Save, ShieldCheck, UserRound } from "lucide-react";
+import { AlertTriangle, Bell, CheckCircle2, ChevronLeft, ChevronRight, History, KeyRound, LogOut, Save, ShieldCheck, UserRound } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,11 +12,17 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { AccessibilityToggle } from "@/components/accessibility-toggle";
 import { LegalLinks } from "@/components/legal-links";
 import { PatientAccessManager } from "@/components/patient-access-manager";
-import { PatientMedicalRecord } from "@/components/patient-medical-record";
+import { type DetailRow, DetailRows, PatientMedicalRecord } from "@/components/patient-medical-record";
 import type { ProfileItem, UserRole } from "@/lib/rehab";
 
 type ProfileFormProps = { role: UserRole; title: string; backHref: string };
 type Draft = Pick<ProfileItem, "role" | "name" | "phone" | "department" | "title" | "relationToPatient" | "notificationPreference">;
+
+const notifications: Array<[string, string]> = [
+  ["IMPORTANT_ONLY", "只通知需要关注的情况"],
+  ["ALL", "全部训练与提醒"],
+  ["NONE", "暂不接收通知"],
+];
 
 const defaults: Record<UserRole, Draft> = {
   family: { role: "family", name: "", phone: "", department: null, title: null, relationToPatient: "", notificationPreference: "IMPORTANT_ONLY" },
@@ -25,12 +31,13 @@ const defaults: Record<UserRole, Draft> = {
 
 export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
   const [profile, setProfile] = useState<Draft>(defaults[role]);
+  const [original, setOriginal] = useState<Draft>(defaults[role]);
   const [setup, setSetup] = useState(false);
   const [contactSaved, setContactSaved] = useState(false);
   const [access, setAccess] = useState<{ linked: boolean; patient: { primaryNurseName?: string | null } | null } | null>(null);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -58,11 +65,11 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
 
   function update<Key extends keyof Draft>(key: Key, value: Draft[Key]) {
     setProfile((current) => ({ ...current, [key]: value }));
-    setMessage(null);
+    setNotice(null);
   }
 
   async function save() {
-    setSaving(true); setMessage(null);
+    setSaving(true); setNotice(null);
     try {
       const response = await fetch("/api/profile", {
         method: "PUT",
@@ -72,15 +79,15 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
       const data = await response.json() as ProfileItem & { error?: string };
       if (!response.ok) throw new Error(data.error ?? "资料保存失败");
       setContactSaved(Boolean(data.name.trim() && data.phone?.trim()));
-      setMessage("资料已保存");
+      setNotice({ tone: "success", text: "资料已保存" });
       setEditing(false);
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : "资料保存失败");
+      setNotice({ tone: "error", text: cause instanceof Error ? cause.message : "资料保存失败" });
     } finally { setSaving(false); }
   }
 
   async function changePassword(event: React.FormEvent) {
-    event.preventDefault(); setPasswordBusy(true); setMessage(null);
+    event.preventDefault(); setPasswordBusy(true); setNotice(null);
     try {
       const response = await fetch("/api/auth/password/change", {
         method: "POST",
@@ -94,9 +101,9 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
         window.location.assign("/login");
         return;
       }
-      setMessage("密码修改成功，下次登录请使用新密码");
+      setNotice({ tone: "success", text: "密码修改成功，下次登录请使用新密码" });
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : "密码修改失败");
+      setNotice({ tone: "error", text: cause instanceof Error ? cause.message : "密码修改失败" });
     } finally { setPasswordBusy(false); }
   }
 
@@ -117,6 +124,13 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
     }
   }
 
+  const roleRows: DetailRow[] = role === "family" ? [
+    ["与患者关系", profile.relationToPatient],
+    ["消息通知", notifications.find(([key]) => key === (profile.notificationPreference ?? "IMPORTANT_ONLY"))?.[1]],
+  ] : [
+    ["科室", profile.department], ["职称", profile.title],
+  ];
+
   const steps = [
     { label: "完善联系方式", done: contactSaved, href: "#contact", hint: "在基本资料中填写姓名和电话并保存" },
     { label: "创建或关联患者档案", done: access?.linked, href: "#patient-access", hint: "自助建档或使用护士提供的关联码" },
@@ -126,7 +140,7 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
 
   return (
     <main className="min-h-screen bg-[#F2F2F7] px-4 pb-28 pt-4 text-[#1C1C1E] md:rehab-grid md:bg-canvas md:px-10 md:pb-10 md:pt-5">
-      <section className="mx-auto max-w-5xl space-y-4 md:space-y-5">
+      <section className="mx-auto max-w-5xl space-y-3 md:space-y-5">
         {/* 移动端：极简 Apple 顶栏 */}
         <header className="md:hidden">
           <Link href={backHref} className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
@@ -158,7 +172,17 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
         </div>
         {logoutError && <p role="alert" className="text-sm text-red-700">{logoutError}</p>}
 
-        {message ? <p className="flex items-center gap-2 rounded-lg border border-[rgba(47,125,92,0.20)] bg-[var(--success-soft)] px-3.5 py-2.5 text-[0.8125rem] font-medium leading-5 text-emerald-800"><CheckCircle2 className="size-4 shrink-0" />{message}</p> : null}
+        {notice ? (
+          <p
+            role={notice.tone === "error" ? "alert" : "status"}
+            className={notice.tone === "error"
+              ? "flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[0.8125rem] font-medium leading-5 text-red-700"
+              : "flex items-center gap-2 rounded-lg border border-[rgba(47,125,92,0.20)] bg-[var(--success-soft)] px-3.5 py-2.5 text-[0.8125rem] font-medium leading-5 text-emerald-800"}
+          >
+            {notice.tone === "error" ? <AlertTriangle className="size-4 shrink-0" /> : <CheckCircle2 className="size-4 shrink-0" />}
+            {notice.text}
+          </p>
+        ) : null}
 
         {role === "family" && (setup || access?.linked === false) && (
           <Card className="bg-white/95">
@@ -179,44 +203,49 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
           </Card>
         )}
 
-        <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
-          <Card id="contact" className="scroll-mt-6 bg-white/95">
-            <CardHeader className="flex flex-row items-center justify-between gap-3">
-              <CardTitle className="flex items-center gap-2"><UserRound className="size-6 text-emerald-700" />基本资料</CardTitle>
-              <Button variant={editing ? "secondary" : "outline"} onClick={() => setEditing((value) => !value)}>{editing ? "取消" : "编辑"}</Button>
-            </CardHeader>
-            <CardContent className="grid gap-4 md:grid-cols-2">
-              <Field label={role === "family" ? "账号使用人姓名" : "护士姓名"} value={profile.name} disabled={!editing} onChange={(value) => update("name", value)} />
-              <Field label="联系电话" value={profile.phone ?? ""} disabled={!editing} onChange={(value) => update("phone", value)} />
+        <div className="grid gap-3 lg:grid-cols-[1.2fr_0.8fr] lg:gap-5">
+          <section id="contact" className="min-w-0 scroll-mt-6 self-start rounded-[22px] bg-white px-4 pb-2 pt-1 md:px-6">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 font-semibold"><UserRound className="size-5 text-[#0066CC]" />基本资料</h2>
+              <Button variant="ghost" className="-mr-2 px-2 text-[#0066CC]" disabled={saving} onClick={() => {
+                if (editing) setProfile(original);
+                else setOriginal(profile);
+                setNotice(null);
+                setEditing(!editing);
+              }}>{editing ? "取消" : "编辑"}</Button>
+            </div>
+            {!editing ? <DetailRows rows={[
+              [role === "family" ? "账号使用人姓名" : "护士姓名", profile.name],
+              ["联系电话", profile.phone, true],
+              ...roleRows,
+            ]} /> : <div className="grid gap-4 pb-3 md:grid-cols-2">
+              <Field label={role === "family" ? "账号使用人姓名" : "护士姓名"} value={profile.name} onChange={(value) => update("name", value)} />
+              <Field label="联系电话" value={profile.phone ?? ""} onChange={(value) => update("phone", value)} />
               {role === "family" ? <>
-                <Field label="与患者关系" value={profile.relationToPatient ?? ""} disabled={!editing} onChange={(value) => update("relationToPatient", value)} />
-                <SelectField label="消息通知" value={profile.notificationPreference ?? "IMPORTANT_ONLY"} disabled={!editing} onChange={(value) => update("notificationPreference", value)} options={[
-                  ["IMPORTANT_ONLY", "只通知需要关注的情况"],
-                  ["ALL", "全部训练与提醒"],
-                  ["NONE", "暂不接收通知"],
-                ]} />
+                <Field label="与患者关系" value={profile.relationToPatient ?? ""} onChange={(value) => update("relationToPatient", value)} />
+                <SelectField label="消息通知" value={profile.notificationPreference ?? "IMPORTANT_ONLY"} onChange={(value) => update("notificationPreference", value)} options={notifications} />
               </> : <>
-                <Field label="科室" value={profile.department ?? ""} disabled={!editing} onChange={(value) => update("department", value)} />
-                <Field label="职称" value={profile.title ?? ""} disabled={!editing} onChange={(value) => update("title", value)} />
+                <Field label="科室" value={profile.department ?? ""} onChange={(value) => update("department", value)} />
+                <Field label="职称" value={profile.title ?? ""} onChange={(value) => update("title", value)} />
               </>}
               <div className="md:col-span-2 flex justify-end">
-                <Button onClick={save} disabled={!editing || saving}><Save className="size-4" />{saving ? "正在保存" : "保存资料"}</Button>
+                <Button onClick={save} disabled={saving} className="rounded-full bg-[#0066CC] hover:bg-blue-800"><Save className="size-4" />{saving ? "正在保存" : "保存资料"}</Button>
               </div>
-            </CardContent>
-          </Card>
+            </div>}
+          </section>
 
-          <div className="space-y-5">
-            <Card className="bg-white/95">
-              <CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className="size-6 text-emerald-700" />账号安全</CardTitle></CardHeader>
-              <CardContent>
+          <div className="min-w-0 space-y-4">
+            <div className="divide-y divide-[#E5E5EA] rounded-[22px] bg-white px-4 md:px-6">
+              <SettingsRow icon={KeyRound} title="账号安全（修改密码）">
                 <form className="space-y-3" onSubmit={changePassword}>
-                  <Field label="当前密码" type="password" value={currentPassword} disabled={false} onChange={setCurrentPassword} />
-                  <Field label="新密码" type="password" value={newPassword} disabled={false} onChange={setNewPassword} />
+                  <Field label="当前密码" type="password" value={currentPassword} onChange={setCurrentPassword} />
+                  <Field label="新密码" type="password" value={newPassword} onChange={setNewPassword} />
                   <p className="text-xs text-slate-500">至少 12 位，包含字母和数字。</p>
                   <Button className="w-full" variant="outline" disabled={passwordBusy}>{passwordBusy ? "正在修改" : "修改密码"}</Button>
                 </form>
-              </CardContent>
-            </Card>
+              </SettingsRow>
+              <AccountRights />
+            </div>
 
             <Card className="hidden bg-white/95 md:block">
               <CardHeader><CardTitle className="flex items-center gap-2"><History className="size-6 text-emerald-700" />常用功能</CardTitle></CardHeader>
@@ -231,10 +260,25 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
 
         {role === "family" ? <PatientMedicalRecord role="family" /> : null}
         <PatientAccessManager role={role} onAccess={setAccess} />
-        <AccountRights />
         <LegalLinks newTab />
       </section>
     </main>
+  );
+}
+
+function SettingsRow({ icon: Icon, title, children }: {
+  icon: typeof KeyRound;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="group">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 text-[0.9375rem] font-medium [&::-webkit-details-marker]:hidden">
+        <Icon className="size-5 shrink-0 text-[#0066CC]" />{title}
+        <ChevronRight className="ml-auto size-4 shrink-0 text-[#8E8E93] group-open:rotate-90" />
+      </summary>
+      <div className="space-y-3 pb-4">{children}</div>
+    </details>
   );
 }
 
@@ -268,9 +312,7 @@ function AccountRights() {
   }
 
   return (
-    <Card className="bg-white/95">
-      <CardHeader><CardTitle>数据权利与账号注销</CardTitle></CardHeader>
-      <CardContent className="space-y-3">
+    <SettingsRow icon={ShieldCheck} title="数据权利与账号注销">
         <p className="text-sm leading-6 text-slate-600">副本包含本人资料和授权范围内的患者档案、训练记录、护理指导与预约。请在可信设备上下载并妥善保管。</p>
         <div className="flex flex-wrap gap-3">
           <Button asChild variant="outline"><a href="/api/account/export" download>下载 JSON 数据副本</a></Button>
@@ -297,15 +339,14 @@ function AccountRights() {
             </DialogContent>
           </Dialog>
         </div>
-      </CardContent>
-    </Card>
+    </SettingsRow>
   );
 }
 
-function Field({ label, value, onChange, disabled, type = "text" }: { label: string; value: string; disabled: boolean; type?: string; onChange: (value: string) => void }) {
-  return <label className="space-y-2"><span className="text-sm font-semibold text-slate-600">{label}</span><Input type={type} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} /></label>;
+function Field({ label, value, onChange, type = "text" }: { label: string; value: string; type?: string; onChange: (value: string) => void }) {
+  return <label className="space-y-2"><span className="text-sm font-semibold text-slate-600">{label}</span><Input type={type} value={value} onChange={(event) => onChange(event.target.value)} /></label>;
 }
 
-function SelectField({ label, value, options, onChange, disabled }: { label: string; value: string; options: Array<[string, string]>; disabled: boolean; onChange: (value: string) => void }) {
-  return <label className="space-y-2"><span className="text-sm font-semibold text-slate-600">{label}</span><select className="h-11 w-full border border-slate-200 bg-white px-3 text-sm disabled:opacity-50" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>{options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label>;
+function SelectField({ label, value, options, onChange }: { label: string; value: string; options: Array<[string, string]>; onChange: (value: string) => void }) {
+  return <label className="space-y-2"><span className="text-sm font-semibold text-slate-600">{label}</span><select className="h-11 w-full border border-slate-200 bg-white px-3 text-sm" value={value} onChange={(event) => onChange(event.target.value)}>{options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label>;
 }
