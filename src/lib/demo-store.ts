@@ -28,6 +28,7 @@ import { resolveSensorDataSource } from "@/lib/sample-provenance";
 import {
   alertCooldownMs,
   isClinicalKneeAngle,
+  healthyPairWindow,
   resolveTrustedClinicalPairAngle,
   shouldMaterializeClinicalRecord,
 } from "@/lib/sensor-ingestion";
@@ -880,7 +881,13 @@ export function addDemoSensorSample(input: SensorSampleInput) {
       && !shouldMaterializeClinicalRecord(now, record.recordedAt)
     ));
 
-    if (!nearbyRecord) {
+    const at = Date.parse(sample.recordedAt);
+    if (!nearbyRecord && healthyPairWindow(state.sensorSamples.filter(s =>
+      s.patientId === sample.patientId && s.sessionId === sample.sessionId && s.source === source
+      && s.placementRevision === sample.placementRevision
+      && (s.deviceId === sample.deviceId || s.deviceId === expectedOppositeDeviceId)
+      && Date.parse(s.recordedAt) >= at - 1000 && Date.parse(s.recordedAt) <= at
+    ).sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt)))) {
       const knee = addDemoKneeRecord({
         patientId: input.patientId,
         flexionAngle: trustedPairAngle,

@@ -1,3 +1,4 @@
+import { imuDiagnostics } from "./imu-health";
 import { measurementIssue } from "./measurement-version";
 import { poseIssue } from "./pose-consistency";
 import { callbackDrift } from "./callback-drift";
@@ -369,7 +370,7 @@ function orderedSamples(samples: SensorSampleItem[]) {
 export function evidencePairs(samples: SensorSampleItem[]) {
   if (measurementIssue(samples)) return [];
   const ordered = orderedSamples(samples);
-  if (callbackDrift(ordered)) return [];
+  if (imuDiagnostics(ordered).length || callbackDrift(ordered)) return [];
   const pairs = buildSynchronizedPairs(ordered);
   if (poseIssue(pairs)) return [];
   const count = Math.min(40, pairs.length);
@@ -424,6 +425,7 @@ function evaluate({
   const candidateAngles = ordered.filter((sample) => typeof sample.flexionAngle === "number");
   const issue = measurementIssue(samples, calibration ? calibration.baseline ?? null : undefined);
   const synchronizedPairs = issue ? [] : buildSynchronizedPairs(ordered);
+  const imuIssues = imuDiagnostics(ordered);
   const poseProblem = poseIssue(synchronizedPairs);
   const drifting = !issue && callbackDrift(ordered);
   const confidences = synchronizedPairs.map((pair) => pair.confidence);
@@ -462,7 +464,7 @@ function evaluate({
     segment.push(pair);
   }
   finishSegment();
-  const reasonCodes: string[] = [];
+  const reasonCodes: string[] = [...new Set(imuIssues.map(i => i.code))];
   if (issue) reasonCodes.push(issue);
   if (poseProblem) reasonCodes.push(poseProblem);
   if (drifting) reasonCodes.push("CALLBACK_DRIFT");
@@ -495,13 +497,13 @@ function evaluate({
   const clinicalEligible = reasonCodes.length === 0;
   const measurementStatus: MeasurementStatus = clinicalEligible
     ? "READY"
-    : drifting ? "TECHNICAL_ISSUE"
+    : imuIssues.length || drifting ? "TECHNICAL_ISSUE"
     : issue || poseProblem || returnShift || reasonCodes.includes("CALIBRATION_MISSING") ? "SETUP_REQUIRED"
     : synchronizedPairs.length < 6 || observationSeconds < 3 || repetitionsBeforeGate < 1
         ? "COLLECTING"
         : "TECHNICAL_ISSUE";
   const angles = synchronizedPairs.map((pair) => pair.flexionAngle);
-  const hasObservableMeasurement = !drifting && !poseProblem && !returnShift && synchronizedPairs.length >= 2 && observationSeconds >= 1;
+  const hasObservableMeasurement = !imuIssues.length && !drifting && !poseProblem && !returnShift && synchronizedPairs.length >= 2 && observationSeconds >= 1;
   const minimumFlexion = hasObservableMeasurement ? quantile(angles, 0.05) : null;
   const peakFlexion = hasObservableMeasurement ? quantile(angles, 0.95) : null;
   const rom = minimumFlexion !== null && peakFlexion !== null ? Math.max(0, peakFlexion - minimumFlexion) : null;

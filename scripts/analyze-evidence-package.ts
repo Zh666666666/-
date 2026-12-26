@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { imuDiagnostics } from "../src/lib/imu-health";
 import { Euler, Quaternion } from "three";
 import { z } from "zod";
 import {
@@ -133,6 +134,8 @@ export function analyzeEvidencePackage(pkg: unknown, referenceSegments: readonly
     "参考绝对误差 P95 ≤3°": verdict(reference ? reference.p95Deg <= 3 : null),
   };
   return {
+    imuDiagnostics: imuDiagnostics([...data.samples].sort((a,b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt))),
+    gatewayEvents: data.events.filter(e => ["ACCEL_ALL_ZERO", "GYRO_ZERO_POSE_MOTION"].includes(e.type)),
     summary: summarizeEvidencePackage(data), streams: { THIGH, SHANK },
     pairing: { count: n, coverage, p50Ms: gaps(.5), p95Ms: gaps(.95), maxMs: gaps(1) },
     romDeg: n ? angles(.95)! - angles(.05)! : null, pose, reference, segments, checks,
@@ -184,6 +187,8 @@ function report(result: ReturnType<typeof analyzeEvidencePackage>) {
   const metrics = (m: ReturnType<typeof errors>) => m
     ? `${m.count} 对，Bias/MAE/P95/Max（°） ${[m.biasDeg,m.maeDeg,m.p95Deg,m.maxDeg].map(x => fmt(x)).join(" / ")}`
     : "不可判定";
+  console.log("IMU 原始帧异常（按设备首次出现）", result.imuDiagnostics);
+  console.log("网关 IMU 告警（含校准预检）", result.gatewayEvents);
   const { pairing: p, pose } = result;
   console.log("WT9011DCL-BT50 离线工程诊断（不用于临床判定）");
   for (const [side, s] of Object.entries(result.streams)) {

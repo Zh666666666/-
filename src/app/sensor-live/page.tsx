@@ -78,6 +78,8 @@ const sourceLabels: Record<string, string> = {
 };
 
 const qualityReasonLabels: Record<string, string> = {
+  ACCEL_ALL_ZERO: "加速度三轴均为零，请检查设备并重新归零",
+  GYRO_ZERO_POSE_MOTION: "姿态持续旋转但陀螺仪三轴接近零，请检查传感器并重新归零",
   NOT_HARDWARE: "当前不是来自真实传感器的数据",
   CALIBRATION_MISSING: "尚未完成双传感器归零",
   ANGLE_VERSION_CHANGED: "测量算法版本不一致，请使用同一版本重新开始训练",

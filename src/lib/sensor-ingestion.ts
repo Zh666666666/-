@@ -1,3 +1,4 @@
+import { accelAllZero, imuDiagnostics } from "./imu-health";
 import { poseIssue } from "./pose-consistency";
 import type { SensorSampleItem } from "./rehab";
 
@@ -5,7 +6,7 @@ export const minimumClinicalConfidence = 0.7;
 export const clinicalRecordIntervalMs = 10_000;
 export const alertCooldownMs = 30 * 60_000;
 
-type ClinicalPairSample = Partial<Pick<SensorSampleItem, "roll" | "pitch" | "yaw" | "zeroKey" | "angleVersion">> & {
+type ClinicalPairSample = Partial<Pick<SensorSampleItem, "ax" | "ay" | "az" | "roll" | "pitch" | "yaw" | "zeroKey" | "angleVersion">> & {
   source: string;
   placement: string;
   deviceId: string | null | undefined;
@@ -38,6 +39,7 @@ export function resolveTrustedClinicalPairAngle({
 }) {
   if (
     !opposite
+    || accelAllZero(current) || accelAllZero(opposite)
     || !currentBindingMatches
     || current.source !== "HARDWARE"
     || opposite.source !== "HARDWARE"
@@ -79,6 +81,11 @@ export function resolveTrustedClinicalPairAngle({
     return poseIssue([{ thigh, shank, flexionAngle }]) ? null : flexionAngle;
   }
   return (current.flexionAngle + opposite.flexionAngle) / 2;
+}
+
+// Legacy unversioned pairs can publish immediately, before session evaluation.
+export function healthyPairWindow(frames: Parameters<typeof imuDiagnostics>[0]) {
+  return imuDiagnostics(frames).length === 0;
 }
 
 export function shouldMaterializeClinicalRecord(

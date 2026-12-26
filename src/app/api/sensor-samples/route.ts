@@ -25,6 +25,7 @@ import {
 import {
   clinicalRecordIntervalMs,
   isClinicalKneeAngle,
+  healthyPairWindow,
   resolveTrustedClinicalPairAngle,
 } from "@/lib/sensor-ingestion";
 
@@ -481,6 +482,7 @@ export async function POST(request: Request) {
     const trustedPairAngle = resolveTrustedClinicalPairAngle({
       current: {
         ...measurementVersion(body.raw),
+        ax: body.ax, ay: body.ay, az: body.az,
         roll: body.roll, pitch: body.pitch, yaw: body.yaw,
         source,
         placement: body.placement,
@@ -492,6 +494,7 @@ export async function POST(request: Request) {
       },
       opposite: oppositeSample ? {
         ...measurementVersion(oppositeSample.raw),
+        ax: oppositeSample.ax, ay: oppositeSample.ay, az: oppositeSample.az,
         roll: oppositeSample.roll, pitch: oppositeSample.pitch, yaw: oppositeSample.yaw,
         source: oppositeSample.source,
         placement: oppositeSample.placement,
@@ -519,7 +522,21 @@ export async function POST(request: Request) {
         })
       : null;
 
-    const shouldCreateKneeRecord = trustedPairAngle !== null && !nearbyClinicalRecord;
+    const shouldCreateKneeRecord = trustedPairAngle !== null && !nearbyClinicalRecord
+      && !!body.deviceId && !!expectedOppositeDeviceId
+      && healthyPairWindow(await transaction.sensorSample.findMany({
+        where: {
+          patientId: body.patientId, sessionId: body.sessionId ?? null, source,
+          placementRevision: body.placementRevision,
+          deviceId: { in: [body.deviceId, expectedOppositeDeviceId] },
+          recordedAt: { gte: new Date(recordedAt.getTime() - 1000), lte: recordedAt },
+        },
+        orderBy: { recordedAt: "asc" },
+        select: {
+          recordedAt: true, deviceId: true, placement: true, roll: true, pitch: true, yaw: true,
+          ax: true, ay: true, az: true, gx: true, gy: true, gz: true,
+        },
+      }));
 
     const kneeRecord = shouldCreateKneeRecord
       ? await transaction.kneeDataRecord.create({
