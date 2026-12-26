@@ -22,6 +22,8 @@ final class LiveSensorPanel {
     private final TextView title;
     private final TextView subtitle;
     private final TextView meta;
+    private final TextView imuFault;
+    private final TextView mountingAxisHint;
     private final MetricRow acceleration;
     private final MetricRow gyroscope;
     private final MetricRow angle;
@@ -73,6 +75,8 @@ final class LiveSensorPanel {
         meta.setPadding(0, dp(context, 4), 0, 0);
         header.addView(meta);
         root.addView(header);
+        imuFault = addBanner(context, 0xFFB42318, 0xFFFFFFFF);
+        mountingAxisHint = addBanner(context, 0xFFFFE6A3, 0xFF683800);
 
         cube = new AttitudeCubeView(context);
         cube.setAccent(accentColor);
@@ -142,7 +146,43 @@ final class LiveSensorPanel {
         connectedAddress = "";
     }
 
+    private TextView addBanner(Context context, int background, int foreground) {
+        TextView banner = new TextView(context);
+        banner.setBackground(cardBackground(background, dp(context, 10)));
+        banner.setTextColor(foreground);
+        banner.setTextSize(15);
+        banner.setTypeface(Typeface.DEFAULT_BOLD);
+        int inset = dp(context, 10);
+        banner.setPadding(inset, inset, inset, inset);
+        banner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(context, 8);
+        root.addView(banner, params);
+        return banner;
+    }
+
+    void showImuFault(String message) {
+        imuFault.setText(message);
+        imuFault.setVisibility(View.VISIBLE);
+    }
+
+    void clearImuFault() {
+        imuFault.setVisibility(View.GONE);
+    }
+
+    void showMountingAxisHint(String message) {
+        if (!message.contentEquals(mountingAxisHint.getText())) mountingAxisHint.setText(message);
+        mountingAxisHint.setVisibility(View.VISIBLE);
+    }
+
+    void clearMountingAxisHint() {
+        mountingAxisHint.setVisibility(View.GONE);
+    }
+
     private void resetStream() {
+        clearImuFault();
+        clearMountingAxisHint();
         sampleCount = 0;
         lastRenderAtMs = 0L;
         receiving = false;

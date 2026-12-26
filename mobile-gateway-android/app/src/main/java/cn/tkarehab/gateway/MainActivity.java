@@ -29,6 +29,7 @@ import com.wit.witsdk.Bluetooth.WitBluetoothManager;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -91,8 +92,9 @@ public final class MainActivity extends AppCompatActivity {
     private final AtomicBoolean exportInProgress = new AtomicBoolean(false);
     private LocalEvidenceStore.Summary lastQueuedSummary; // Accessed only on evidenceWorker.
     private final ExecutorService evidenceWorker = Executors.newSingleThreadExecutor();
-    private long lastThighUiAtMs;
-    private long lastShankUiAtMs;
+    private final Preview thighPreview = new Preview();
+    private final Preview shankPreview = new Preview();
+    private long previewRevision = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -1055,12 +1057,14 @@ public final class MainActivity extends AppCompatActivity {
             if (!requireBleGateway()) {
                 return;
             }
-            if (address.equals(connectedShankAddress)) {
+            if (address.equals(shankPreview.address)) {
+                shankPreview.assign("");
                 connectedShankAddress = "";
                 shankConnected = false;
                 shankPanel.markDisconnected();
             }
             connectedThighAddress = address;
+            thighPreview.assign(address);
             thighConnected = false;
             thighPanel.markConnecting(name, address);
             updateLinkState();
@@ -1072,12 +1076,14 @@ public final class MainActivity extends AppCompatActivity {
             if (!requireBleGateway()) {
                 return;
             }
-            if (address.equals(connectedThighAddress)) {
+            if (address.equals(thighPreview.address)) {
+                thighPreview.assign("");
                 connectedThighAddress = "";
                 thighConnected = false;
                 thighPanel.markDisconnected();
             }
             connectedShankAddress = address;
+            shankPreview.assign(address);
             shankConnected = false;
             shankPanel.markConnecting(name, address);
             updateLinkState();
@@ -1099,20 +1105,24 @@ public final class MainActivity extends AppCompatActivity {
                 }
             });
         }
-        if (address.equals(connectedThighAddress)) {
+        if (address.equals(thighPreview.address)) {
             thighConnected = connected;
             if (connected) {
+                connectedThighAddress = address;
                 thighPanel.markConnected("大腿传感器", address);
             } else {
+                thighPreview.reset();
                 thighPanel.markDisconnected();
                 connectedThighAddress = "";
             }
         }
-        if (address.equals(connectedShankAddress)) {
+        if (address.equals(shankPreview.address)) {
             shankConnected = connected;
             if (connected) {
+                connectedShankAddress = address;
                 shankPanel.markConnected("小腿传感器", address);
             } else {
+                shankPreview.reset();
                 shankPanel.markDisconnected();
                 connectedShankAddress = "";
             }
@@ -1136,6 +1146,14 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void handlePlacementRevisionChanged(long revision) {
+        // The SDK stamps both placements with the same revision.
+        previewRevision = revision;
+        thighPreview.reset();
+        shankPreview.reset();
+        thighPanel.clearImuFault();
+        thighPanel.clearMountingAxisHint();
+        shankPanel.clearImuFault();
+        shankPanel.clearMountingAxisHint();
         if (platformGateway != null) {
             platformGateway.onPlacementRevisionChanged(revision);
         }
@@ -1219,37 +1237,68 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void renderLiveReading(SensorSample sample) {
-        liveSampleCount += 1;
-        long now = System.currentTimeMillis();
-        if (sample.placement == SensorPlacement.THIGH) {
-            if (now - lastThighUiAtMs < 100L) return;
-            lastThighUiAtMs = now;
-        } else {
-            if (now - lastShankUiAtMs < 100L) return;
-            lastShankUiAtMs = now;
+    // UI-thread only. Each side has its own latch, independent of evidence sessions.
+    private static final class Preview {
+        String address = "";
+        long lastRender;
+        ImuHealthDetector health = new ImuHealthDetector();
+        MountingAxisHint axis = new MountingAxisHint();
+        final EnumSet<ImuHealthDetector.Code> faults = EnumSet.noneOf(ImuHealthDetector.Code.class);
+
+        void assign(String address) {
+            this.address = address;
+            reset();
         }
+
+        void reset() {
+            lastRender = 0;
+            health = new ImuHealthDetector();
+            axis = new MountingAxisHint();
+            faults.clear();
+        }
+
+        boolean inspectAndShouldRender(SensorSample sample, LiveSensorPanel panel) {
+            if (faults.addAll(health.inspect(sample))) {
+                StringBuilder message = new StringBuilder("IMU 故障");
+                for (ImuHealthDetector.Code fault : faults) message.append(" · ").append(fault.title);
+                panel.showImuFault(message.toString());
+            }
+            String hint = axis.inspect(sample);
+            if (hint == null) panel.clearMountingAxisHint();
+            else panel.showMountingAxisHint(hint);
+
+            long now = System.currentTimeMillis();
+            if (now - lastRender < 100L) return false;
+            lastRender = now;
+            return true;
+        }
+    }
+
+    private void renderLiveReading(SensorSample sample) {
         runOnUiThread(() -> {
+            if (previewRevision >= 0 && sample.placementRevision != previewRevision) return;
             boolean connectionStateChanged = false;
             if (sample.placement == SensorPlacement.THIGH) {
-                if (connectedThighAddress.isEmpty()) {
-                    connectedThighAddress = sample.deviceName;
-                }
+                if (!sample.deviceName.equals(thighPreview.address)) return;
+                if (connectedThighAddress.isEmpty()) connectedThighAddress = sample.deviceName;
+                liveSampleCount += 1;
                 if (!thighConnected) {
                     thighConnected = true;
                     connectionStateChanged = true;
                     thighPanel.markConnected("大腿传感器", sample.deviceName);
                 }
+                if (!thighPreview.inspectAndShouldRender(sample, thighPanel)) return;
                 thighPanel.update(sample, false);
             } else {
-                if (connectedShankAddress.isEmpty()) {
-                    connectedShankAddress = sample.deviceName;
-                }
+                if (!sample.deviceName.equals(shankPreview.address)) return;
+                if (connectedShankAddress.isEmpty()) connectedShankAddress = sample.deviceName;
+                liveSampleCount += 1;
                 if (!shankConnected) {
                     shankConnected = true;
                     connectionStateChanged = true;
                     shankPanel.markConnected("小腿传感器", sample.deviceName);
                 }
+                if (!shankPreview.inspectAndShouldRender(sample, shankPanel)) return;
                 shankPanel.update(sample, false);
             }
             if (connectionStateChanged) {
