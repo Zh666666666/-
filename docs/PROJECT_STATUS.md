@@ -21,6 +21,8 @@
 
 ## 已完成事项
 
+2026-12-26：家属工作台从 901 行精简至 354 行，拆分今日陪伴、数据趋势、护士建议、照护工具与常量至 `src/components/family/`。桌面顶栏移除与左侧边栏重复的预约护理和个人资料入口，保留传感器在线状态胶囊；完整保留移动端 Apple Health 摘要视图并统一收紧次级工作区圆角和间距。新增永久 PM 响应式与体验回归脚本 `scripts/test-pm-regression.py`，并完成全站 38 个 `/api/*` 路由患者作用域与事务锁红队排查。未改任何 API、实时订阅或既有测试脚本。
+
 2026-12-26：实时监测页从 1046 行精简至 433 行。来源核对、质量诊断、复核优先级与预警、双路读数、图表、训练分析、原始帧表和共享展示工具移入 src/components/sensor-live。移动端使用 22px 圆角白卡、双列指标和独立横滚表格，显示完整样本 ID。保留桌面诊断布局、三维姿态、IMU 中文映射、实时订阅与轮询、AI 会话核对和分析门槛。
 
 2026-12-26：Android 网关单侧预览在界面刷新限速前逐帧检查 IMU，部位卡片独立保留红色故障条和琥珀色佩戴提示。按部位、设备和佩戴版本统计最近 60 帧有效运动的陀螺平方能量，满 15 帧且 Roll/X 占比达到 70% 时提示旋转 90° 并重新归零，低于 60% 自动清除。未改会话 HIGH 事件去重、正式测角或临床阈值。
@@ -285,6 +287,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 - WT9011DCL-BT50 的 BLE 连接必须由患者附近的 Android 手机完成，云端容器不能直接读取蓝牙。
 
 ## 当前状态
+
+2026-12-26：家属工作台拆分与桌面顶栏去重完成，已通过 `tsc`、`lint`、`npm test`、`next build`、`check:status` 及本地 Chromium 390px/1280px 四个工作区零溢出验证。未验证真机 Safari 或生产账号。
 
 2026-12-26：实时监测页在本地演示模式通过 Chromium 390px、1280px 核心页面回归。额外用模拟长样本 ID、模式和质量码检查家属与护士展开态，页面滚动宽度分别为 390px 和 1280px，表格可独立横滚，三维画布和两张图表均加载。未验证真机 Safari、实际 BLE 数据或生产 AI 服务。
 
@@ -1447,6 +1451,8 @@ onClick / fetch / useState / disabled 变更）。
 2026-12-26｜Android 单侧 IMU 持久告警与佩戴方向提示。verify-debug.ps1 -SkipSdkSync 通过，JVM 70/70，Lint 0 错误、35 条警告，已生成 Debug APK。未做真机验证。
 
 2026-12-26｜实时监测专业详情组件拆分与移动端适配。npx tsc --noEmit、npm run lint、npm test、npm run build、scripts/test-core-pages-ui.py 和家属、护士双视口长字段回归通过。浏览器验证使用本地演示与模拟数据。
+
+2026-12-26｜家属工作台组件拆分、顶栏去重与 PM 回归固化（Antigravity 接管）。npx tsc --noEmit、npm run lint、npm test、npm run build、check:status 与三套 Playwright（test-care-ui.py、test-core-pages-ui.py、test-pm-regression.py）在 390px/1280px 全部通过。
 
 ## Agent 更新规则
 
