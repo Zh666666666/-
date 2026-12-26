@@ -698,7 +698,7 @@
   min-width: 0 !important;
 }
 
-.recharts-responsive-container svg.recharts-surface {
+.recharts-responsive-container .recharts-wrapper > svg.recharts-surface {
   width: 100% !important;
   height: 100% !important;
 }

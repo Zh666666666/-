@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { imuDiagnostics, summarizeImuHealth } from "../src/lib/imu-health";
+import { evidenceDiagnostics, quantiles } from "../src/lib/evidence-diagnostics";
 import { Euler, Quaternion } from "three";
 import { z } from "zod";
 import {
@@ -22,16 +22,6 @@ const references = z.array(z.object({
   .refine(rows => rows.every((r, i) => r.endMs > r.startMs && (!i || rows[i - 1].endMs <= r.startMs)));
 export type ReferenceSegment = z.infer<typeof references>[number];
 
-function quantiles(values: number[]) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return (p: number) => {
-    if (!sorted.length) return null;
-    const index = (sorted.length - 1) * p;
-    const low = Math.floor(index);
-    return sorted[low] + (sorted[Math.ceil(index)] - sorted[low]) * (index - low);
-  };
-}
-
 function stream(frames: Frame[]) {
   const intervals = frames.slice(1).map((f, i) => f.at - frames[i].at);
   const span = frames.length ? frames[frames.length - 1].at - frames[0].at : 0;
@@ -42,35 +32,6 @@ function stream(frames: Frame[]) {
     gapsOver200Ms: intervals.filter(ms => ms > windowMs).length,
     sameTimestampCount: intervals.filter(ms => ms === 0).length,
   };
-}
-
-function motionAxes(frames: Frame[]) {
-  const groups = new Map<string, Frame[]>();
-  for (const f of frames) {
-    const group = groups.get(f.deviceId) ?? [];
-    group.push(f);
-    groups.set(f.deviceId, group);
-  }
-  return Array.from(groups, ([deviceId, rows]) => {
-    const energy = (axis: "gx" | "gy" | "gz") => rows.reduce((sum, f) => sum + f[axis] ** 2, 0);
-    const x = energy("gx"), y = energy("gy"), z = energy("gz");
-    const total = x + y + z;
-    const Ex = total ? x / total : null;
-    const span = (axis: "roll" | "pitch" | "yaw") => {
-      const q = quantiles(rows.map(f => f[axis]));
-      return q(.95)! - q(.05)!;
-    };
-    const roll = span("roll"), pitch = span("pitch"), yaw = span("yaw");
-    return {
-      deviceId, sameTimestampCount: rows.length - new Set(rows.map(f => f.at)).size,
-      Ex, Ey: total ? y / total : null, Ez: total ? z / total : null,
-      roll, pitch, yaw,
-      dominantAxis: !total ? null : x > Math.max(y,z) ? "Roll/X" : y > Math.max(x,z) ? "Pitch/Y"
-        : z > Math.max(x,y) ? "Yaw/Z" : null,
-      advice: Ex !== null && Ex >= .7 && roll > pitch
-        ? "主运动轴为 Roll/X，非 Pitch。请将佩戴方向旋转 90°，使 Y/Pitch 对齐膝关节屈伸轴，重新归零后复测。" : null,
-    };
-  });
 }
 
 function rotation(f: Frame) {
@@ -118,6 +79,7 @@ function verdict(ok: boolean | null) {
 
 export function analyzeEvidencePackage(pkg: unknown, referenceSegments: readonly ReferenceSegment[] = []) {
   const data = parseLocalEvidencePackage(pkg);
+  const devices = evidenceDiagnostics(data.samples);
   const refs = references.parse(referenceSegments);
   const origin = Date.parse(data.session.startedAt);
   const frames = data.samples.map(s => ({ ...s, at: Date.parse(s.recordedAt) - origin }));
@@ -164,8 +126,9 @@ export function analyzeEvidencePackage(pkg: unknown, referenceSegments: readonly
     "参考绝对误差 P95 ≤3°": verdict(reference ? reference.p95Deg <= 3 : null),
   };
   return {
-    imuDiagnostics: imuDiagnostics(data.samples), imuHealth: summarizeImuHealth(data.samples),
-    motionAxes: motionAxes(frames),
+    imuDiagnostics: devices.flatMap(d => d.findings),
+    imuHealth: devices.map(d => d.health),
+    motionAxes: devices.map(d => d.axes),
     gatewayEvents: data.events.filter(e => ["ACCEL_ALL_ZERO", "GYRO_ZERO_POSE_MOTION",
       "POSE_GYRO_DIVERGENCE", "GYRO_NEAR_SATURATION"].includes(e.type)),
     summary: summarizeEvidencePackage(data), streams: { THIGH, SHANK },
