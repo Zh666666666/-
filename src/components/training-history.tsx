@@ -110,7 +110,19 @@ export function TrainingHistory({ role }: { role: "family" | "nurse" }) {
             <Button size="sm" onClick={() => { setStatus("loading"); setAttempt(value => value + 1); }}>重试</Button>
           </div>
         )}
-        {status === "ready" && sessions.length === 0 ? <div className="rounded-[20px] bg-white p-8 text-center shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-none md:p-10"><Activity className="mx-auto size-8 text-[#C7C7CC] md:size-9 md:text-slate-400" /><p className="mt-2.5 text-sm font-medium text-[#636366] md:mt-3 md:text-base">还没有已结束的训练</p></div> : null}
+        {status === "ready" && sessions.length === 0 && (
+          <section className="rounded-[20px] bg-white px-5 py-8 text-center shadow-sm md:p-10">
+            <Activity className="mx-auto size-8 text-[#007AFF]" />
+            <h2 className="mt-3 text-lg font-semibold">还没有已结束的训练</h2>
+            <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#636366]">
+              在实时监测中结束训练后，可在这里查看训练记录。已有本地证据包？也可以导入查看。
+            </p>
+            <div className="mt-5 flex flex-col justify-center gap-3 sm:flex-row">
+              <Button asChild><Link href="/sensor-live">前往实时监测</Link></Button>
+              <Button asChild variant="outline"><Link href="/evidence">导入本地证据包</Link></Button>
+            </div>
+          </section>
+        )}
 
         <div className="grid gap-3 md:gap-4">
           {sessions.map((session) => {

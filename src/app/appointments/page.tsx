@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CalendarClock, CheckCircle2, ChevronLeft, ClipboardList, HeartHandshake, Radio, Settings2, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, ChevronLeft, ClipboardList, HeartHandshake, Phone, Radio, Settings2, XCircle } from "lucide-react";
 
 import { StatusNotice } from "@/components/status-notice";
 import { Badge } from "@/components/ui/badge";
@@ -23,8 +23,18 @@ async function readJson<T>(path: string): Promise<T> {
   return response.json();
 }
 
-function statusLabel(status: AppointmentStatus) {
-  return status === "PENDING" ? "待确认" : status === "CONFIRMED" ? "已确认" : status === "CANCELLED" ? "已取消" : "已拒绝";
+const statusDetails = {
+  PENDING: { label: "待确认", variant: "warning" },
+  CONFIRMED: { label: "已确认", variant: "success" },
+  CANCELLED: { label: "已取消", variant: "secondary" },
+  REJECTED: { label: "已拒绝", variant: "destructive" },
+} as const;
+
+const filters = { ALL: "全部", PENDING: "待确认", CONFIRMED: "已确认", ENDED: "已结束" };
+type Filter = keyof typeof filters;
+
+function statusGroup(status: AppointmentStatus) {
+  return status === "CANCELLED" || status === "REJECTED" ? "ENDED" : status;
 }
 
 const appointmentCareSteps = [
@@ -34,6 +44,7 @@ const appointmentCareSteps = [
 ];
 
 function AppointmentManageDialog({ appointment, onSubmit }: { appointment: AppointmentItem; onSubmit: (id: string, status: AppointmentStatus, scheduledTime: string | null, responseNote: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<AppointmentStatus>("CONFIRMED");
   const [scheduledTime, setScheduledTime] = useState(toDatetimeLocal(new Date(Date.now() + 2 * 60 * 60_000)));
   const [responseNote, setResponseNote] = useState("已安排骨科康复护士上门，请保持电话畅通。我们会先听家属描述，再查看膝关节肿胀、疼痛、步态和训练记录，一起把后续照护节奏定下来。");
@@ -46,6 +57,7 @@ function AppointmentManageDialog({ appointment, onSubmit }: { appointment: Appoi
     setError(false);
     try {
       await onSubmit(appointment.id, status, scheduledTime, responseNote);
+      setOpen(false);
     } catch {
       setError(true);
     } finally {
@@ -54,16 +66,25 @@ function AppointmentManageDialog({ appointment, onSubmit }: { appointment: Appoi
   }
 
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={(nextOpen) => {
+      if (saving) return;
+      setOpen(nextOpen);
+      setError(false);
+    }}>
       <DialogTrigger asChild>
         <Button variant="elder"><Settings2 className="size-5" />处理预约</Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="[overflow-wrap:anywhere]">
         <DialogHeader>
           <Badge variant="warning" className="w-fit">待确认预约</Badge>
           <DialogTitle>{appointment.patientName} 上门护理安排</DialogTitle>
           <DialogDescription>{appointment.description}</DialogDescription>
         </DialogHeader>
+        {appointment.patientPhone?.trim() && (
+          <a className="inline-flex min-h-11 w-fit items-center gap-2 font-medium text-[#0066CC] hover:underline" href={`tel:${appointment.patientPhone.trim()}`}>
+            <Phone className="size-4" />联系家属 {appointment.patientPhone}
+          </a>
+        )}
         <div className="grid gap-4">
           <div className="grid gap-3 md:grid-cols-2">
             <Button variant={status === "CONFIRMED" ? "elder" : "outline"} onClick={() => setStatus("CONFIRMED")}><CheckCircle2 className="size-5" />确认并安排</Button>
@@ -90,7 +111,8 @@ export default function AppointmentsPage() {
   const [listFailed, setListFailed] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
+  const [appointments, setAppointments] = useState<AppointmentItem[] | null>(null);
+  const [filter, setFilter] = useState<Filter>("ALL");
   const [syncMode, setSyncMode] = useState<"realtime" | "polling" | "connecting">("connecting");
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
@@ -189,7 +211,7 @@ export default function AppointmentsPage() {
         body: JSON.stringify({ status: "CANCELLED" }),
       });
       if (response.ok) {
-        setAppointments(rows => rows.map(row => row.id === appointment.id ? { ...row, status: "CANCELLED" } : row));
+        setAppointments(rows => rows && rows.map(row => row.id === appointment.id ? { ...row, status: "CANCELLED" } : row));
         setNotice({ tone: "success", message: "预约已取消。" });
       } else if (response.status === 409) {
         setNotice({ tone: "error", message: "预约已处理，无法取消，请查看最新状态。" });
@@ -219,6 +241,10 @@ export default function AppointmentsPage() {
     setNotice({ tone: "success", message: "预约处理结果已保存。" });
   }
 
+  const counts = { ALL: appointments?.length ?? 0, PENDING: 0, CONFIRMED: 0, ENDED: 0 };
+  for (const row of appointments ?? []) counts[statusGroup(row.status)]++;
+  const visibleAppointments = filter === "ALL" ? appointments : appointments?.filter(row => statusGroup(row.status) === filter);
+
   return (
     <main className="min-h-screen bg-[#F2F2F7] px-4 pb-28 pt-4 text-[#1C1C1E] md:rehab-grid md:bg-canvas md:px-10 md:pb-10 md:pt-6">
       <section className="mx-auto max-w-6xl space-y-4 md:space-y-6">
@@ -229,13 +255,15 @@ export default function AppointmentsPage() {
             浏览
           </Link>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <h1 className="text-[1.75rem] font-bold tracking-tight text-[#1C1C1E]">预约护理</h1>
+            <h1 className="text-[1.75rem] font-bold tracking-tight text-[#1C1C1E]">{role === "nurse" ? "护理预约处理" : role === "family" ? "预约护理" : "护理预约"}</h1>
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8E8E93]">
               <span className={`size-1.5 rounded-full ${syncMode === "realtime" ? "bg-[#34C759]" : "bg-[#FF9500]"}`} />
               {syncMode === "realtime" ? "实时同步" : "定时同步"}
             </span>
           </div>
-          <p className="mt-0.5 text-[0.8125rem] text-[#636366]">疼痛、肿胀或训练动作拿不准时，直接提交让护士评估</p>
+          {role && <p className="mt-0.5 text-[0.8125rem] text-[#636366]">
+            {role === "nurse" ? "查看家属需求，联系家属并安排上门时间。" : "疼痛、肿胀或训练动作拿不准时，直接提交让护士评估"}
+          </p>}
         </header>
 
         {/* 桌面与平板：保留原有顶栏 */}
@@ -245,8 +273,10 @@ export default function AppointmentsPage() {
               <Radio className="size-4" />
               {syncMode === "realtime" ? "预约实时同步" : syncMode === "polling" ? "定时同步" : "正在连接同步通道"}
             </Badge>
-            <h1 className="display-md mt-4 text-[2rem]">预约上门护理</h1>
-            <p className="mt-2 text-base leading-7 text-slate-600">当家属拿不准疼痛、肿胀、训练动作或照护方式时，可以直接把担心写下来，让护士更早介入评估。</p>
+            <h1 className="display-md mt-4 text-[2rem]">{role === "nurse" ? "上门护理预约管理" : role === "family" ? "预约上门护理" : "护理预约"}</h1>
+            {role && <p className="mt-2 text-base leading-7 text-slate-600">
+              {role === "nurse" ? "查看家属提交的护理需求，核对联系方式与期望时间，安排上门服务或回复无法受理的原因。" : "当家属拿不准疼痛、肿胀、训练动作或照护方式时，可以直接把担心写下来，让护士更早介入评估。"}
+            </p>}
           </div>
           <Button asChild size="lg" variant="outline">
             <Link href={role === "nurse" ? "/nurse" : "/family"}>返回工作台</Link>
@@ -306,12 +336,40 @@ export default function AppointmentsPage() {
         ) : null}
 
         <div className="grid gap-3 md:gap-4">
-          {appointments.map((appointment) => (
+          {role && appointments && (
+            <div role="group" aria-label="按预约状态筛选" className="flex flex-wrap gap-1.5 md:gap-2">
+              {(Object.keys(filters) as Filter[]).map(key => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={filter === key}
+                  onClick={() => setFilter(key)}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-full bg-white px-2.5 text-sm font-medium text-slate-700 shadow-sm aria-pressed:bg-[#0066CC] aria-pressed:text-white md:gap-2 md:px-4"
+                >
+                  {filters[key]} <span className="tabular-nums">{counts[key]}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {role && !listFailed && !appointments && <p role="status">正在加载预约列表…</p>}
+          {role && !listFailed && visibleAppointments?.length === 0 && (
+            <Card className="rounded-[22px] border-0 bg-white text-center">
+              <CardContent className="p-6">
+                <CalendarClock className="mx-auto size-8 text-slate-400" />
+                <h2 className="mt-3 font-semibold">{filter === "ALL" ? "暂无预约" : `暂无${filters[filter]}的预约`}</h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  {filter === "ENDED" ? "已取消和已拒绝的预约会显示在这里。" : filter !== "ALL" ? "可以查看全部预约，了解其他预约的进度。" : role === "nurse" ? "家属提交预约后，您可以在这里查看并处理。" : "如需上门护理，请填写上方表单提交预约。"}
+                </p>
+                {filter !== "ALL" && <Button className="mt-4" variant="outline" onClick={() => setFilter("ALL")}>查看全部</Button>}
+              </CardContent>
+            </Card>
+          )}
+          {role && visibleAppointments?.map((appointment) => (
             <Card key={appointment.id} className="rounded-[22px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:bg-white/90">
               <CardContent className="grid gap-3 p-4 md:grid-cols-[1fr_auto] md:items-center md:gap-4 md:p-5">
-                <div>
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <div className="flex flex-wrap items-center gap-3">
-                    <Badge variant={appointment.status === "PENDING" ? "warning" : appointment.status === "CONFIRMED" ? "success" : "destructive"}>{statusLabel(appointment.status)}</Badge>
+                    <Badge variant={statusDetails[appointment.status].variant}>{statusDetails[appointment.status].label}</Badge>
                     <span className="text-lg font-medium">{appointment.patientName}</span>
                     <span className="text-sm text-slate-500">期望（本地时间）：{new Date(appointment.expectedTime).toLocaleString("zh-CN")}</span>
                   </div>
