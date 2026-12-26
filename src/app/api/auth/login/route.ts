@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { authRoleCookie, defaultPathForRole } from "@/lib/auth";
 import { resolveAuthMode } from "@/lib/env";
-import { createRateLimiter } from "@/lib/rate-limit";
+import { createSharedRateLimiter } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/registration-auth";
 import {
@@ -21,7 +21,7 @@ const loginSchema = z.object({
   role: z.enum(["family", "nurse"]),
 });
 
-const attempts = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 8 });
+const attempts = createSharedRateLimiter({ scope: "login:ip", windowMs: 15 * 60 * 1000, max: 8 });
 
 export async function POST(request: Request) {
   if (resolveAuthMode() !== "local") {
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const client = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim()
     ?? requestHeaders.get("x-real-ip")
     ?? "unknown";
-  if (!attempts.check(client).allowed) {
+  if (!(await attempts.check(client)).allowed) {
     return NextResponse.json({ error: "登录尝试过多，请 15 分钟后重试。" }, { status: 429 });
   }
 
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
   };
   cookieStore.set(localSessionCookie, token, options);
   cookieStore.set(authRoleCookie, parsed.data.role, options);
-  attempts.reset(client);
+  await attempts.reset(client);
 
   return NextResponse.json({
     role: parsed.data.role,

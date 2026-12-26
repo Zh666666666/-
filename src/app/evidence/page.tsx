@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
   Download,
   FileCheck2,
   Gauge,
@@ -28,6 +30,7 @@ import { StatusNotice } from "@/components/status-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { evidenceDiagnostics } from "@/lib/evidence-diagnostics";
 import { Textarea } from "@/components/ui/textarea";
 import {
   createReviewedEvidenceReport,
@@ -75,6 +78,97 @@ function downloadJson(fileName: string, value: unknown) {
   URL.revokeObjectURL(url);
 }
 
+type Device = ReturnType<typeof evidenceDiagnostics>[number];
+const sides = { ALL: "全部", THIGH: "大腿 THIGH", SHANK: "小腿 SHANK" };
+const channels = [
+  { label: "Roll", angle: "roll", energy: "Ex", color: "#0071ce" },
+  { label: "Pitch", angle: "pitch", energy: "Ey", color: "#008467" },
+  { label: "Yaw", angle: "yaw", energy: "Ez", color: "#b85c00" },
+] as const;
+
+function DeviceHealth({ device }: { device: Device }) {
+  const { health: h, axes, findings } = device;
+  const flagged = findings.length > 0;
+  return (
+    <Card className="min-w-0 space-y-4 rounded-[22px] border-0 bg-white p-4 text-sm tabular-nums shadow-sm md:p-6">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="font-semibold">{sides[axes.placement]}</h3>
+          <p className="break-all text-xs text-slate-600">{axes.deviceId}</p>
+        </div>
+        <Badge variant={flagged ? "destructive" : "success"} className="shrink-0">
+          {flagged ? <AlertTriangle /> : <CheckCircle2 />}
+          {flagged ? "IMU 异常" : "IMU 未见异常"}
+        </Badge>
+      </div>
+      <dl className="divide-y divide-slate-100">
+        {[
+          ["全零加速度帧", `${h.accelAllZeroFrames} / ${h.frameCount}（${(h.accelAllZeroRatio * 100).toFixed(1)}%）`],
+          ["全零周期性", `${h.accelAllZeroSegments} 段 · ${h.periodicity ? "呈周期性" : "未确认周期性"}`],
+          ...(h.medianIntervalMs === null ? [] : [["段起点中位间隔", `${h.medianIntervalMs} ms`]]),
+          ["近饱和尖峰", `${h.nearSaturationFrames} 帧`],
+          ["姿态背离窗口", `${h.divergenceWindows} 个`],
+          ["同时间戳重复", `${axes.sameTimestampCount} 帧`],
+        ].map(([label, value]) => (
+          <div key={label} className="flex flex-wrap justify-between gap-1 py-2">
+            <dt className="text-slate-600">{label}</dt><dd className="font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {findings.some(f => f.code === "GYRO_ZERO_POSE_MOTION") && (
+        <p className="text-red-800">姿态发生变化，但陀螺仪读数接近零。</p>
+      )}
+      <div className="space-y-2">
+        <p className="font-semibold">主运动轴 · {axes.dominantAxis ?? "不可判定"}</p>
+        <div className="grid grid-cols-[1fr_auto] text-xs text-slate-600">
+          <span>陀螺能量占比</span><span>跨度 P95−P05</span>
+        </div>
+        {channels.map(({ label, angle, energy, color }) => {
+          const ratio = axes[energy];
+          return (
+            <div key={angle} className="grid grid-cols-[4rem_1fr_3.5rem_4rem] items-center gap-1 text-xs">
+              <span>{label} · {energy}</span>
+              <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full" style={{ backgroundColor: color, width: `${(ratio ?? 0) * 100}%` }} />
+              </div>
+              <span className="text-right">{ratio === null ? "—" : `${(ratio * 100).toFixed(1)}%`}</span>
+              <span className="text-right">{axes[angle].toFixed(1)}°</span>
+            </div>
+          );
+        })}
+      </div>
+      {axes.advice && <p className="rounded-xl bg-amber-50 p-3 leading-6 text-amber-900">{axes.advice}</p>}
+    </Card>
+  );
+}
+
+function Replay({ device, start }: { device: Device; start: number }) {
+  const { rows, axes } = device;
+  const points = useMemo(() => {
+    const step = Math.max(1, Math.ceil(rows.length / 400));
+    return rows.filter((_, i) => i % step === 0 || i === rows.length - 1)
+      .map(row => ({ ...row, time: (Date.parse(row.recordedAt) - start) / 1000 }));
+  }, [rows, start]);
+  return (
+    <figure className="min-w-0">
+      <figcaption className="mb-2 break-all text-sm font-medium">{sides[axes.placement]} · {axes.deviceId}</figcaption>
+      <ResponsiveContainer width="100%" height={260}>
+        <LineChart data={points}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#e8edf2" />
+          <XAxis dataKey="time" type="number" domain={["dataMin", "dataMax"]} unit="s" tick={{ fontSize: 11 }} minTickGap={28} />
+          <YAxis width={42} tick={{ fontSize: 11 }} />
+          <Tooltip labelFormatter={time => `任务时间 ${time} 秒`} />
+          <Legend />
+          {channels.map(({ label, angle, color }) => (
+            <Line key={angle} type="linear" dataKey={angle} name={label + "°"} stroke={color}
+              dot={points.length === 1} strokeWidth={2} isAnimationActive={false} />
+          ))}
+        </LineChart>
+      </ResponsiveContainer>
+    </figure>
+  );
+}
+
 export default function EvidencePage() {
   const [rawInput, setRawInput] = useState("");
   const [evidence, setEvidence] = useState<LocalEvidencePackage | null>(null);
@@ -84,16 +178,9 @@ export default function EvidencePage() {
 
   const summary = useMemo(() => evidence ? summarizeEvidencePackage(evidence) : null, [evidence]);
   const loopComplete = evidence ? isEvidenceLoopComplete(evidence, reviews) : false;
-  const chartData = useMemo(() => {
-    if (!evidence) return [];
-    const step = Math.max(1, Math.ceil(evidence.samples.length / 400));
-    return evidence.samples.filter((_, index) => index % step === 0).map((sample) => ({
-      time: new Intl.DateTimeFormat("zh-CN", { minute: "2-digit", second: "2-digit" }).format(new Date(sample.recordedAt)),
-      roll: sample.roll,
-      pitch: sample.pitch,
-      yaw: sample.yaw,
-    }));
-  }, [evidence]);
+  const [side, setSide] = useState<keyof typeof sides>("ALL");
+  const devices = useMemo(() => evidenceDiagnostics(evidence?.samples ?? []), [evidence]);
+  const visible = devices.filter(d => side === "ALL" || d.axes.placement === side);
   const metricCards: Array<{ label: string; value: number; unit: string; icon: LucideIcon }> = summary && evidence ? [
     { label: "任务时长", value: summary.durationSeconds, unit: "秒", icon: Activity },
     { label: "真实样本", value: summary.sampleCount, unit: "条", icon: FileCheck2 },
@@ -112,6 +199,7 @@ export default function EvidencePage() {
     try {
       const parsed = parseLocalEvidencePackage(input);
       setEvidence(parsed);
+      setSide("ALL");
       setReviews(loadReviews(parsed.session.id));
       setNotes({});
       setError(null);
@@ -164,9 +252,25 @@ export default function EvidencePage() {
   }
 
   return (
-    <main className="rehab-grid min-h-screen px-4 pb-40 pt-4 text-slate-950 md:px-10 md:pb-10 md:pt-6">
-      <section className="mx-auto max-w-7xl space-y-5">
-        <header className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-5 shadow-e2 md:p-6">
+    <main className="min-h-screen bg-[#F2F2F7] px-4 pb-28 pt-4 text-[#1C1C1E] md:rehab-grid md:bg-canvas md:px-10 md:pb-10 md:pt-6">
+      <section className="mx-auto max-w-7xl space-y-4 md:space-y-5">
+        {/* 移动端：极简 Apple 顶栏 */}
+        <header className="md:hidden">
+          <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+            <ChevronLeft className="size-4.5" />
+            浏览
+          </Link>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <h1 className="text-[1.75rem] font-bold tracking-tight text-[#1C1C1E]">训练记录与回放</h1>
+            {evidence ? (
+              <Badge variant={loopComplete ? "success" : "warning"}>{loopComplete ? "已完成" : "待处置"}</Badge>
+            ) : null}
+          </div>
+          <p className="mt-0.5 text-[0.8125rem] text-[#636366]">导入 Android 导出的本地证据包，在本机回放并核对异常</p>
+        </header>
+
+        {/* 桌面与平板：保留原顶栏 */}
+        <header className="hidden rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-6 shadow-e2 md:block">
           <Badge variant="success" className="gap-2 px-3 py-1 text-sm">
             <FileCheck2 className="size-4" />
             无服务器证据闭环
@@ -189,19 +293,19 @@ export default function EvidencePage() {
 
         {error ? <StatusNotice tone="error">{error}</StatusNotice> : null}
 
-        <section className="grid gap-5 lg:grid-cols-[0.8fr_1.2fr]" aria-label="导入证据包">
-          <Card className="border-[var(--hairline)] bg-white shadow-e2">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-xl text-[#12211c]">
-                <Upload className="size-5 text-emerald-700" />
+        <section className="grid gap-3.5 md:gap-5 lg:grid-cols-[0.8fr_1.2fr]" aria-label="导入证据包">
+          <Card className="rounded-[22px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:border-[var(--hairline)] md:shadow-e2">
+            <CardHeader className="p-4 pb-2 md:p-6 md:pb-3">
+              <CardTitle className="flex items-center gap-2 text-base text-[#1C1C1E] md:text-xl md:text-[#12211c]">
+                <Upload className="size-4.5 text-[#007AFF] md:size-5 md:text-emerald-700" />
                 选择 Android 证据包
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <label className="flex min-h-32 cursor-pointer flex-col items-center justify-center border-2 border-dashed border-[var(--hairline-strong)] bg-[#fdfbf7] px-4 text-center transition-colors hover:border-emerald-600">
-                <Upload className="size-7 text-emerald-700" />
-                <span className="mt-3 font-medium text-[#12211c]">打开 JSON 证据包</span>
-                <span className="mt-1 text-xs text-slate-500">仅接受 tka-local-evidence/v1</span>
+            <CardContent className="space-y-2.5 p-4 pt-2 md:space-y-4 md:p-6 md:pt-2">
+              <label className="flex min-h-20 cursor-pointer flex-col items-center justify-center rounded-[14px] border border-dashed border-[#C7C7CC] bg-[#F9F9FB] px-4 py-3 text-center transition-colors active:bg-[#F2F2F7] md:min-h-32 md:rounded-none md:border-2 md:border-[var(--hairline-strong)] md:bg-[#fdfbf7] md:hover:border-emerald-600">
+                <Upload className="size-5 text-[#007AFF] md:size-7 md:text-emerald-700" />
+                <span className="mt-1.5 text-sm font-semibold text-[#1C1C1E] md:mt-3 md:text-base md:font-medium md:text-[#12211c]">打开 JSON 证据包</span>
+                <span className="mt-0.5 text-xs text-[#8E8E93] md:mt-1 md:text-slate-500">仅接受 tka-local-evidence/v1</span>
                 <input
                   className="sr-only"
                   type="file"
@@ -209,28 +313,28 @@ export default function EvidencePage() {
                   onChange={(event) => void importFile(event.target.files?.[0])}
                 />
               </label>
-              <p className="text-xs leading-5 text-slate-500">文件必须声明 HARDWARE 来源、BT50 型号，且样本/事件数量必须与清单一致。</p>
+              <p className="hidden text-xs leading-5 text-slate-500 md:block">文件必须声明 HARDWARE 来源、BT50 型号，且样本/事件数量必须与清单一致。</p>
             </CardContent>
           </Card>
 
-          <Card className="border-[var(--hairline)] bg-white shadow-e2">
-            <CardHeader>
-              <CardTitle className="text-xl text-[#12211c]">粘贴 JSON</CardTitle>
+          <Card className="rounded-[22px] border-0 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:rounded-xl md:border md:border-[var(--hairline)] md:shadow-e2">
+            <CardHeader className="p-4 pb-2 md:p-6 md:pb-3">
+              <CardTitle className="text-base text-[#1C1C1E] md:text-xl md:text-[#12211c]">粘贴 JSON</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-3 p-4 pt-2 md:p-6 md:pt-2">
               <Textarea
                 aria-label="证据包 JSON"
                 value={rawInput}
                 onChange={(event) => setRawInput(event.target.value)}
                 placeholder="也可以在这里粘贴 Android 导出的完整 JSON"
-                className="min-h-32 font-mono text-xs"
+                className="min-h-24 rounded-[12px] font-mono text-xs md:min-h-32 md:rounded-md"
               />
               <div className="flex flex-wrap gap-2">
-                <Button onClick={parseText} disabled={!rawInput.trim()}>
+                <Button onClick={parseText} disabled={!rawInput.trim()} className="rounded-full md:rounded-lg">
                   <FileCheck2 className="size-4" />
                   校验证据包
                 </Button>
-                <Button variant="outline" onClick={() => { setRawInput(""); setEvidence(null); setError(null); }}>
+                <Button variant="outline" onClick={() => { setRawInput(""); setEvidence(null); setError(null); }} className="rounded-full md:rounded-lg">
                   <RotateCcw className="size-4" />
                   清空
                 </Button>
@@ -240,10 +344,10 @@ export default function EvidencePage() {
         </section>
 
         {!evidence || !summary ? (
-          <div className="flex min-h-64 flex-col items-center justify-center border border-[var(--hairline)] bg-white px-5 text-center shadow-e1">
-            <FileCheck2 className="size-10 text-slate-300" />
-            <h2 className="mt-4 text-xl font-medium text-[#12211c]">等待真实任务证据包</h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">在 Android 连接 BT50，开始并结束本地任务，然后点击“导出最近证据包”。</p>
+          <div className="flex min-h-28 flex-col items-center justify-center rounded-[20px] bg-white px-5 py-6 text-center shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:min-h-64 md:rounded-none md:border md:border-[var(--hairline)] md:shadow-e1">
+            <FileCheck2 className="size-7 text-[#C7C7CC] md:size-10 md:text-slate-300" />
+            <h2 className="mt-2.5 text-base font-semibold text-[#1C1C1E] md:mt-4 md:text-xl md:font-medium md:text-[#12211c]">等待真实任务证据包</h2>
+            <p className="mt-1 max-w-xl text-xs leading-5 text-[#8E8E93] md:mt-2 md:text-sm md:leading-6 md:text-slate-500">在 Android 连接 BT50 结束任务后，点击“导出最近证据包”导入此处。</p>
           </div>
         ) : (
           <>
@@ -276,24 +380,33 @@ export default function EvidencePage() {
               </div>
             </section>
 
-            <Card className="border-[var(--hairline)] bg-white shadow-e2">
-              <CardHeader>
-                <CardTitle className="text-xl text-[#12211c]">单传感器姿态回放</CardTitle>
-              </CardHeader>
-              <CardContent className="h-80">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f2ebdf" />
-                    <XAxis dataKey="time" tick={{ fontSize: 11 }} minTickGap={28} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Legend />
-                    <Line type="monotone" dataKey="roll" name="Roll°" stroke="#3c6552" dot={false} strokeWidth={2} />
-                    <Line type="monotone" dataKey="pitch" name="Pitch°" stroke="#2f6076" dot={false} strokeWidth={2} />
-                    <Line type="monotone" dataKey="yaw" name="Yaw°" stroke="#8f6427" dot={false} strokeWidth={2} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </CardContent>
+            <section className="space-y-3" aria-labelledby="device-health-title">
+              <div>
+                <h2 id="device-health-title" className="text-xl font-semibold">设备健康与佩戴轴向体检</h2>
+                <p className="mt-1 text-sm text-slate-600">仅供核对设备和佩戴方向，不参与临床判定。陀螺能量为零时，占比显示为“—”。</p>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                {devices.map(device => <DeviceHealth key={device.key} device={device} />)}
+                {!devices.length && <p>暂无设备样本</p>}
+              </div>
+            </section>
+
+            <Card className="rounded-[22px] border-0 bg-white p-4 shadow-sm md:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-xl font-semibold">姿态回放</h2>
+                <div role="group" aria-label="回放侧别" className="flex rounded-xl bg-[#F2F2F7] p-1">
+                  {(["ALL", "THIGH", "SHANK"] as const).map(value => (
+                    <button key={value} type="button" aria-pressed={side === value} onClick={() => setSide(value)}
+                      className="min-h-10 rounded-lg px-2 text-xs font-medium aria-pressed:bg-white aria-pressed:shadow-sm md:px-4 md:text-sm">
+                      {sides[value]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-[repeat(auto-fit,minmax(420px,1fr))]">
+                {visible.map(device => <Replay key={device.key} device={device} start={Date.parse(evidence.session.startedAt)} />)}
+                {!visible.length && <p className="text-sm text-slate-600">暂无匹配的姿态样本</p>}
+              </div>
             </Card>
 
             <section className="space-y-3" aria-labelledby="event-review-title">

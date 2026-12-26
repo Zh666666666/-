@@ -4,14 +4,14 @@ import { NextResponse } from "next/server";
 import { authRoleCookie } from "@/lib/auth";
 import { resolveAuthMode } from "@/lib/env";
 import { createLocalSession, localSessionCookie, localSessionMaxAgeSeconds, secretsEqual } from "@/lib/local-auth";
-import { hashPassword, hashVerificationCode, registrationCompletionSchema, registrationConfiguration } from "@/lib/registration-auth";
+import { hashPassword, hashVerificationCode, publicRegistrationSchema, registrationConfiguration } from "@/lib/registration-auth";
 import { prisma } from "@/lib/prisma";
-import { createRateLimiter } from "@/lib/rate-limit";
+import { createSharedRateLimiter } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
-const completionsByIp = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30 });
-const completionsByEmail = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
+const completionsByIp = createSharedRateLimiter({ scope: "register:complete:ip", windowMs: 15 * 60 * 1000, max: 30 });
+const completionsByEmail = createSharedRateLimiter({ scope: "register:complete:email", windowMs: 15 * 60 * 1000, max: 10 });
 
 export async function POST(request: Request) {
   if (resolveAuthMode() !== "local") {
@@ -20,15 +20,19 @@ export async function POST(request: Request) {
   const config = registrationConfiguration();
   if (!config.ready) return NextResponse.json({ error: "邮箱注册服务尚未配置完成。" }, { status: 503 });
 
-  const parsed = registrationCompletionSchema.safeParse(await request.json().catch(() => null));
+  const parsed = publicRegistrationSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "请完整填写资料，密码至少 12 位并包含字母和数字。" }, { status: 400 });
+    const missingConsent = parsed.error.issues.some((issue) => issue.path[0] === "acceptedTerms");
+    const error = missingConsent
+      ? "请阅读并同意相关协议，单独确认敏感健康信息处理。"
+      : "请完整填写资料，密码须为 12–72 位并包含字母和数字。";
+    return NextResponse.json({ error }, { status: 400 });
   }
   const requestHeaders = await headers();
   const client = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim()
     ?? requestHeaders.get("x-real-ip")
     ?? "unknown";
-  if (!completionsByIp.check(client).allowed || !completionsByEmail.check(parsed.data.email).allowed) {
+  if (!(await completionsByIp.check(client)).allowed || !(await completionsByEmail.check(parsed.data.email)).allowed) {
     return NextResponse.json({ error: "注册尝试过多，请稍后再试。" }, { status: 429 });
   }
 
@@ -66,6 +70,8 @@ export async function POST(request: Request) {
         passwordHash,
         role: "patient",
         verifiedAt: new Date(),
+        termsVersion: parsed.data.termsVersion,
+        termsAcceptedAt: parsed.data.termsAcceptedAt,
       },
     });
     await transaction.profile.create({
@@ -89,7 +95,7 @@ export async function POST(request: Request) {
   };
   cookieStore.set(localSessionCookie, token, options);
   cookieStore.set(authRoleCookie, "family", options);
-  completionsByEmail.reset(parsed.data.email);
+  await completionsByEmail.reset(parsed.data.email);
 
   return NextResponse.json({ ok: true, role: "family", redirectTo: "/family/profile?setup=1" }, { status: 201 });
 }

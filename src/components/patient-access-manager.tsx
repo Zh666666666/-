@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Clipboard, FilePlus2, Link2, Link2Off, RefreshCw, ShieldCheck, TicketCheck, UserPlus } from "lucide-react";
 
@@ -17,9 +18,14 @@ type FamilyAccess = {
   recentAudits: Array<{ id: string; action: string; createdAt: string }>;
 };
 
+type ManagedPatient = Pick<PatientSummary, "id" | "name" | "medicalRecordNo"> & {
+  handoverRisks: { openAlerts: number; pendingAppointments: number; activeCredentials: number };
+};
+
 type NurseAccess = {
   role: "nurse";
-  patient: PatientSummary | null;
+  patient: ManagedPatient | null;
+  patients?: ManagedPatient[];
   linkedProfiles: Array<{ id: string; name: string; relationToPatient: string | null; updatedAt: string }>;
   invitations: Array<{ id: string; status: string; expiresAt: string; createdAt: string; acceptedAt: string | null }>;
   recentAudits: Array<{ id: string; action: string; actorRole: UserRole; createdAt: string }>;
@@ -49,11 +55,13 @@ async function requestPatientAccess(body: object) {
   return data;
 }
 
-export function PatientAccessManager({ role }: { role: UserRole }) {
-  return role === "family" ? <FamilyPatientAccess /> : <NursePatientAccess />;
+type FamilyAccessProps = { onAccess?: (access: FamilyAccess) => void };
+
+export function PatientAccessManager({ role, onAccess }: { role: UserRole } & FamilyAccessProps) {
+  return role === "family" ? <FamilyPatientAccess onAccess={onAccess} /> : <NursePatientAccess />;
 }
 
-function FamilyPatientAccess() {
+function FamilyPatientAccess({ onAccess }: FamilyAccessProps) {
   const [access, setAccess] = useState<FamilyAccess | null>(null);
   const [mode, setMode] = useState<"create" | "code">("create");
   const [busy, setBusy] = useState(false);
@@ -76,7 +84,8 @@ function FamilyPatientAccess() {
     if (!response.ok) throw new Error(data.error ?? "无法读取康复档案状态。");
     if (data.role !== "family") throw new Error("账号角色已变化，请刷新页面后重试。");
     setAccess(data);
-  }, []);
+    onAccess?.(data);
+  }, [onAccess]);
 
   useEffect(() => {
     load().catch((cause) => setError(cause instanceof Error ? cause.message : "无法读取康复档案状态。"));
@@ -97,11 +106,12 @@ function FamilyPatientAccess() {
   }
 
   if (!access) {
+    if (error) return <Notice tone="error">{error}</Notice>;
     return <Card className="bg-white/95"><CardContent className="flex min-h-32 items-center justify-center gap-2 text-sm text-slate-600"><RefreshCw className="size-4 animate-spin" />正在读取康复档案</CardContent></Card>;
   }
 
   return (
-    <Card className="bg-white/95">
+    <Card id="patient-access" className="scroll-mt-6 bg-white/95">
       <CardHeader className="gap-2">
         <Badge variant={access.linked ? "success" : "warning"} className="w-fit gap-2">
           {access.linked ? <ShieldCheck className="size-4" /> : <Link2 className="size-4" />}
@@ -118,6 +128,10 @@ function FamilyPatientAccess() {
 
         {access.linked && access.patient ? (
           <>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild><Link href="/family/devices">前往设备连接</Link></Button>
+              <Button asChild variant="outline"><Link href="/family#record">返回首页开始记录</Link></Button>
+            </div>
             <div className="grid gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 sm:grid-cols-4">
               <Data label="患者姓名" value={access.patient.name} />
               <Data label="年龄" value={`${access.patient.age} 岁`} />
@@ -194,35 +208,44 @@ function FamilyPatientAccess() {
   );
 }
 
+async function readNurseAccess(patientId: string, signal?: AbortSignal) {
+  const query = patientId ? `?patientId=${encodeURIComponent(patientId)}` : "";
+  const response = await fetch(`/api/patient-access${query}`, { cache: "no-store", signal });
+  const data = await response.json() as NurseAccess & { error?: string };
+  if (!response.ok) throw new Error(data.error ?? "无法读取授权状态。");
+  if (data.role !== "nurse") throw new Error("账号角色已变化，请刷新页面后重试。");
+  if (patientId && data.patient?.id !== patientId) throw new Error("患者归属已变化，请刷新后重试。");
+  return data;
+}
+
 function NursePatientAccess() {
-  const [patients, setPatients] = useState<PatientSummary[]>([]);
-  const [patientId, setPatientId] = useState("");
+  const [patients, setPatients] = useState<ManagedPatient[]>([]);
+  const [patientId, setPatientId] = useState<string | null>(null);
   const [access, setAccess] = useState<NurseAccess | null>(null);
+  const [releaseOpen, setReleaseOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [newCode, setNewCode] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetch("/api/patients", { cache: "no-store" }).then(async (response) => {
-      const data = await response.json() as PatientSummary[];
-      if (!response.ok) throw new Error("无法读取患者列表。");
-      setPatients(data);
-      setPatientId((current) => current || data[0]?.id || "");
-    }).catch((cause) => setError(cause instanceof Error ? cause.message : "无法读取患者列表。"));
-  }, []);
-
-  const load = useCallback(async () => {
-    const query = patientId ? `?patientId=${encodeURIComponent(patientId)}` : "";
-    const response = await fetch(`/api/patient-access${query}`, { cache: "no-store" });
-    const data = await response.json() as NurseAccess & { error?: string };
-    if (!response.ok) throw new Error(data.error ?? "无法读取授权状态。");
-    if (data.role !== "nurse") throw new Error("账号角色已变化，请刷新页面后重试。");
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const data = await readNurseAccess(patientId ?? "", signal);
+    if (signal?.aborted) return;
+    if (patientId === null && data.patients) {
+      setPatients(data.patients);
+      if (data.patients.length) setPatientId(data.patients[0].id);
+    }
     setAccess(data);
   }, [patientId]);
 
-  useEffect(() => { load().catch((cause) => setError(cause instanceof Error ? cause.message : "无法读取授权状态。")); }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal).catch((cause) => {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "无法读取授权状态。");
+    });
+    return () => controller.abort();
+  }, [load]);
 
   async function generateCode() {
     setBusy(true); setError(null); setMessage(null); setNewCode(null);
@@ -269,7 +292,7 @@ function NursePatientAccess() {
       setPatientId(""); setAccess(null);
       setMessage("患者已解除主管护士归属，可使用另一名护士的新归属码完成移交。");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "移交失败。"); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setReleaseOpen(false); }
   }
 
   return (
@@ -289,7 +312,7 @@ function NursePatientAccess() {
           </div>
           {newCode ? <div className="mt-3 flex items-center justify-between gap-3 border border-emerald-200 bg-emerald-50 p-3"><strong className="tabular text-xl tracking-widest text-emerald-800">{newCode}</strong><Button variant="outline" size="sm" onClick={async () => { await navigator.clipboard.writeText(newCode); setMessage("归属码已复制。"); }}><Clipboard className="size-4" />复制</Button></div> : null}
         </section>
-        <Field label="选择我负责的患者"><select className="h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-sm" value={patientId} onChange={(event) => { setPatientId(event.target.value); setMessage(null); }}><option value="">请选择患者</option>{patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.name} · {patient.medicalRecordNo}</option>)}</select></Field>
+        <Field label="选择我负责的患者"><select className="h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-sm" value={patientId ?? ""} disabled={busy} onChange={(event) => { setPatientId(event.target.value); setAccess(null); setMessage(null); setError(null); }}><option value="">请选择患者</option>{patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.name} · {patient.medicalRecordNo}</option>)}</select></Field>
         {message ? <Notice tone="success">{message}</Notice> : null}
         {error ? <Notice tone="error">{error}</Notice> : null}
 
@@ -298,7 +321,12 @@ function NursePatientAccess() {
             <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
               <h3 className="font-semibold text-slate-900">患者归属</h3>
               <p className="mt-1 text-xs leading-5 text-slate-500">当前患者由你负责。需要换护士时，必须先明确解除，再由新护士生成归属码。</p>
-              <Button className="mt-4 text-red-700" variant="outline" disabled={busy} onClick={releasePatient}><Link2Off className="size-4" />解除并准备移交</Button>
+              <Dialog key={patientId} open={releaseOpen} onOpenChange={(open) => { if (!busy) setReleaseOpen(open); }}>
+                <DialogTrigger asChild><Button className="mt-4 text-red-700" variant="outline" disabled={busy}><Link2Off className="size-4" />解除并准备移交</Button></DialogTrigger>
+                <DialogContent className="max-w-lg">
+                  {releaseOpen && <HandoverConfirmation patientId={patientId} busy={busy} onCancel={() => setReleaseOpen(false)} onRelease={releasePatient} />}
+                </DialogContent>
+              </Dialog>
             </section>
 
             <section className="rounded-xl border border-slate-200 bg-white p-4">
@@ -324,6 +352,69 @@ function NursePatientAccess() {
         {access?.invitations?.length ? <div className="border-t border-slate-200 pt-4"><p className="text-sm font-semibold text-slate-700">最近关联码记录</p><div className="mt-2 grid gap-2 sm:grid-cols-2">{access.invitations.slice(0, 6).map((item) => <div key={item.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500"><span><span className="block font-medium text-slate-700">{invitationStatusLabel(item.status)}</span><time>{new Date(item.createdAt).toLocaleString("zh-CN")}</time></span>{item.status === "PENDING" ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => revokeInvitation(item.id)} className="text-red-700">撤销</Button> : null}</div>)}</div></div> : null}
       </CardContent>
     </Card>
+  );
+}
+
+function HandoverConfirmation({ patientId, busy, onCancel, onRelease }: {
+  patientId: string;
+  busy: boolean;
+  onCancel: () => void;
+  onRelease: () => Promise<void>;
+}) {
+  const [patient, setPatient] = useState<ManagedPatient | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    readNurseAccess(patientId, controller.signal).then(({ patient }) => {
+      const risks = patient?.handoverRisks;
+      if (!risks || ![risks.openAlerts, risks.pendingAppointments, risks.activeCredentials]
+        .every((value) => Number.isSafeInteger(value) && value >= 0)) {
+        throw new Error("移交风险数据不完整，请关闭后重试。");
+      }
+      if (!controller.signal.aborted) setPatient(patient);
+    }).catch((cause) => {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "无法读取移交风险。");
+    });
+    return () => controller.abort();
+  }, [patientId]);
+
+  const risks = patient?.handoverRisks;
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>确认解除主管护士归属并移交？</DialogTitle>
+        <DialogDescription>{patient ? `${patient.name} · ${patient.medicalRecordNo}。解除后你将立即失去该患者的管理权限。` : "请核对患者身份和在途事项。"}</DialogDescription>
+      </DialogHeader>
+      {error ? <Notice tone="error">{error}</Notice> : !risks ? <p role="status">正在读取移交风险…</p> : (
+        <>
+          <dl className="divide-y divide-slate-200 rounded-lg border border-slate-200 px-4 text-sm">
+            {[
+              ["未解决预警", risks.openAlerts],
+              ["待确认预约", risks.pendingAppointments],
+              ["将同步撤销的活跃网关凭据", risks.activeCredentials],
+            ].map(([label, count]) => (
+              <div key={label} className="flex items-center justify-between gap-3 py-2">
+                <dt>{label}</dt><dd className="text-xl font-bold tabular-nums">{count}</dd>
+              </div>
+            ))}
+          </dl>
+          {(risks.openAlerts > 0 || risks.pendingAppointments > 0) && (
+            <p role="alert" className="rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm font-semibold leading-6 text-amber-950">
+              仍有在途事项。解除后需尽快由接任护士生成归属码完成承接，并重新签发设备凭据。
+            </p>
+          )}
+          <Confirm checked={confirmed} onChange={setConfirmed}>我已知晓上述在途事项并确认移交</Confirm>
+        </>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" disabled={busy} onClick={onCancel}>取消</Button>
+        <Button variant="destructive" disabled={busy || !risks || !confirmed} onClick={onRelease}>
+          {busy ? "正在移交…" : "确认解除并移交"}
+        </Button>
+      </div>
+    </>
   );
 }
 

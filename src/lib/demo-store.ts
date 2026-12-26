@@ -21,11 +21,14 @@ import {
   type ProfileItem,
   type UserRole,
 } from "@/lib/rehab";
-import { calculateRehabMetrics } from "@/lib/rehab-metrics";
+import { calculateRehabMetrics, calculateLiveWindow, liveSamplesPerSide } from "@/lib/rehab-metrics";
+import { sessionHistoryPoint } from "@/lib/session-history";
+import { measurementVersion, measurementIssue } from "@/lib/measurement-version";
 import { resolveSensorDataSource } from "@/lib/sample-provenance";
 import {
   alertCooldownMs,
   isClinicalKneeAngle,
+  healthyPairWindow,
   resolveTrustedClinicalPairAngle,
   shouldMaterializeClinicalRecord,
 } from "@/lib/sensor-ingestion";
@@ -41,10 +44,10 @@ type DemoState = Omit<DashboardData, "nursingRecords"> & {
   sensorSessions: SensorSessionItem[];
   sensorSamples: SensorSampleItem[];
   gatewaySampleIds: Set<string>;
-  calibrationRecords: CalibrationRecordItem[];
+  calibrationRecords: (CalibrationRecordItem & { baseline?: unknown })[];
 };
 
-const MAX_DEMO_SENSOR_SAMPLES = 500;
+const MAX_DEMO_SENSOR_SAMPLES = liveSamplesPerSide * 2 + 100;
 
 function resolveKneeAngleMode(raw: unknown, confidence: number | null | undefined): SensorSampleItem["kneeAngleMode"] {
   if (raw && typeof raw === "object" && "kneeAngleMode" in raw) {
@@ -67,11 +70,11 @@ type KneeRecordInput = {
   patientId: string;
   flexionAngle: number;
   extensionAngle?: number;
-  activityFrequency: number;
-  activityDuration: number;
-  painScore?: number;
+  activityFrequency: number | null;
+  activityDuration: number | null;
+  painScore?: number | null;
   batteryLevel?: number;
-  signalStrength?: number;
+  signalStrength?: number | null;
   source?: KneeDataPoint["source"];
   recordedAt?: string;
   assessmentScope?: "full" | "rom-only";
@@ -93,6 +96,7 @@ type ProfileInput = Partial<Omit<ProfileItem, "id" | "userId" | "role" | "create
 };
 
 type AppointmentInput = {
+  patientId?: string | null;
   patientName: string;
   patientPhone?: string | null;
   expectedTime: string;
@@ -133,6 +137,7 @@ type SensorSessionInput = {
 };
 
 type SensorSampleInput = {
+  placementRevision?: number;
   gatewaySampleId?: string | null;
   captureSequence?: number | null;
   sessionId?: string | null;
@@ -163,6 +168,8 @@ type SensorSampleInput = {
 };
 
 type CalibrationInput = {
+  baseline?: unknown;
+  placementRevision?: number;
   patientId: string;
   sessionId?: string | null;
   thighDeviceId?: string | null;
@@ -185,16 +192,7 @@ function createAlert(
   existingAlerts: AlertItem[] = [],
   assessmentScope: "full" | "rom-only" = "full",
 ) {
-  const assessment = assessmentScope === "rom-only"
-    ? record.flexionAngle < 78
-      ? assessKneeRecord({
-          flexionAngle: record.flexionAngle,
-          activityFrequency: 99,
-          activityDuration: 99,
-          painScore: 0,
-        })
-      : null
-    : assessKneeRecord(record);
+  const assessment = assessmentScope === "rom-only" ? null : assessKneeRecord(record);
 
   if (!assessment) {
     return null;
@@ -240,6 +238,7 @@ function initialState(): DemoState {
     profiles: [
       {
         id: "demo-profile-family",
+        patientId: seedPatients[0].id,
         userId: "demo-family-user",
         role: "family",
         name: seedPatients[0].name,
@@ -343,6 +342,7 @@ function initialState(): DemoState {
     appointments: [
       {
         id: "demo-appointment-1",
+        patientId: seedPatients[0].id,
         patientName: seedPatients[0].name,
         patientPhone: "13800000001",
         expectedTime: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
@@ -357,7 +357,7 @@ function initialState(): DemoState {
     ],
     patients: seedPatients,
     records,
-    alerts: alerts.slice(-8).reverse(),
+    alerts,
     nursingRecords: [
       {
         id: createId("nursing"),
@@ -392,7 +392,17 @@ function getState() {
   return state;
 }
 
-export function getDemoDashboardData(): DashboardData {
+const alertPriority = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+
+export function dashboardAlerts(alerts: AlertItem[]) {
+  const newestFirst = (a: AlertItem, b: AlertItem) => Date.parse(b.createdAt) - Date.parse(a.createdAt);
+  const unresolved = alerts.filter(alert => alert.status !== "RESOLVED")
+    .sort((a, b) => alertPriority[b.severity] - alertPriority[a.severity] || newestFirst(a, b));
+  const resolved = alerts.filter(alert => alert.status === "RESOLVED").sort(newestFirst).slice(0, 12);
+  return [...unresolved, ...resolved];
+}
+
+export function getDemoDashboardData(patientIds?: string[]): DashboardData {
   const state = getState();
 
   const familyProfile = state.profiles.find((profile) => profile.role === "family");
@@ -413,7 +423,7 @@ export function getDemoDashboardData(): DashboardData {
   return {
     patients,
     records: [...state.records],
-    alerts: [...state.alerts],
+    alerts: dashboardAlerts(patientIds ? state.alerts.filter(alert => patientIds.includes(alert.patientId)) : state.alerts),
     nursingRecords: state.nursingRecords.map(serializeNursingRecord),
     aiAnalyses: [...state.aiAnalyses],
   };
@@ -473,11 +483,11 @@ export function getDemoAppointments() {
   return [...state.appointments].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
-export function addDemoAppointment(input: AppointmentInput) {
-  const state = getState();
+function buildDemoAppointment(input: AppointmentInput) {
   const now = new Date().toISOString();
   const appointment = {
     id: createId("appointment"),
+    patientId: input.patientId ?? getDemoProfile("family")?.patientId ?? null,
     patientName: input.patientName,
     patientPhone: input.patientPhone ?? null,
     expectedTime: input.expectedTime,
@@ -490,18 +500,25 @@ export function addDemoAppointment(input: AppointmentInput) {
     updatedAt: now,
   } satisfies AppointmentItem;
 
+  return appointment;
+}
+
+export function addDemoAppointment(input: AppointmentInput) {
+  const state = getState();
+  const appointment = buildDemoAppointment(input);
   state.appointments = [appointment, ...state.appointments];
   return appointment;
 }
 
-export function updateDemoAppointment(id: string, input: AppointmentUpdateInput) {
+export function updateDemoAppointment(id: string, input: AppointmentUpdateInput, patientId?: string) {
   const state = getState();
   const appointment = state.appointments.find((item) => item.id === id);
 
-  if (!appointment) {
+  if (!appointment || (patientId !== undefined && appointment.patientId !== patientId)) {
     return null;
   }
 
+  if (appointment.status !== "PENDING") return "conflict";
   Object.assign(appointment, input, { updatedAt: new Date().toISOString() });
   return appointment;
 }
@@ -515,9 +532,9 @@ export function addDemoKneeRecord(input: KneeRecordInput) {
     extensionAngle: input.extensionAngle ?? 0,
     activityFrequency: input.activityFrequency,
     activityDuration: input.activityDuration,
-    painScore: input.painScore ?? 0,
+    painScore: input.painScore === undefined ? 0 : input.painScore,
     batteryLevel: input.batteryLevel ?? 92,
-    signalStrength: input.signalStrength ?? 96,
+    signalStrength: input.signalStrength === undefined ? 96 : input.signalStrength,
     source: input.source ?? "SMART_BRACE",
     recordedAt: input.recordedAt ?? new Date().toISOString(),
   } satisfies KneeDataPoint;
@@ -526,14 +543,13 @@ export function addDemoKneeRecord(input: KneeRecordInput) {
   state.records = [...state.records, record].slice(-160);
 
   if (alert) {
-    state.alerts = [alert, ...state.alerts].slice(0, 20);
+    state.alerts.unshift(alert);
   }
 
   return { record, alert };
 }
 
-export function addDemoNursingRecord(input: NursingRecordInput) {
-  const state = getState();
+function buildDemoNursingRecord(input: NursingRecordInput) {
   const record = {
     id: createId("nursing"),
     patientId: input.patientId,
@@ -546,8 +562,38 @@ export function addDemoNursingRecord(input: NursingRecordInput) {
     createdAt: new Date().toISOString(),
   } satisfies DemoNursingRecord;
 
+  return record;
+}
+
+export function addDemoNursingRecord(input: NursingRecordInput) {
+  const state = getState();
+  const record = buildDemoNursingRecord(input);
   state.nursingRecords = [record, ...state.nursingRecords].slice(0, 20);
   return serializeNursingRecord(record);
+}
+
+export function handleDemoAlert(id: string, input: Omit<NursingRecordInput, "nurseName">) {
+  const state = getState();
+  const alert = state.alerts.find(item => item.id === id && item.patientId === input.patientId);
+  const patient = getDemoDashboardData().patients.find(item => item.id === input.patientId);
+  if (!alert || !patient) return 404;
+  if (alert.status === "RESOLVED") return 409;
+  const nurseName = getDemoProfile("nurse")?.name.trim();
+  if (!nurseName) return 403;
+
+  const record = buildDemoNursingRecord({ ...input, nurseName });
+  const appointment = input.nextFollowUp ? buildDemoAppointment({
+    patientId: patient.id, patientName: patient.name,
+    expectedTime: input.nextFollowUp, description: input.guidance,
+  }) : null;
+  // Publish all changes together, after every builder has succeeded.
+  globalForDemo.rehabDemoState = {
+    ...state,
+    nursingRecords: [record, ...state.nursingRecords].slice(0, 20),
+    appointments: appointment ? [appointment, ...state.appointments] : state.appointments,
+    alerts: state.alerts.map(item => item === alert ? { ...item, status: "RESOLVED", resolvedAt: record.createdAt } : item),
+  };
+  return 200;
 }
 
 export function markDemoNursingRecordRead(id: string) {
@@ -705,8 +751,18 @@ export function finishDemoSensorSession(id: string, status: "COMPLETED" | "ABORT
     return null;
   }
 
+  if (session.status !== "ACTIVE") return session;
   session.status = status;
   session.endedAt = new Date().toISOString();
+  const samples = state.sensorSamples.filter(s => s.sessionId === id && s.patientId === session.patientId);
+  if (status === "COMPLETED" && samples.length === session.sampleCount && samples[0]?.angleVersion) {
+    const metrics = calculateRehabMetrics({
+      samples, clinicalRecords: state.records, calibration: demoCalibration(samples[0]),
+      patientId: session.patientId, now: new Date(samples[0].recordedAt),
+    });
+    const point = sessionHistoryPoint(session, samples, metrics);
+    if (point) state.records = [...state.records, point].slice(-160);
+  }
   return session;
 }
 
@@ -745,6 +801,8 @@ export function addDemoSensorSample(input: SensorSampleInput) {
   const confidence = typeof input.confidence === "number" ? input.confidence : null;
   const kneeAngleMode = resolveKneeAngleMode(input.raw, confidence);
   const sample: SensorSampleItem = {
+    ...measurementVersion(raw),
+    placementRevision: input.placementRevision ?? 0,
     id: createId("sample"),
     gatewaySampleId: input.gatewaySampleId ?? null,
     captureSequence: input.captureSequence ?? null,
@@ -778,9 +836,10 @@ export function addDemoSensorSample(input: SensorSampleInput) {
   };
 
   state.sensorSamples = [sample, ...state.sensorSamples].slice(0, MAX_DEMO_SENSOR_SAMPLES);
+  if (sample.angleVersion) return { sample, record: null, alert: null, duplicate: false };
 
   const oppositePlacement = sample.placement === "THIGH" ? "SHANK" : sample.placement === "SHANK" ? "THIGH" : null;
-  const calibration = state.calibrationRecords.find((record) => record.patientId === input.patientId && record.quality === "GOOD") ?? null;
+  const calibration = demoCalibration(sample);
   const expectedOppositeDeviceId = oppositePlacement === "THIGH"
     ? calibration?.thighDeviceId
     : oppositePlacement === "SHANK"
@@ -796,6 +855,9 @@ export function addDemoSensorSample(input: SensorSampleInput) {
     ? state.sensorSamples
         .filter((candidate) => (
           candidate.id !== sample.id
+          && candidate.sessionId === sample.sessionId
+          && candidate.placementRevision === sample.placementRevision
+          && !measurementIssue([sample, candidate], calibration?.baseline ?? null)
           && candidate.patientId === input.patientId
           && candidate.source === "HARDWARE"
           && candidate.placement === oppositePlacement
@@ -819,16 +881,22 @@ export function addDemoSensorSample(input: SensorSampleInput) {
       && !shouldMaterializeClinicalRecord(now, record.recordedAt)
     ));
 
-    if (!nearbyRecord) {
+    const at = Date.parse(sample.recordedAt);
+    if (!nearbyRecord && healthyPairWindow(state.sensorSamples.filter(s =>
+      s.patientId === sample.patientId && s.sessionId === sample.sessionId && s.source === source
+      && s.placementRevision === sample.placementRevision
+      && (s.deviceId === sample.deviceId || s.deviceId === expectedOppositeDeviceId)
+      && Date.parse(s.recordedAt) >= at - 1000 && Date.parse(s.recordedAt) <= at
+    ).sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt)))) {
       const knee = addDemoKneeRecord({
         patientId: input.patientId,
         flexionAngle: trustedPairAngle,
         extensionAngle: Math.max(0, input.extensionAngle ?? 0),
-        activityFrequency: 1,
-        activityDuration: 1,
-        painScore: 0,
+        activityFrequency: null,
+        activityDuration: null,
+        painScore: null,
         batteryLevel: input.batteryLevel ?? device?.batteryLevel ?? 92,
-        signalStrength: input.signalStrength ?? device?.signalStrength ?? 96,
+        signalStrength: input.signalStrength ?? null,
         source,
         recordedAt: now,
         assessmentScope: "rom-only",
@@ -849,8 +917,16 @@ export function getDemoSensorSamples(patientId: string, limit = 40) {
     .slice(0, safeLimit);
 }
 
+function demoCalibration(sample?: SensorSampleItem) {
+  if (!sample) return null;
+  return getState().calibrationRecords.find(record => record.patientId === sample.patientId
+    && (!sample.angleVersion || (record.sessionId === sample.sessionId &&
+      record.placementRevision === sample.placementRevision))) ?? null;
+}
+
 export function getDemoSensorLiveSnapshot(patientId: string) {
-  const samples = getDemoSensorSamples(patientId, 80);
+  const recent = getDemoSensorSamples(patientId, 80);
+  const samples = recent.filter(s => s.sessionId === recent[0].sessionId && s.placementRevision === recent[0].placementRevision);
   const latestByPlacement = {
     THIGH: samples.find((sample) => sample.placement === "THIGH") ?? null,
     SHANK: samples.find((sample) => sample.placement === "SHANK") ?? null,
@@ -860,21 +936,18 @@ export function getDemoSensorLiveSnapshot(patientId: string) {
   const latest = samples[0] ?? null;
   const dualActive = Boolean(latestByPlacement.THIGH && latestByPlacement.SHANK);
   const dashboard = getDemoDashboardData();
-  const clinicalRecords = dashboard.records
-    .filter((record) => record.patientId === patientId)
-    .slice(-12);
+  const session = getState().sensorSessions.find(s => s.id === latest?.sessionId && s.patientId === patientId);
+  const window = getState().sensorSamples.filter(s => s.patientId === patientId
+    && s.sessionId === latest?.sessionId && s.placementRevision === latest?.placementRevision);
   const patient = dashboard.patients.find((item) => item.id === patientId);
-  const calibration = getState().calibrationRecords.find((record) => record.patientId === patientId) ?? null;
-  const metrics = calculateRehabMetrics({
-    samples,
-    clinicalRecords,
+  const calibration = demoCalibration(latest ?? undefined);
+  const { metrics, clinicalRecords } = calculateLiveWindow({
+    patientId,
+    samples: window,
+    clinicalRecords: dashboard.records.filter(r => r.patientId === patientId && r.source === "MANUAL"),
     targetFlexion: patient?.targetFlexion,
-    calibration: calibration ? {
-      quality: calibration.quality,
-      thighDeviceId: calibration.thighDeviceId,
-      shankDeviceId: calibration.shankDeviceId,
-    } : null,
-  });
+    calibration,
+  }, session?.status);
 
   return {
     patientId,
@@ -894,6 +967,8 @@ export function addDemoCalibrationRecord(input: CalibrationInput) {
   const state = getState();
   const record = {
     id: createId("calibration"),
+    baseline: input.baseline,
+    placementRevision: input.placementRevision ?? 0,
     patientId: input.patientId,
     sessionId: input.sessionId ?? null,
     thighDeviceId: input.thighDeviceId ?? null,
@@ -902,7 +977,7 @@ export function addDemoCalibrationRecord(input: CalibrationInput) {
     zeroFlexionAngle: input.zeroFlexionAngle ?? 0,
     notes: input.notes ?? null,
     createdAt: new Date().toISOString(),
-  } satisfies CalibrationRecordItem;
+  } satisfies CalibrationRecordItem & { baseline?: unknown };
 
   state.calibrationRecords = [record, ...state.calibrationRecords].slice(0, 20);
   return record;

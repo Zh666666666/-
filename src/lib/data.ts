@@ -1,7 +1,9 @@
+import { dashboardHistoryQuery, dashboardReportsQuery } from "@/lib/dashboard-reports";
+import type { AiAnalysisItem, KneeDataPoint } from "@/lib/rehab";
 import { getDemoDashboardData } from "@/lib/demo-store";
 import { getRuntimeReadiness, isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
-import { serializeNursingRecord, type DashboardData } from "@/lib/rehab";
+import { serializeKneeRecord, serializeNursingRecord, type DashboardData } from "@/lib/rehab";
 
 const includePatientOrder = {
   orderBy: { createdAt: "desc" as const },
@@ -19,22 +21,21 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
     throw new Error(readiness.issues.join(" ") || "Runtime configuration is not ready.");
   }
 
+  const patientIds = patientScope ? (Array.isArray(patientScope) ? patientScope : [patientScope]) : undefined;
   if (isDemoMode()) {
-    const dashboard = getDemoDashboardData();
-    if (!patientScope) return dashboard;
-    const patientIds = Array.isArray(patientScope) ? patientScope : [patientScope];
+    const dashboard = getDemoDashboardData(patientIds);
+    if (!patientIds) return dashboard;
     return {
       patients: dashboard.patients.filter((patient) => patientIds.includes(patient.id)),
       records: dashboard.records.filter((record) => patientIds.includes(record.patientId)),
-      alerts: dashboard.alerts.filter((alert) => patientIds.includes(alert.patientId)),
+      alerts: dashboard.alerts,
       nursingRecords: dashboard.nursingRecords.filter((record) => patientIds.includes(record.patientId)),
       aiAnalyses: dashboard.aiAnalyses.filter((analysis) => patientIds.includes(analysis.patientId)),
     };
   }
 
-  const patientIds = patientScope ? (Array.isArray(patientScope) ? patientScope : [patientScope]) : undefined;
   const patientWhere = patientIds ? { patientId: { in: patientIds } } : undefined;
-  const [patients, records, alerts, nursingRecords, aiAnalyses, nurseProfiles] = await Promise.all([
+  const [patients, records, unresolved, resolved, nursingRecords, aiAnalyses, nurseProfiles, history] = await Promise.all([
     prisma.patient.findMany({
       where: patientIds ? { id: { in: patientIds } } : undefined,
       orderBy: [
@@ -48,7 +49,11 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
       take: 80,
     }),
     prisma.alertLog.findMany({
-      where: patientWhere,
+      where: { ...patientWhere, status: { not: "RESOLVED" } },
+      orderBy: [{ severity: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.alertLog.findMany({
+      where: { ...patientWhere, status: "RESOLVED" },
       orderBy: { createdAt: "desc" },
       take: 12,
     }),
@@ -57,12 +62,9 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
       ...includePatientOrder,
       take: 10,
     }),
-    prisma.aiAnalysis.findMany({
-      where: patientWhere,
-      orderBy: { createdAt: "desc" },
-      take: 10,
-    }),
+    prisma.$queryRaw<Array<Omit<AiAnalysisItem, "createdAt"> & { createdAt: Date }>>(dashboardReportsQuery(patientIds)),
     prisma.profile.findMany({ where: { role: "nurse" }, select: { userId: true, name: true } }),
+    prisma.$queryRaw<{ point: KneeDataPoint }[]>(dashboardHistoryQuery(patientIds)),
   ]);
 
   const nurseNames = new Map(nurseProfiles.map((profile) => [profile.userId, profile.name]));
@@ -76,20 +78,8 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
       createdAt: undefined,
       updatedAt: patient.updatedAt.toISOString(),
     })) as DashboardData["patients"],
-    records: records.toReversed().map((record) => ({
-      id: record.id,
-      patientId: record.patientId,
-      flexionAngle: record.flexionAngle,
-      extensionAngle: record.extensionAngle,
-      activityFrequency: record.activityFrequency,
-      activityDuration: record.activityDuration,
-      painScore: record.painScore,
-      batteryLevel: record.batteryLevel,
-      signalStrength: record.signalStrength,
-      source: record.source,
-      recordedAt: record.recordedAt.toISOString(),
-    })),
-    alerts: alerts.map((alert) => ({
+    records: [...history.map(row => row.point), ...records.map(serializeKneeRecord)].sort((a,b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt)),
+    alerts: [...unresolved, ...resolved].map((alert) => ({
       id: alert.id,
       patientId: alert.patientId,
       type: alert.type,
@@ -106,6 +96,7 @@ export async function getDashboardData(patientScope?: string | string[]): Promis
     nursingRecords: nursingRecords.map(serializeNursingRecord),
     aiAnalyses: aiAnalyses.map((analysis) => ({
       id: analysis.id,
+      sessionId: analysis.sessionId,
       patientId: analysis.patientId,
       patientName: analysis.patientName,
       flexionAngle: analysis.flexionAngle,

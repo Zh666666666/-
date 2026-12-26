@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { termsVersion } from "./legal";
+
 const encoder = new TextEncoder();
 const passwordIterations = 210_000;
 
@@ -14,6 +16,14 @@ export const registrationCompletionSchema = registrationEmailSchema.extend({
     .regex(/[A-Za-z]/, "password must contain a letter")
     .regex(/\d/, "password must contain a number"),
 });
+
+export const publicRegistrationSchema = registrationCompletionSchema.extend({
+  acceptedTerms: z.literal(true),
+}).transform((input) => ({
+  ...input,
+  termsVersion,
+  termsAcceptedAt: new Date(),
+}));
 
 function encode(bytes: Uint8Array) {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");

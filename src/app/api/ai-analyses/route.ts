@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { runtimeUnavailableResponse } from "@/lib/api-runtime";
-import { buildAiProviderEvidence } from "@/lib/ai-evidence";
+import { buildAiProviderEvidence, canAnalyzeSession } from "@/lib/ai-evidence";
 import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
-import { calculateRehabMetrics } from "@/lib/rehab-metrics";
+import { calculateRehabMetrics, evidencePairs } from "@/lib/rehab-metrics";
 import { type AiAnalysisItem, type KneeDataPoint, type SensorSampleItem } from "@/lib/rehab";
 import { readSampleProvenance } from "@/lib/sensor-receipt";
 import { requestCanAccessPatient } from "@/lib/server-access";
@@ -24,8 +24,7 @@ type ResponsesPayload = {
   }>;
 };
 
-function analysisStatus(score: number, hasSamples: boolean) {
-  if (!hasSamples) return "INSUFFICIENT_DATA";
+function analysisStatus(score: number) {
   if (score >= 80) return "HIGH_CONFIDENCE";
   if (score >= 55) return "MEDIUM_CONFIDENCE";
   return "LOW_CONFIDENCE";
@@ -237,14 +236,15 @@ export async function POST(request: Request) {
     }),
     prisma.calibrationRecord.findFirst({
       where: {
+        sessionId: session.id,
         patientId,
         placementRevision: session.placementRevision,
       },
       orderBy: { createdAt: "desc" },
-      select: { quality: true, thighDeviceId: true, shankDeviceId: true },
+      select: { quality: true, thighDeviceId: true, shankDeviceId: true, baseline: true },
     }),
     prisma.kneeDataRecord.findMany({
-      where: { patientId },
+      where: { patientId, source: "MANUAL", recordedAt: { lte: session.endedAt ?? new Date() } },
       orderBy: { recordedAt: "desc" },
       take: 12,
     }),
@@ -255,18 +255,24 @@ export async function POST(request: Request) {
     ...record,
     recordedAt: record.recordedAt.toISOString(),
   })).reverse();
-  const lastRecordedAt = samples.at(-1)?.recordedAt ?? session.endedAt ?? new Date();
   const metrics = calculateRehabMetrics({
+    patientId: patient.id,
     samples: serializedSamples,
     clinicalRecords: records,
     targetFlexion: patient.targetFlexion,
     calibration,
-    now: lastRecordedAt,
+    now: session.status === "COMPLETED" && session.endedAt ? session.endedAt : new Date(),
   });
 
-  const evidenceSamples = serializedSamples
-    .filter((_, index) => index % Math.max(1, Math.floor(serializedSamples.length / 80)) === 0)
-    .slice(0, 80);
+  if (!canAnalyzeSession(session.status, metrics)) {
+    return NextResponse.json({
+      code: "SESSION_NOT_ELIGIBLE",
+      error: session.status === "ABORTED" ? "本次训练已中止，无法生成分析。"
+        : "暂时无法分析，请检查两只设备的校准和同步状态，并确认已完成一次屈伸。",
+      quality: metrics.dataQuality,
+    }, { status: 409 });
+  }
+  const evidenceSamples = evidencePairs(serializedSamples);
   const evidence = buildAiProviderEvidence({
     targetFlexion: patient.targetFlexion,
     surgicalSide: patient.surgicalSide,
@@ -278,27 +284,15 @@ export async function POST(request: Request) {
   });
 
   let draft: AnalysisDraft;
-  if (serializedSamples.length === 0) {
+  try {
+    draft = await callResponsesApi(evidence);
+  } catch (error) {
+    console.error("AI analysis failed", error instanceof Error ? error.message : "unknown error");
     draft = {
-      provider: "local:insufficient-data",
-      report: "本次训练没有收到可用的双传感器数据，暂时无法判断训练表现。",
-      recommendation: "请检查两只传感器连接与佩戴位置后重新训练。该提示属于数据问题，不代表身体异常。",
+      provider: "local:fallback",
+      report: "本次训练数据已完成计算，但智能解读服务暂时不可用。",
+      recommendation: "可查看活动范围、训练次数和异常提示，稍后重试智能解读。",
     };
-  } else {
-    try {
-      draft = await callResponsesApi(evidence);
-    } catch (error) {
-      console.error("AI analysis failed", error instanceof Error ? error.message : "unknown error");
-      draft = {
-        provider: "local:fallback",
-        report: metrics.clinicalEligible
-          ? "本次训练数据已完成计算，但智能解读服务暂时不可用。"
-          : "本次数据完整度较低，当前结果仅作低置信度观察，不作为医学结论。",
-        recommendation: metrics.clinicalEligible
-          ? "可查看活动范围、训练次数和异常提示；稍后系统会再次生成通俗解读。"
-          : "检查双传感器连接与佩戴位置。若本人无不适，可重新完成一次自然屈伸训练。",
-      };
-    }
   }
 
   const analysis = await prisma.aiAnalysis.create({
@@ -307,7 +301,7 @@ export async function POST(request: Request) {
       patientName: patient.name,
       sessionId: session.id,
       confidence: Math.max(0, Math.min(1, metrics.dataQuality.score / 100)),
-      status: analysisStatus(metrics.dataQuality.score, serializedSamples.length > 0),
+      status: analysisStatus(metrics.dataQuality.score),
       flexionAngle: metrics.rom.peakFlexion ?? 0,
       activityFrequency: metrics.training.repetitions ?? 0,
       activityDuration: Math.round((metrics.training.activeDurationSeconds ?? 0) / 60),
@@ -321,6 +315,6 @@ export async function POST(request: Request) {
     placementRevision: session.placementRevision,
     quality: metrics.dataQuality,
     confidence: Math.max(0, Math.min(1, metrics.dataQuality.score / 100)),
-    status: analysisStatus(metrics.dataQuality.score, serializedSamples.length > 0),
+    status: analysisStatus(metrics.dataQuality.score),
   });
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { addDemoSensorSample, getDemoDashboardData } from "./demo-store";
+import { assessKneeRecord, serializeKneeRecord } from "./rehab";
 
 const patientId = "demo-patient-1";
 
@@ -37,7 +38,7 @@ test("a large provisional single-sensor backlog does not create clinical records
   assert.deepEqual(countHardwareState(), before);
 });
 
-test("trusted dual-sensor samples are time-throttled and ROM alerts are deduplicated", () => {
+test("low instantaneous dual-sensor frames never trigger a session ROM alert", () => {
   const before = countHardwareState();
   const startedAt = Date.parse("2026-07-13T12:00:00.000Z");
   let createdRecords = 0;
@@ -55,20 +56,37 @@ test("trusted dual-sensor samples are time-throttled and ROM alerts are deduplic
         placement,
         recordedAt: new Date(startedAt + index * 500 + offset).toISOString(),
         flexionAngle: 65,
+        signalStrength: index === 0 ? undefined : 0,
         extensionAngle: -20,
         confidence: 0.9,
         raw: { kneeAngleMode: "DUAL_SENSOR" },
       });
 
-      if (result.record) createdRecords += 1;
+      if (result.record) {
+        const record = result.record;
+        assert.equal(record.activityFrequency, null);
+        assert.equal(record.activityDuration, null);
+        assert.equal(record.painScore, null);
+        assert.equal(record.signalStrength, createdRecords === 0 ? null : 0);
+        assert.deepEqual(serializeKneeRecord({ ...record, recordedAt: new Date(record.recordedAt) }), record);
+        createdRecords += 1;
+      }
       if (result.alert) createdAlerts += 1;
     }
   }
 
   assert.equal(createdRecords, 2);
-  assert.ok(createdAlerts <= 1);
+  assert.equal(createdAlerts, 0);
 
   const after = countHardwareState();
   assert.equal(after.records - before.records, 2);
-  assert.ok(after.alerts - before.alerts <= 1);
+  assert.equal(after.alerts, before.alerts);
+});
+
+test("assessment skips missing metrics but evaluates measured zeros", () => {
+  const record = { flexionAngle: 90, activityFrequency: null, activityDuration: null, painScore: null };
+  assert.equal(assessKneeRecord(record), null);
+  assert.equal(assessKneeRecord({ ...record, activityFrequency: 0 })?.type, "ACTIVITY_LOW");
+  assert.equal(assessKneeRecord({ ...record, activityDuration: 0 })?.type, "DURATION_LOW");
+  assert.equal(assessKneeRecord({ ...record, painScore: 7 })?.type, "PAIN_HIGH");
 });

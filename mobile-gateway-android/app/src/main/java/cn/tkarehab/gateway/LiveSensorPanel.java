@@ -22,6 +22,8 @@ final class LiveSensorPanel {
     private final TextView title;
     private final TextView subtitle;
     private final TextView meta;
+    private final TextView imuFault;
+    private final TextView mountingAxisHint;
     private final MetricRow acceleration;
     private final MetricRow gyroscope;
     private final MetricRow angle;
@@ -35,6 +37,7 @@ final class LiveSensorPanel {
     private long lastRenderAtMs;
     private String connectedAddress = "";
     private boolean receiving;
+    private boolean showDetails;
 
     LiveSensorPanel(Context context, String placementLabel, int accentColor) {
         this.placementLabel = placementLabel;
@@ -45,15 +48,15 @@ final class LiveSensorPanel {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(hairlineCard(0xFFFFFFFF, dp(context, 20)));
         root.setPadding(padding, padding, padding, padding);
-        root.setElevation(dp(context, 3));
+        root.setElevation(dp(context, 1));
 
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.VERTICAL);
-        header.setBackground(headerGradient(accentColor, dp(context, 16)));
-        header.setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12));
+        header.setBackground(cardBackground(accentColor, dp(context, 14)));
+        header.setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 10));
 
         title = new TextView(context);
-        title.setText(placementLabel + " · 未连接");
+        title.setText(placementLabel + "   ·   未连接");
         title.setTextColor(0xFFFFFFFF);
         title.setTextSize(18);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -66,22 +69,23 @@ final class LiveSensorPanel {
         header.addView(subtitle);
 
         meta = new TextView(context);
-        meta.setText("帧数：0");
+        meta.setText("等待实时姿态");
         meta.setTextColor(0xCCFFFFFF);
         meta.setTextSize(12);
         meta.setPadding(0, dp(context, 4), 0, 0);
         header.addView(meta);
         root.addView(header);
+        imuFault = addBanner(context, 0xFFB42318, 0xFFFFFFFF);
+        mountingAxisHint = addBanner(context, 0xFFFFE6A3, 0xFF683800);
 
-        TextView cubeLabel = sectionLabel(context, "3D 姿态");
-        root.addView(cubeLabel);
         cube = new AttitudeCubeView(context);
         cube.setAccent(accentColor);
+        cube.setVisibility(View.GONE);
         LinearLayout.LayoutParams cubeParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(context, 190)
         );
-        cubeParams.bottomMargin = dp(context, 8);
+        cubeParams.topMargin = dp(context, 10);
         cube.setLayoutParams(cubeParams);
         root.addView(cube);
 
@@ -111,30 +115,79 @@ final class LiveSensorPanel {
     }
 
     void setAdvancedVisible(boolean visible) {
-        advancedContent.setVisibility(visible ? View.VISIBLE : View.GONE);
+        showDetails = visible;
+        advancedContent.setVisibility(visible && receiving ? View.VISIBLE : View.GONE);
+    }
+
+    void markConnecting(String deviceName, String address) {
+        resetStream();
+        connectedAddress = address;
+        title.setText(placementLabel + " · 正在连接");
+        subtitle.setText(deviceName + " · " + address);
+        meta.setText("等待设备响应");
     }
 
     void markConnected(String deviceName, String address) {
         if (!address.equals(connectedAddress)) {
             resetStream();
             connectedAddress = address;
-            title.setText(placementLabel + " · 已连接");
-            subtitle.setText(deviceName + " · " + address);
         }
+        if (receiving) return;
+        title.setText(placementLabel + " · 已连接");
+        subtitle.setText(deviceName + " · " + address);
+        meta.setText("等待首条数据");
     }
 
     void markDisconnected() {
         title.setText(placementLabel + " · 未连接");
         subtitle.setText("等待分配传感器");
-        meta.setText("帧数：0");
+        meta.setText("等待实时姿态");
         resetStream();
         connectedAddress = "";
     }
 
+    private TextView addBanner(Context context, int background, int foreground) {
+        TextView banner = new TextView(context);
+        banner.setBackground(cardBackground(background, dp(context, 10)));
+        banner.setTextColor(foreground);
+        banner.setTextSize(15);
+        banner.setTypeface(Typeface.DEFAULT_BOLD);
+        int inset = dp(context, 10);
+        banner.setPadding(inset, inset, inset, inset);
+        banner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(context, 8);
+        root.addView(banner, params);
+        return banner;
+    }
+
+    void showImuFault(String message) {
+        imuFault.setText(message);
+        imuFault.setVisibility(View.VISIBLE);
+    }
+
+    void clearImuFault() {
+        imuFault.setVisibility(View.GONE);
+    }
+
+    void showMountingAxisHint(String message) {
+        if (!message.contentEquals(mountingAxisHint.getText())) mountingAxisHint.setText(message);
+        mountingAxisHint.setVisibility(View.VISIBLE);
+    }
+
+    void clearMountingAxisHint() {
+        mountingAxisHint.setVisibility(View.GONE);
+    }
+
     private void resetStream() {
+        clearImuFault();
+        clearMountingAxisHint();
         sampleCount = 0;
         lastRenderAtMs = 0L;
         receiving = false;
+        cube.setVisibility(View.GONE);
+        advancedContent.setVisibility(View.GONE);
         acceleration.setValues(0, 0, 0);
         gyroscope.setValues(0, 0, 0);
         angle.setValues(0, 0, 0);
@@ -155,8 +208,10 @@ final class LiveSensorPanel {
         lastRenderAtMs = now;
         if (!receiving || !sample.deviceName.equals(connectedAddress)) {
             receiving = true;
+            cube.setVisibility(View.VISIBLE);
+            advancedContent.setVisibility(showDetails ? View.VISIBLE : View.GONE);
             connectedAddress = sample.deviceName;
-            title.setText(placementLabel + " · 数据中");
+            title.setText(placementLabel + " · 接收中");
             subtitle.setText(sample.deviceName);
         }
         meta.setText(
@@ -269,7 +324,7 @@ final class LiveSensorPanel {
         MetricRow(Context context, int valueColor) {
             view = new LinearLayout(context);
             view.setOrientation(LinearLayout.HORIZONTAL);
-            view.setBackground(cardBackground(0xFFF9F5ED, dp(context, 12)));
+            view.setBackground(cardBackground(0xFFF1F6F5, dp(context, 12)));
             view.setPadding(dp(context, 8), dp(context, 10), dp(context, 8), dp(context, 10));
 
             x = axis(context, "X", valueColor);
@@ -290,7 +345,7 @@ final class LiveSensorPanel {
         private static TextView axis(Context context, String axis, int valueColor) {
             TextView value = new TextView(context);
             value.setTextColor(valueColor);
-            value.setTextSize(20);
+            value.setTextSize(15);
             value.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
             value.setGravity(Gravity.CENTER);
             value.setTag(axis);

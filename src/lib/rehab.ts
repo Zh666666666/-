@@ -18,10 +18,11 @@ export type AiAnalysisItem = {
   createdAt: string;
 };
 
-export type AppointmentStatus = "PENDING" | "CONFIRMED" | "REJECTED";
+export type AppointmentStatus = "PENDING" | "CONFIRMED" | "REJECTED" | "CANCELLED";
 
 export type AppointmentItem = {
   id: string;
+  patientId?: string | null;
   patientName: string;
   patientPhone: string | null;
   expectedTime: string;
@@ -96,14 +97,30 @@ export type KneeDataPoint = {
   patientId: string;
   flexionAngle: number;
   extensionAngle: number;
-  activityFrequency: number;
-  activityDuration: number;
-  painScore: number;
+  activityFrequency: number | null;
+  activityDuration: number | null;
+  painScore: number | null;
   batteryLevel: number | null;
-  signalStrength: number;
+  signalStrength: number | null;
   source: "SMART_BRACE" | "HARDWARE" | "MANUAL" | "DEMO";
   recordedAt: string;
 };
+
+export function serializeKneeRecord(record: Omit<KneeDataPoint, "recordedAt"> & { recordedAt: Date }): KneeDataPoint {
+  return {
+    id: record.id,
+    patientId: record.patientId,
+    flexionAngle: record.flexionAngle,
+    extensionAngle: record.extensionAngle,
+    activityFrequency: record.activityFrequency,
+    activityDuration: record.activityDuration,
+    painScore: record.painScore,
+    batteryLevel: record.batteryLevel,
+    signalStrength: record.signalStrength,
+    source: record.source,
+    recordedAt: record.recordedAt.toISOString(),
+  };
+}
 
 export type DeviceStatus = "UNBOUND" | "ONLINE" | "OFFLINE" | "LOW_BATTERY";
 export type DevicePlacement = "THIGH" | "SHANK" | "BRACE" | "UNKNOWN";
@@ -149,6 +166,8 @@ export type SensorSessionItem = {
 };
 
 export type SensorSampleItem = {
+  angleVersion?: string;
+  zeroKey?: string;
   id: string;
   gatewaySampleId?: string | null;
   captureSequence?: number | null;
@@ -383,9 +402,9 @@ export function daysAfterSurgery(value: string | Date) {
 
 export function assessKneeRecord(record: {
   flexionAngle: number;
-  activityFrequency: number;
-  activityDuration: number;
-  painScore?: number;
+  activityFrequency: number | null;
+  activityDuration: number | null;
+  painScore?: number | null;
 }): {
   type: AlertType;
   severity: AlertSeverity;
@@ -395,6 +414,15 @@ export function assessKneeRecord(record: {
   value: number;
   threshold: number;
 } | null {
+  if (record.painScore != null && record.painScore >= 7) {
+    return {
+      type: "PAIN_HIGH", severity: "HIGH",
+      title: "疼痛评分需要复核",
+      message: `人工记录疼痛评分 ${record.painScore}/10，请护士核对本次记录和患者感受。`,
+      metric: "painScore", value: record.painScore, threshold: 7,
+    };
+  }
+
   if (record.flexionAngle < 78) {
     return {
       type: "ROM_LOW",
@@ -407,7 +435,7 @@ export function assessKneeRecord(record: {
     };
   }
 
-  if (record.activityFrequency < 6) {
+  if (record.activityFrequency != null && record.activityFrequency < 6) {
     return {
       type: "ACTIVITY_LOW",
       severity: "MEDIUM" as const,
@@ -419,7 +447,7 @@ export function assessKneeRecord(record: {
     };
   }
 
-  if (record.activityDuration < 18) {
+  if (record.activityDuration != null && record.activityDuration < 18) {
     return {
       type: "DURATION_LOW",
       severity: "MEDIUM" as const,
@@ -428,18 +456,6 @@ export function assessKneeRecord(record: {
       metric: "activityDuration",
       value: record.activityDuration,
       threshold: 18,
-    };
-  }
-
-  if ((record.painScore ?? 0) >= 7) {
-    return {
-      type: "PAIN_HIGH",
-      severity: "HIGH" as const,
-      title: "疼痛评分升高",
-      message: `疼痛评分 ${record.painScore} 分，需要护士评估是否调整训练强度。`,
-      metric: "painScore",
-      value: record.painScore ?? 0,
-      threshold: 7,
     };
   }
 

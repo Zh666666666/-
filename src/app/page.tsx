@@ -1,240 +1,343 @@
 import Link from "next/link";
-import { Activity, ArrowRight, HeartPulse, ShieldCheck } from "lucide-react";
+import {
+  Activity,
+  ArrowRight,
+  Cpu,
+  FileCheck2,
+  Lock,
+  Radio,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 
-import { BrandLockup, RangeOfMotionDial, TrendRidge } from "@/components/brand";
-import { Button } from "@/components/ui/button";
+import { BrandLockup } from "@/components/brand";
+import { DualRolePreview, InteractiveKneeHero } from "@/components/landing-showcase";
+import { AccountLinks } from "@/components/legal-links";
 
-const capabilities = [
-  {
-    icon: Activity,
-    title: "零操作采集",
-    description: "智能护膝自动上传屈曲角度、活动频次、训练时长与疼痛评分，家属无需手动记录。",
-    meta: "Sensor",
-  },
-  {
-    icon: HeartPulse,
-    title: "家属今日照护",
-    description: "家属打开先看到今天该做什么，再查看数据、护士建议与上门预约。",
-    meta: "Family",
-  },
-  {
-    icon: ShieldCheck,
-    title: "护士随访记录",
-    description: "预警处理、远程指导、SOAP 记录与上门护理连续留痕，随访有据可循。",
-    meta: "Nurse",
-  },
-] as const;
-
-const flow = [
-  ["01", "家属看到今日照护", "打开即知下一步，不必翻找。"],
-  ["02", "护膝自动同步数据", "训练结束即入库，无需人工录入。"],
-  ["03", "护士处理异常预警", "异常集中呈现，先处理最紧急的。"],
-  ["04", "护理记录形成闭环", "指导与记录归档，复盘有完整链路。"],
+const loopSteps = [
+  { num: "01", title: "双路佩戴归零", desc: "大腿/小腿 BT50 一键配对并确认零点代次" },
+  { num: "02", title: "实时质量核验", desc: "200ms 帧配对、三轴交叉核对与防漂移门控" },
+  { num: "03", title: "异常优先置顶", desc: "高危预警全量直达护士，疼痛由家属主动填报" },
+  { num: "04", title: "指导闭环回执", desc: "SOAP 记录、远程指导与家属已读确认可追溯" },
 ] as const;
 
 export default function Home() {
   return (
-    <main className="bg-canvas text-ink-900">
-      {/* ---------------- 首屏 ---------------- */}
-      <section className="panel-ink grain rim-light relative flex min-h-[100dvh] flex-col overflow-hidden px-5 pb-8 pt-5 sm:px-8 lg:px-14 lg:pb-12 lg:pt-8 xl:px-20">
+    <main className="min-h-screen overflow-x-clip bg-[#050811] text-white selection:bg-cyan-400/30 selection:text-white">
+      {/* ==================== 1. 炫技首屏：OLED 黑曜石生物力学剧场 ==================== */}
+      <section className="relative flex min-h-[100dvh] flex-col overflow-hidden px-4 pb-12 pt-4 sm:px-8 lg:px-14 lg:pb-16 lg:pt-6 xl:px-20">
+        {/* 背景极光光晕 + 精密坐标网格 */}
         <div
-          className="pointer-events-none absolute -right-40 top-1/2 aspect-square w-[34rem] -translate-y-1/2 opacity-45 sm:w-[42rem] lg:-right-28 lg:opacity-60 xl:w-[52rem]"
           aria-hidden="true"
-        >
-          <RangeOfMotionDial />
-        </div>
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_55%_at_50%_-10%,rgba(14,165,233,0.22),transparent_65%),radial-gradient(circle_at_85%_45%,rgba(20,184,166,0.16),transparent_50%)]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.14] [background-image:linear-gradient(to_right,rgba(255,255,255,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:48px_48px] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_80%)]"
+        />
 
-        <header className="relative z-10 flex items-center justify-between gap-4">
-          <BrandLockup tone="light" subtitle="术后康复监测平台" />
-          <div className="flex items-center gap-2">
+        {/* 悬浮液态玻璃顶栏 */}
+        <header className="relative z-20 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full border border-white/[0.10] bg-white/[0.04] px-3 py-2 backdrop-blur-xl sm:px-4">
+          <BrandLockup tone="light" subtitle="TKA 术后康复监测" />
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <Link
-              href="#capabilities"
-              className="hidden rounded-full px-3.5 py-2 text-[0.8125rem] font-medium text-white/60 transition-colors hover:text-white sm:inline-flex"
+              href="#showcase"
+              className="hidden rounded-full px-3.5 py-1.5 text-xs font-medium text-white/65 transition-colors hover:text-white md:inline-flex"
             >
-              平台能力
+              核心能力
             </Link>
-            <Button
-              asChild
-              size="sm"
-              className="h-9 rounded-full border border-white/15 bg-white/[0.08] text-white shadow-none backdrop-blur hover:bg-white/[0.16]"
+            <Link
+              href="#workflow"
+              className="hidden rounded-full px-3.5 py-1.5 text-xs font-medium text-white/65 transition-colors hover:text-white md:inline-flex"
             >
-              <Link href="/login">
-                登录
-                <ArrowRight className="size-3.5" />
-              </Link>
-            </Button>
+              临床闭环
+            </Link>
+            <Link
+              href="/login"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-semibold text-slate-950 shadow-[0_2px_12px_rgba(255,255,255,0.25)] transition-transform active:scale-95 hover:bg-slate-100"
+            >
+              登录
+              <ArrowRight className="size-3.5" />
+            </Link>
           </div>
         </header>
 
-        <div className="relative z-10 flex flex-1 flex-col justify-center py-10 lg:py-16">
-          <div className="max-w-3xl">
-            <p className="eyebrow rise text-brass-300" style={{ ["--i" as string]: 0 }}>
-              家庭到病区的护理协同
-            </p>
-            <h1
-              className="display-xl rise mt-5 text-[2.6rem] text-[#f7f3ea] sm:text-[3.6rem] lg:mt-8 lg:text-[5rem] xl:text-[6rem]"
-              style={{ ["--i" as string]: 1 }}
-            >
-              术后康复，
+        {/* 首屏主舞台：左大字宣言 + 右可交互 60fps 膝关节数字孪生 */}
+        <div className="relative z-10 mx-auto my-auto grid w-full max-w-6xl items-center gap-8 py-8 lg:grid-cols-[1.02fr_0.98fr] lg:gap-12 lg:py-12">
+          <div className="space-y-5 lg:space-y-7">
+            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-400/[0.08] px-3 py-1 text-[0.75rem] font-medium text-cyan-200">
+              <span className="size-1.5 animate-pulse rounded-full bg-cyan-400" />
+              双传感器实时生物力学 · 从病区到居家
+            </div>
+
+            <h1 className="text-[2.5rem] font-bold leading-[1.08] tracking-[-0.03em] text-white sm:text-[3.5rem] lg:text-[4.25rem]">
+              每一次屈伸，
               <br />
-              从病区延伸到家。
+              <span className="bg-gradient-to-r from-teal-300 via-cyan-300 to-sky-400 bg-clip-text text-transparent">
+                毫米级可见。
+              </span>
             </h1>
-            <p
-              className="rise mt-5 max-w-xl text-[0.9375rem] leading-7 text-white/60 lg:mt-9 lg:text-lg lg:leading-8"
-              style={{ ["--i" as string]: 2 }}
-            >
-              智能护膝自动记录训练数据，家属按今日任务陪伴康复，护士及时查看预警、给出指导并留下护理记录。
+
+            <p className="max-w-xl text-[0.9375rem] leading-7 text-white/65 sm:text-base sm:leading-7">
+              连接双路 WT9011DCL-BT50 传感器自动捕捉膝关节屈伸轨迹，疼痛评分由患者本人或家属主动填报。异常预警直达病区护士，让居家康复全程有据可循。
             </p>
 
-            <div className="rise mt-8 flex flex-col gap-2.5 sm:flex-row lg:mt-11" style={{ ["--i" as string]: 3 }}>
-              <Button asChild size="lg" variant="brass" className="group h-12 rounded-lg px-6">
-                <Link href="/login">
-                  登录进入系统
-                  <ArrowRight className="size-4 transition-transform duration-250 group-hover:translate-x-0.5" />
-                </Link>
-              </Button>
-              <Button
-                asChild
-                size="lg"
-                variant="outline"
-                className="h-12 rounded-lg border-white/18 bg-white/[0.06] px-6 text-white shadow-none backdrop-blur hover:border-white/30 hover:bg-white/[0.12]"
+            {/* 旗舰双胶囊 CTA */}
+            <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
+              <Link
+                href="/login"
+                className="group inline-flex h-12 items-center justify-center gap-2 rounded-full bg-white px-7 text-[0.9375rem] font-semibold text-slate-950 shadow-[0_0_32px_rgba(56,189,248,0.28)] transition-all active:scale-[0.98] hover:bg-sky-50"
               >
-                <Link href="/login">护士端入口</Link>
-              </Button>
+                登录进入系统
+                <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+              </Link>
+              <Link
+                href="/register"
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-7 text-[0.9375rem] font-medium text-white backdrop-blur-md transition-all active:scale-[0.98] hover:border-white/30 hover:bg-white/[0.12]"
+              >
+                注册家属账号
+              </Link>
+            </div>
+
+            {/* 精密指标微条 */}
+            <div className="grid grid-cols-3 gap-3 border-t border-white/[0.09] pt-5">
+              <div>
+                <p className="tabular font-mono text-lg font-bold text-white sm:text-xl">50 Hz</p>
+                <p className="mt-0.5 text-[0.6875rem] text-white/45">双路同步姿态采样</p>
+              </div>
+              <div>
+                <p className="tabular font-mono text-lg font-bold text-teal-300 sm:text-xl">200 ms</p>
+                <p className="mt-0.5 text-[0.6875rem] text-white/45">双传感帧配对窗口</p>
+              </div>
+              <div>
+                <p className="tabular font-mono text-lg font-bold text-sky-300 sm:text-xl">100%</p>
+                <p className="mt-0.5 text-[0.6875rem] text-white/45">离线证据包可复盘</p>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div
-          className="rise relative z-10 grid gap-y-6 border-t border-white/10 pt-7 sm:grid-cols-3"
-          style={{ ["--i" as string]: 4 }}
-        >
-          {capabilities.map(({ title, meta }, index) => (
-            <div key={title} className={index > 0 ? "sm:border-l sm:border-white/10 sm:pl-7" : ""}>
-              <p className="flex items-baseline gap-2.5">
-                <span className="serif-accent text-lg leading-none text-brass-400/90">0{index + 1}</span>
-                <span className="eyebrow text-brass-400/75">{meta}</span>
+          {/* 右侧炫技交互舞台：可拖拽实测的膝关节数字孪生 */}
+          <InteractiveKneeHero />
+        </div>
+      </section>
+
+      {/* ==================== 2. Apple 非对称 Bento 能力矩阵 ==================== */}
+      <section
+        id="showcase"
+        className="relative scroll-mt-8 border-t border-white/[0.07] bg-gradient-to-b from-[#070B16] to-[#050811] px-4 py-16 sm:px-8 lg:px-14 lg:py-24 xl:px-20"
+      >
+        <div className="mx-auto max-w-6xl space-y-6">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-400">Architecture</p>
+            <h2 className="mt-2.5 text-[1.75rem] font-bold tracking-[-0.02em] text-white sm:text-[2.5rem]">
+              不是堆砌图表，
+              <span className="text-white/50">而是临床级质量门控。</span>
+            </h2>
+          </div>
+
+          {/* 双视角实时切换体验卡 */}
+          <DualRolePreview />
+
+          {/* 4 块非对称 Bento 精致暗色玻璃卡片 */}
+          <div className="grid gap-4 lg:grid-cols-12">
+            {/* Tile 1 (7 col): 实时波形与配对 */}
+            <article className="relative overflow-hidden rounded-[26px] border border-white/[0.09] bg-gradient-to-br from-white/[0.06] to-white/[0.02] p-5 sm:p-6 lg:col-span-7">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-teal-300">
+                  <Radio className="size-4" />
+                  双传感实时流
+                </span>
+                <span className="rounded-full bg-teal-400/10 px-2.5 py-0.5 font-mono text-[0.6875rem] text-teal-300">
+                  P95 - P05 ROM
+                </span>
+              </div>
+              <h3 className="mt-3 text-lg font-bold text-white sm:text-xl">拿不准绝不乱下结论</h3>
+              <p className="mt-1.5 text-sm leading-6 text-white/60">
+                实时窗口自动比对大腿与小腿三维相对转动，发现佩戴偏移、蓝牙漂移或断帧即刻暂停汇总并提示复核。
               </p>
-              <p className="mt-2.5 text-[0.9375rem] font-medium text-[#f7f3ea]">{title}</p>
-            </div>
-          ))}
+              {/* Luminous kinematic waveform graphic */}
+              <div className="mt-5 overflow-hidden rounded-2xl border border-white/[0.06] bg-black/40 p-3">
+                <svg viewBox="0 0 420 92" className="h-20 w-full" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="waveStroke" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#2DD4BF" />
+                      <stop offset="55%" stopColor="#38BDF8" />
+                      <stop offset="100%" stopColor="#818CF8" />
+                    </linearGradient>
+                    <linearGradient id="waveFill" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.28" />
+                      <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="0" y1="22" x2="420" y2="22" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 4" />
+                  <line x1="0" y1="54" x2="420" y2="54" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 4" />
+                  <path
+                    d="M 0 76 C 32 76, 48 22, 84 22 C 120 22, 134 74, 172 74 C 210 74, 224 14, 264 14 C 304 14, 320 70, 356 70 C 384 70, 398 26, 420 20 L 420 92 L 0 92 Z"
+                    fill="url(#waveFill)"
+                  />
+                  <path
+                    d="M 0 76 C 32 76, 48 22, 84 22 C 120 22, 134 74, 172 74 C 210 74, 224 14, 264 14 C 304 14, 320 70, 356 70 C 384 70, 398 26, 420 20"
+                    fill="none"
+                    stroke="url(#waveStroke)"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="264" cy="14" r="4.5" fill="#38BDF8" />
+                  <circle cx="264" cy="14" r="10" fill="#38BDF8" opacity="0.22" />
+                </svg>
+              </div>
+            </article>
+
+            {/* Tile 2 (5 col): 临床级质量门 */}
+            <article className="flex flex-col justify-between rounded-[26px] border border-white/[0.09] bg-gradient-to-br from-white/[0.06] to-white/[0.02] p-5 sm:p-6 lg:col-span-5">
+              <div>
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-sky-300">
+                  <Cpu className="size-4" />
+                  算法质量门
+                </span>
+                <h3 className="mt-3 text-lg font-bold text-white sm:text-xl">三重可信校验</h3>
+                <p className="mt-1.5 text-sm leading-6 text-white/60">
+                  拒绝混代校准与异常漂移，仅合格训练计入长期康复趋势。
+                </p>
+              </div>
+              <ul className="mt-5 space-y-2.5 text-xs">
+                {[
+                  "双路归零代次严格一致校验",
+                  "三维姿态相对转动交叉核对",
+                  "连续回位偏离 > 6° 自动预警",
+                ].map((item) => (
+                  <li
+                    key={item}
+                    className="flex items-center gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.04] px-3.5 py-2.5 text-white/85"
+                  >
+                    <ShieldCheck className="size-4 shrink-0 text-emerald-400" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+
+            {/* Tile 3 (5 col): 离线证据库 */}
+            <article className="flex flex-col justify-between rounded-[26px] border border-white/[0.09] bg-gradient-to-br from-white/[0.06] to-white/[0.02] p-5 sm:p-6 lg:col-span-5">
+              <div>
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-300">
+                  <FileCheck2 className="size-4" />
+                  离线证据闭环
+                </span>
+                <h3 className="mt-3 text-lg font-bold text-white sm:text-xl">断网也能完整记录</h3>
+                <p className="mt-1.5 text-sm leading-6 text-white/60">
+                  Android 网关本地缓存每一场训练，支持导出证据包在浏览器零上传离线回放与复核归档。
+                </p>
+              </div>
+              <div className="mt-5 flex items-center justify-between rounded-2xl border border-white/[0.07] bg-black/35 px-4 py-3 font-mono text-xs">
+                <span className="text-indigo-300">tka-local-evidence/v1</span>
+                <span className="inline-flex items-center gap-1 text-emerald-300">
+                  <Lock className="size-3.5" />
+                  本机校验
+                </span>
+              </div>
+            </article>
+
+            {/* Tile 4 (7 col): 隐私与适老化 */}
+            <article className="flex flex-col justify-between rounded-[26px] border border-white/[0.09] bg-gradient-to-br from-teal-500/[0.10] via-white/[0.04] to-sky-500/[0.08] p-5 sm:p-6 lg:col-span-7">
+              <div>
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-amber-300">
+                  <Sparkles className="size-4" />
+                  患者安全与适老关怀
+                </span>
+                <h3 className="mt-3 text-lg font-bold text-white sm:text-xl">
+                  为长辈与临床团队同时打磨
+                </h3>
+                <p className="mt-1.5 text-sm leading-6 text-white/65">
+                  一键关怀大字模式、严格按患者归属码隔离的数据权限、个人数据随时导出与合规注销，让技术有温度更有底线。
+                </p>
+              </div>
+              <div className="mt-5 grid grid-cols-3 gap-2.5 text-center text-xs">
+                <div className="rounded-2xl border border-white/[0.08] bg-black/30 px-2 py-3">
+                  <Activity className="mx-auto size-4 text-teal-300" />
+                  <p className="mt-1.5 font-semibold text-white">长辈大字</p>
+                </div>
+                <div className="rounded-2xl border border-white/[0.08] bg-black/30 px-2 py-3">
+                  <Lock className="mx-auto size-4 text-sky-300" />
+                  <p className="mt-1.5 font-semibold text-white">最小权限</p>
+                </div>
+                <div className="rounded-2xl border border-white/[0.08] bg-black/30 px-2 py-3">
+                  <ShieldCheck className="mx-auto size-4 text-emerald-300" />
+                  <p className="mt-1.5 font-semibold text-white">审计留痕</p>
+                </div>
+              </div>
+            </article>
+          </div>
         </div>
       </section>
 
-      {/* ---------------- 平台能力 ---------------- */}
-      <section id="capabilities" className="ambient relative scroll-mt-8 px-5 py-20 sm:px-8 lg:px-14 lg:py-32 xl:px-20">
-        <div className="relative z-10 mx-auto max-w-6xl">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-2xl">
-              <p className="eyebrow text-brass-700">Capabilities</p>
-              <h2 className="display-lg mt-4 text-[1.875rem] lg:text-[2.75rem]">
-                数据、照护与随访，
-                <br className="hidden lg:block" />
-                收在同一条链路里。
-              </h2>
-            </div>
-            <p className="serif-accent hidden text-lg text-[var(--subtle-foreground)] lg:block">
-              one loop, from ward to home
-            </p>
-          </div>
-
-          <div className="mt-12 grid gap-4 lg:mt-16 lg:grid-cols-3">
-            {capabilities.map(({ icon: Icon, title, description, meta }, index) => (
-              <article
-                key={title}
-                className="group relative overflow-hidden rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-6 shadow-e2 transition-[transform,box-shadow,border-color] duration-350 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-1 hover:border-ink-700/20 hover:shadow-e3 lg:p-7"
-              >
-                <div className="flex items-start justify-between">
-                  <span className="flex size-11 items-center justify-center rounded-lg bg-ink-900 text-brass-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
-                    <Icon className="size-5" />
-                  </span>
-                  <span className="serif-accent text-2xl leading-none text-brass-700/70 transition-colors duration-350 group-hover:text-brass-700">
-                    0{index + 1}
-                  </span>
-                </div>
-                <p className="eyebrow mt-6 text-[var(--subtle-foreground)]">{meta}</p>
-                <h3 className="mt-2 text-lg font-semibold tracking-[-0.015em]">{title}</h3>
-                <p className="mt-2.5 text-[0.9375rem] leading-7 text-[var(--muted-foreground)]">{description}</p>
-                <div className="mt-7 opacity-70 transition-opacity duration-350 group-hover:opacity-100">
-                  <TrendRidge className="h-10" />
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ---------------- 平台流程 ---------------- */}
-      <section className="border-t border-[var(--hairline)] bg-[var(--surface-2)] px-5 py-20 sm:px-8 lg:px-14 lg:py-32 xl:px-20">
+      {/* ==================== 3. 精炼 4 步临床闭环 ==================== */}
+      <section
+        id="workflow"
+        className="border-t border-white/[0.07] bg-[#050811] px-4 py-16 sm:px-8 lg:px-14 lg:py-24 xl:px-20"
+      >
         <div className="mx-auto max-w-6xl">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-xl">
-              <p className="eyebrow text-brass-700">Platform Flow</p>
-              <h2 className="display-lg mt-4 text-[1.875rem] lg:text-[2.5rem]">打开后就知道下一步。</h2>
-            </div>
-          </div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-400">Closed Loop</p>
+          <h2 className="mt-2.5 text-[1.75rem] font-bold tracking-[-0.02em] text-white sm:text-[2.25rem]">
+            四步走完康复闭环。
+          </h2>
 
-          <ol className="mt-12 grid border-t border-[var(--hairline)] lg:mt-16 lg:grid-cols-4">
-            {flow.map(([index, title, description], position) => (
+          <ol className="mt-8 grid gap-3 sm:grid-cols-2 lg:mt-12 lg:grid-cols-4">
+            {loopSteps.map((step) => (
               <li
-                key={index}
-                className={`border-b border-[var(--hairline)] py-7 lg:border-b-0 lg:py-10 lg:pr-7 ${
-                  position > 0 ? "lg:border-l lg:border-[var(--hairline)] lg:pl-7" : ""
-                }`}
+                key={step.num}
+                className="rounded-[22px] border border-white/[0.08] bg-white/[0.03] p-5 transition-colors hover:border-cyan-400/30 hover:bg-white/[0.05]"
               >
-                <p className="serif-accent text-[2rem] leading-none text-brass-700">{index}</p>
-                <p className="mt-4 text-[1.0625rem] font-semibold tracking-[-0.015em]">{title}</p>
-                <p className="mt-2 text-[0.875rem] leading-6 text-[var(--muted-foreground)]">{description}</p>
+                <span className="font-mono text-sm font-bold text-cyan-400">{step.num}</span>
+                <p className="mt-3 text-base font-semibold text-white">{step.title}</p>
+                <p className="mt-1.5 text-xs leading-5 text-white/55">{step.desc}</p>
               </li>
             ))}
           </ol>
         </div>
       </section>
 
-      {/* ---------------- 收尾 CTA ---------------- */}
-      <section className="border-t border-[var(--hairline)] px-5 py-16 sm:px-8 lg:px-14 lg:py-24 xl:px-20">
-        <div className="panel-ink grain rim-light relative mx-auto max-w-6xl overflow-hidden rounded-2xl px-6 py-14 text-center lg:rounded-3xl lg:px-16 lg:py-20">
+      {/* ==================== 4. 旗舰收尾 CTA ==================== */}
+      <section className="px-4 pb-16 pt-4 sm:px-8 lg:px-14 lg:pb-24 xl:px-20">
+        <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[32px] border border-white/[0.12] bg-gradient-to-br from-[#0C192C] via-[#0A1424] to-[#06181A] px-6 py-14 text-center shadow-[0_30px_90px_-30px_rgba(14,165,233,0.35)] lg:px-16 lg:py-20">
           <div
-            className="pointer-events-none absolute -right-36 -top-40 aspect-square w-[26rem] opacity-40 lg:w-[32rem]"
             aria-hidden="true"
-          >
-            <RangeOfMotionDial />
-          </div>
-          <div className="relative z-10 mx-auto max-w-2xl">
-            <p className="eyebrow text-brass-300">Get Started</p>
-            <h2 className="display-lg mt-4 text-[1.75rem] text-[#f7f3ea] lg:text-[2.75rem]">
-              下一次训练，从这里开始。
+            className="pointer-events-none absolute left-1/2 top-0 h-48 w-[28rem] -translate-x-1/2 rounded-full bg-cyan-400/20 blur-3xl"
+          />
+          <div className="relative z-10 mx-auto max-w-xl">
+            <h2 className="text-[1.75rem] font-bold tracking-tight text-white sm:text-[2.5rem]">
+              下一次训练，
+              <span className="bg-gradient-to-r from-teal-300 to-sky-300 bg-clip-text text-transparent">
+                从这里开始。
+              </span>
             </h2>
-            <p className="mt-4 text-[0.9375rem] leading-7 text-white/55 lg:text-base">
-              家属与护士使用同一个入口登录，按角色进入各自的工作台。
+            <p className="mt-3 text-sm leading-6 text-white/60 sm:text-base">
+              家属与护士统一入口登录，系统自动进入各自工作台。
             </p>
-            <div className="mt-8 flex flex-col items-center justify-center gap-2.5 sm:flex-row lg:mt-10">
-              <Button asChild size="lg" variant="brass" className="group h-12 rounded-lg px-7">
-                <Link href="/login">
-                  登录进入系统
-                  <ArrowRight className="size-4 transition-transform duration-250 group-hover:translate-x-0.5" />
-                </Link>
-              </Button>
-              <Button
-                asChild
-                size="lg"
-                variant="outline"
-                className="h-12 rounded-lg border-white/18 bg-white/[0.06] px-7 text-white shadow-none backdrop-blur hover:border-white/30 hover:bg-white/[0.12]"
+            <div className="mt-7 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
+              <Link
+                href="/login"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white px-8 text-[0.9375rem] font-semibold text-slate-950 transition-transform active:scale-95 hover:bg-sky-50 sm:w-auto"
               >
-                <Link href="/register">注册家属账号</Link>
-              </Button>
+                登录进入系统
+                <ArrowRight className="size-4" />
+              </Link>
+              <Link
+                href="/register"
+                className="inline-flex h-12 w-full items-center justify-center rounded-full border border-white/15 bg-white/[0.06] px-8 text-[0.9375rem] font-medium text-white backdrop-blur transition-colors hover:bg-white/[0.12] sm:w-auto"
+              >
+                注册家属账号
+              </Link>
             </div>
           </div>
         </div>
       </section>
 
-      {/* ---------------- 页脚 ---------------- */}
-      <footer className="border-t border-[var(--hairline)] px-5 py-10 sm:px-8 lg:px-14 xl:px-20">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
-          <BrandLockup subtitle="TKA 术后膝关节康复监测管理平台" />
-          <p className="text-[0.75rem] leading-5 text-[var(--subtle-foreground)]">
-            训练与护理数据仅对授权角色可见
-          </p>
+      {/* ==================== 5. 极简页脚 ==================== */}
+      <footer className="border-t border-white/[0.08] px-4 py-8 sm:px-8 lg:px-14 xl:px-20">
+        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 sm:flex-row sm:items-center [&_a]:text-white/55 [&_a:hover]:text-white">
+          <BrandLockup tone="light" subtitle="TKA 术后膝关节康复监测管理平台" />
+          <AccountLinks />
         </div>
       </footer>
     </main>

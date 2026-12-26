@@ -4,15 +4,22 @@ import { z } from "zod";
 import { addDemoAppointment, getDemoAppointments } from "@/lib/demo-store";
 import { runtimeUnavailableResponse } from "@/lib/api-runtime";
 import { isDemoMode } from "@/lib/env";
+import type { AppointmentStatus } from "@/lib/rehab";
 import { prisma } from "@/lib/prisma";
 import { getDataAccessContext } from "@/lib/server-access";
 import { accessiblePatientIds, canAccessPatient } from "@/lib/access-control";
 
 const appointmentSchema = z.object({
-  patientName: z.string().min(1).max(80),
-  patientPhone: z.string().max(30).optional().nullable(),
-  expectedTime: z.string().datetime(),
-  description: z.string().min(1).max(2000),
+  patientName: z.string().trim().min(1).max(80),
+  patientPhone: z.string().trim().max(30)
+    .regex(/^\+?\d+(?:[ -]\d+)*$/)
+    .transform(phone => phone.replace(/[ -]/g, ""))
+    .pipe(z.string().regex(/^\+?\d{7,15}$/))
+    .optional().nullable(),
+  expectedTime: z.string().datetime().refine(value => Date.parse(value) >= Date.now() - 5 * 60_000, {
+    message: "期望时间不能早于当前时间超过 5 分钟。",
+  }),
+  description: z.string().trim().min(1).max(2000),
   patientId: z.string().min(1).max(128).optional().nullable(),
 });
 
@@ -23,7 +30,7 @@ function serializeAppointment(appointment: {
   patientPhone: string | null;
   expectedTime: Date;
   description: string;
-  status: "PENDING" | "CONFIRMED" | "REJECTED";
+  status: AppointmentStatus;
   nurseName: string | null;
   scheduledTime: Date | null;
   responseNote: string | null;

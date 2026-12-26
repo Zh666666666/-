@@ -11,12 +11,19 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * Encrypted, server-independent evidence journal. Export is the only point at
@@ -26,6 +33,9 @@ final class LocalEvidenceStore {
     static final String SCHEMA_VERSION = "tka-local-evidence/v1";
     private static final long MIN_SAMPLE_INTERVAL_MS = 500L;
     private static final int MAX_SAMPLES_PER_SESSION = 20_000;
+    // Older versions formatted the timestamp using the device locale.
+    private static final Pattern SESSION_ID = Pattern.compile(
+            "session-\\p{Nd}{19}-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}");
 
     static final class Summary {
         final String sessionId;
@@ -34,18 +44,28 @@ final class LocalEvidenceStore {
         final int eventCount;
         final long startedAtMs;
         final long endedAtMs;
+        final long storageBytes;
 
         Summary(String sessionId, String status, int sampleCount, int eventCount, long startedAtMs, long endedAtMs) {
+            this(sessionId, status, sampleCount, eventCount, startedAtMs, endedAtMs, 0L);
+        }
+
+        Summary(String sessionId, String status, int sampleCount, int eventCount, long startedAtMs, long endedAtMs, long storageBytes) {
             this.sessionId = sessionId;
             this.status = status;
             this.sampleCount = sampleCount;
             this.eventCount = eventCount;
             this.startedAtMs = startedAtMs;
             this.endedAtMs = endedAtMs;
+            this.storageBytes = storageBytes;
         }
     }
 
+    private record AlertKey(SensorPlacement placement, String device, ImuHealthDetector.Code code) {}
+
     private static final class ActiveSession {
+        final ImuHealthDetector imu = new ImuHealthDetector();
+        final HashSet<AlertKey> reported = new HashSet<>();
         final String id;
         final String subjectId;
         final String appVersion;
@@ -54,6 +74,7 @@ final class LocalEvidenceStore {
         int sampleCount;
         int eventCount;
         long lastSavedAtMs;
+        long storageBytes;
 
         ActiveSession(String id, String subjectId, String appVersion, long startedAtMs, File directory) {
             this.id = id;
@@ -64,20 +85,48 @@ final class LocalEvidenceStore {
         }
     }
 
-    private final Context context;
-    private final MasterKey masterKey;
+    interface RecordIO {
+        InputStream read(File file) throws Exception;
+        OutputStream write(File file) throws Exception;
+    }
+
+    private final RecordIO records;
+    private final File exportDirectory;
     private final File root;
     private EvidenceEventDetector detector = new EvidenceEventDetector();
     private ActiveSession active;
 
     LocalEvidenceStore(Context context) throws Exception {
-        this.context = context.getApplicationContext();
-        masterKey = new MasterKey.Builder(this.context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build();
-        root = new File(this.context.getFilesDir(), "local-evidence-sessions");
+        this(new File(context.getFilesDir(), "local-evidence-sessions"),
+                context.getCacheDir(), encryptedRecords(context.getApplicationContext()));
+    }
+
+    LocalEvidenceStore(File root, File cache, RecordIO records) throws Exception {
+        this.root = root;
+        this.exportDirectory = new File(cache, "evidence-exports");
+        this.records = records;
         ensureDirectory(root);
         recoverInterruptedSession();
+    }
+
+    private static RecordIO encryptedRecords(Context context) throws Exception {
+        MasterKey masterKey = new MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build();
+        return new RecordIO() {
+            private EncryptedFile encrypted(File file) throws Exception {
+                return new EncryptedFile.Builder(context, file, masterKey,
+                        EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB).build();
+            }
+
+            public InputStream read(File file) throws Exception {
+                return encrypted(file).openFileInput();
+            }
+
+            public OutputStream write(File file) throws Exception {
+                return encrypted(file).openFileOutput();
+            }
+        };
     }
 
     synchronized Summary start(String subjectId, String appVersion) throws Exception {
@@ -85,7 +134,7 @@ final class LocalEvidenceStore {
             throw new IllegalStateException("已有本地任务正在采集。");
         }
         long now = System.currentTimeMillis();
-        String id = String.format("session-%019d-%s", now, UUID.randomUUID());
+        String id = String.format(Locale.ROOT, "session-%019d-%s", now, UUID.randomUUID());
         File directory = new File(root, id);
         ensureDirectory(directory);
         ensureDirectory(new File(directory, "samples"));
@@ -98,7 +147,24 @@ final class LocalEvidenceStore {
     }
 
     synchronized Summary accept(SensorSample sample) throws Exception {
+        return accept(sample, ignored -> {});
+    }
+
+    synchronized Summary accept(SensorSample sample, Consumer<String> warn) throws Exception {
         if (active == null) return latestSummary();
+        StringBuilder titles = new StringBuilder();
+        String side = sample.placement == SensorPlacement.THIGH ? "大腿" : "小腿";
+        for (ImuHealthDetector.Code code : active.imu.inspect(sample)) {
+            AlertKey key = new AlertKey(sample.placement, sample.gatewayDeviceId, code);
+            if (active.reported.contains(key)) continue;
+            String evidence = side + " " + sample.gatewayDeviceId + " 第 " + sample.captureSequence
+                    + " 帧：" + code.evidence + "。";
+            appendEvent(code.name(), "HIGH", code.title, evidence, false, sample.recordedAtMs);
+            active.reported.add(key);
+            if (titles.length() > 0) titles.append("、");
+            titles.append(code.title);
+        }
+        if (titles.length() > 0) warn.accept("IMU 告警：" + side + "传感器" + titles + "，请检查设备。");
         if (active.sampleCount >= MAX_SAMPLES_PER_SESSION) {
             appendEvent("STORAGE_LIMIT", "HIGH", "本地任务已达到样本上限", "单任务最多保存 20000 个样本，系统已停止继续写入。", false, sample.recordedAtMs);
             return finish("STORAGE_LIMIT");
@@ -149,6 +215,29 @@ final class LocalEvidenceStore {
         if (active != null) return summary(active, "ACTIVE", 0L);
         File directory = latestSessionDirectory();
         if (directory == null) return null;
+        return storedSummary(directory);
+    }
+
+    synchronized long totalStorageBytes() throws IOException {
+        return directoryBytes(root);
+    }
+
+    synchronized List<Summary> listSessions() throws Exception {
+        List<Summary> sessions = new ArrayList<>();
+        for (File directory : sessionDirectories()) {
+            sessions.add(storedSummary(directory));
+        }
+        sessions.sort(Comparator.comparingLong((Summary s) -> s.startedAtMs)
+                .thenComparing(s -> s.sessionId).reversed());
+        return sessions;
+    }
+
+    private Summary storedSummary(File directory) throws Exception {
+        long bytes = directoryBytes(directory);
+        if (active != null && active.directory.equals(directory)) {
+            return new Summary(active.id, "ACTIVE", active.sampleCount, active.eventCount,
+                    active.startedAtMs, 0L, bytes);
+        }
         JSONObject manifest = readLatestManifest(directory);
         return new Summary(
                 manifest.getString("id"),
@@ -156,15 +245,63 @@ final class LocalEvidenceStore {
                 countRecords(new File(directory, "samples")),
                 countRecords(new File(directory, "events")),
                 manifest.optLong("startedAtMs", 0L),
-                manifest.optLong("endedAtMs", 0L)
+                manifest.optLong("endedAtMs", 0L), bytes
         );
     }
 
     synchronized File exportLatest() throws Exception {
+        return exportLatestToCache();
+    }
+
+    synchronized File exportLatestToCache() throws Exception {
         File directory = latestSessionDirectory();
         if (directory == null) {
             throw new IllegalStateException("还没有可导出的本地采集任务。");
         }
+        return exportSessionToCache(directory.getName());
+    }
+
+    private File sessionDirectory(String sessionId) throws IOException {
+        if (sessionId == null || !SESSION_ID.matcher(sessionId).matches()) {
+            throw new IllegalArgumentException("本地任务编号无效。");
+        }
+        File directory = new File(root, sessionId);
+        checkPath(root);
+        checkPath(directory);
+        if (!directory.isDirectory()) throw new IllegalStateException("找不到指定的本地任务。");
+        return directory;
+    }
+
+    synchronized void deleteSession(String sessionId) throws Exception {
+        File directory = sessionDirectory(sessionId);
+        if (active != null && active.id.equals(sessionId)) {
+            throw new IllegalStateException("正在采集的任务不能删除，请先结束采集。");
+        }
+        String status = readLatestManifest(directory).optString("status");
+        if ("ACTIVE".equals(status)) {
+            throw new IllegalStateException("正在采集的任务不能删除，请先结束采集。");
+        }
+        if (!"COMPLETED".equals(status)) throw new IllegalStateException("任务状态异常，无法删除。");
+        List<File> files = new ArrayList<>();
+        walk(directory, files);
+        checkPath(exportDirectory);
+        File cached = new File(exportDirectory, sessionId + ".json");
+        if (cached.exists() && !cached.delete()) throw new IOException("无法删除任务导出缓存。");
+        for (File file : files) {
+            if (!file.delete()) throw new IOException("本地任务未能完全删除。");
+        }
+    }
+
+    synchronized File exportSessionToCache(String sessionId) throws Exception {
+        File directory = sessionDirectory(sessionId);
+        try {
+            return exportDirectoryToCache(directory);
+        } catch (Exception e) {
+            throw new IOException("导出本地任务失败，请检查任务文件是否完整及缓存空间是否充足。", e);
+        }
+    }
+
+    private File exportDirectoryToCache(File directory) throws Exception {
         JSONObject manifest = readLatestManifest(directory);
         JSONArray samples = readRecords(new File(directory, "samples"));
         JSONArray events = readRecords(new File(directory, "events"));
@@ -179,11 +316,21 @@ final class LocalEvidenceStore {
         evidence.put("samples", samples);
         evidence.put("events", events);
 
-        File exportDirectory = new File(context.getCacheDir(), "evidence-exports");
+        checkPath(exportDirectory);
         ensureDirectory(exportDirectory);
-        File destination = new File(exportDirectory, manifest.getString("id") + ".json");
-        try (OutputStream output = new FileOutputStream(destination, false)) {
-            output.write(evidence.toString(2).getBytes(StandardCharsets.UTF_8));
+        File destination = new File(exportDirectory, directory.getName() + ".json");
+        File temp = File.createTempFile("export-", ".tmp", exportDirectory);
+        try {
+            try (OutputStream output = new FileOutputStream(temp)) {
+                output.write(evidence.toString(2).getBytes(StandardCharsets.UTF_8));
+            }
+            // Some JVM filesystems cannot replace an existing cache file by rename.
+            if (!temp.renameTo(destination)
+                    && !(destination.isFile() && destination.delete() && temp.renameTo(destination))) {
+                throw new IOException("无法保存任务导出文件。");
+            }
+        } finally {
+            if (temp.exists()) temp.delete();
         }
         return destination;
     }
@@ -202,6 +349,7 @@ final class LocalEvidenceStore {
         );
         active.sampleCount = countRecords(new File(directory, "samples"));
         active.eventCount = countRecords(new File(directory, "events"));
+        active.storageBytes = directoryBytes(directory);
         appendEvent("SESSION_INTERRUPTED", "HIGH", "上次采集未正常结束", "应用退出或系统终止了采集任务，已自动封存现有数据。", false, System.currentTimeMillis());
         finish("APP_INTERRUPTED");
     }
@@ -241,10 +389,12 @@ final class LocalEvidenceStore {
 
     private void writeRecord(File directory, long atMs, String label, JSONObject payload) throws Exception {
         ensureDirectory(directory);
-        File destination = new File(directory, String.format("%019d-%s-%s.payload", atMs, label, UUID.randomUUID()));
-        try (OutputStream output = encrypted(destination).openFileOutput()) {
+        File destination = new File(directory, String.format(Locale.ROOT, "%019d-%s-%s.payload", atMs, label, UUID.randomUUID()));
+        try (OutputStream output = records.write(destination)) {
             output.write(payload.toString().getBytes(StandardCharsets.UTF_8));
         }
+        // Include encryption overhead after close without rescanning on every sample.
+        active.storageBytes += destination.length();
     }
 
     private JSONArray readRecords(File directory) throws Exception {
@@ -261,6 +411,9 @@ final class LocalEvidenceStore {
         JSONObject latest = null;
         for (File file : files) {
             JSONObject candidate = readJson(file);
+            if (!directory.getName().equals(candidate.optString("id"))) {
+                throw new IllegalStateException("任务清单编号与目录不一致。");
+            }
             if (latest == null || isNewerManifest(candidate, latest)) {
                 latest = candidate;
             }
@@ -281,7 +434,7 @@ final class LocalEvidenceStore {
     }
 
     private JSONObject readJson(File file) throws Exception {
-        try (InputStream input = encrypted(file).openFileInput(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+        try (InputStream input = records.read(file); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096];
             int count;
             while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
@@ -289,30 +442,55 @@ final class LocalEvidenceStore {
         }
     }
 
-    private EncryptedFile encrypted(File destination) throws Exception {
-        return new EncryptedFile.Builder(
-                context,
-                destination,
-                masterKey,
-                EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB
-        ).build();
+    private static void checkPath(File file) throws IOException {
+        File absolute = file.getAbsoluteFile();
+        File expected = new File(absolute.getParentFile().getCanonicalFile(), absolute.getName());
+        if (!expected.equals(absolute.getCanonicalFile())) throw new IOException("本地任务路径不安全。");
     }
 
-    private File latestSessionDirectory() {
-        File[] directories = root.listFiles(File::isDirectory);
-        if (directories == null || directories.length == 0) return null;
-        Arrays.sort(directories, Comparator.comparing(File::getName));
-        return active != null ? active.directory : directories[directories.length - 1];
+    static long directoryBytes(File directory) throws IOException {
+        return walk(directory, null);
     }
 
-    private static File[] payloadFiles(File directory, String contains) {
+    // Validate the entire tree before deleting anything, collecting children first.
+    private static long walk(File file, List<File> deletionOrder) throws IOException {
+        checkPath(file);
+        long bytes = 0;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children == null) throw new IOException("无法读取本地任务目录。");
+            for (File child : children) bytes += walk(child, deletionOrder);
+        } else {
+            bytes = file.length();
+        }
+        if (deletionOrder != null) deletionOrder.add(file);
+        return bytes;
+    }
+
+    private File[] sessionDirectories() throws IOException {
+        checkPath(root);
+        File[] directories = root.listFiles(f -> SESSION_ID.matcher(f.getName()).matches() && f.isDirectory());
+        if (directories == null) throw new IOException("无法读取本地任务目录。");
+        for (File directory : directories) checkPath(directory);
+        return directories;
+    }
+
+    private File latestSessionDirectory() throws IOException {
+        if (active != null) return active.directory;
+        File[] directories = sessionDirectories();
+        return Arrays.stream(directories).max(Comparator.comparing(File::getName)).orElse(null);
+    }
+
+    private static File[] payloadFiles(File directory, String contains) throws IOException {
+        checkPath(directory);
         File[] files = directory.listFiles((file, name) -> name.endsWith(".payload") && (contains == null || name.contains(contains)));
-        if (files == null) return new File[0];
+        if (files == null) throw new IOException("无法读取本地任务记录。");
+        for (File file : files) checkPath(file);
         Arrays.sort(files, Comparator.comparing(File::getName));
         return files;
     }
 
-    private static int countRecords(File directory) {
+    private static int countRecords(File directory) throws IOException {
         return payloadFiles(directory, null).length;
     }
 
@@ -328,6 +506,7 @@ final class LocalEvidenceStore {
     }
 
     private static Summary summary(ActiveSession session, String status, long endedAtMs) {
-        return new Summary(session.id, status, session.sampleCount, session.eventCount, session.startedAtMs, endedAtMs);
+        return new Summary(session.id, status, session.sampleCount, session.eventCount,
+                session.startedAtMs, endedAtMs, session.storageBytes);
     }
 }

@@ -28,7 +28,6 @@ import java.util.UUID;
  * file, so a power loss cannot overwrite older queued readings.
  */
 final class EncryptedSampleQueue {
-    private static final int MAX_ITEMS = 50_000;
 
     static final class Item {
         final String key;
@@ -63,7 +62,10 @@ final class EncryptedSampleQueue {
     }
 
     synchronized void append(JSONObject item) throws Exception {
-        if (queuedFiles.size() >= MAX_ITEMS) {
+        if (queuedFiles.size() >= 50_000 && directory.getUsableSpace() < 128L * 1024 * 1024) {
+            throw new IllegalStateException("Offline queue storage reserve reached.");
+        }
+        if (queuedFiles.size() >= UploadBatch.CAPACITY) {
             throw new IllegalStateException("Offline queue limit reached.");
         }
         File destination = new File(
@@ -112,21 +114,7 @@ final class EncryptedSampleQueue {
     }
 
     synchronized List<Item> peekBalancedBatch(int limit) throws Exception {
-        int total = queuedFiles.size();
-        int count = Math.min(Math.max(1, limit), total);
-        if (count == 0) return new ArrayList<>();
-
-        int historicalCount = count == total ? count : Math.max(1, count / 4);
-        int liveCount = count - historicalCount;
-        LinkedHashSet<String> keys = new LinkedHashSet<>();
-        for (String key : queuedFiles.descendingKeySet()) {
-            if (keys.size() >= liveCount) break;
-            keys.add(key);
-        }
-        for (String key : queuedFiles.navigableKeySet()) {
-            if (keys.size() >= count) break;
-            keys.add(key);
-        }
+        LinkedHashSet<String> keys = UploadBatch.select(queuedFiles.navigableKeySet(), limit);
 
         List<Item> result = new ArrayList<>(keys.size());
         for (String key : keys) {

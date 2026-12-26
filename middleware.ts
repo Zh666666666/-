@@ -3,17 +3,18 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { authRoleCookie, resolveAuthRole, type UserRole } from "@/lib/auth";
 import { resolveAuthMode } from "@/lib/env";
-import { localSessionCookie, secretsEqual, verifyLocalSession } from "@/lib/local-auth";
+import { localSessionCookie, verifyLocalSession } from "@/lib/local-auth";
 import {
   gatewayCanAccess,
   hasSameOrigin,
+  isAccountApi,
   isPublicApi,
   requiresSameOrigin,
   roleCanAccessApi,
 } from "@/lib/request-security";
 import { isSupabaseConfigured, supabaseAnonKey, supabaseUrl } from "@/lib/supabase-config";
 
-const protectedPrefixes = ["/family", "/nurse"];
+const protectedPrefixes = ["/family", "/nurse", "/browse"];
 const localProtectedPrefixes = [...protectedPrefixes, "/appointments", "/sensor-live", "/evidence", "/hardware-demo"];
 function redirectTo(request: NextRequest, pathname: string) {
   const target = request.nextUrl.clone();
@@ -43,8 +44,8 @@ async function hasValidGatewayToken(request: NextRequest, pathname: string) {
   if (!gatewayCanAccess(pathname, request.method)) return false;
   const authorization = request.headers.get("authorization") ?? "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-  const expected = process.env["GATEWAY_API_TOKEN"] ?? "";
-  return expected.length >= 24 && secretsEqual(token, expected);
+  // Node handlers verify database credentials, revocation and resource scope.
+  return /^tka_gw_[A-Za-z0-9_-]{43}$/.test(token);
 }
 
 function authorizeCookieApi(request: NextRequest, role: UserRole | null, response = NextResponse.next()) {
@@ -96,6 +97,7 @@ function redirectForMismatchedRole(request: NextRequest, pathname: string, role:
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (pathname === "/help" || pathname === "/legal" || pathname.startsWith("/legal/")) return NextResponse.next();
   const authMode = resolveAuthMode();
 
   if (authMode === "local") {
@@ -110,7 +112,7 @@ export async function middleware(request: NextRequest) {
     }
 
     if (pathname.startsWith("/api/")) {
-      if (isPublicApi(pathname) || authMode === "demo") return NextResponse.next();
+      if (isPublicApi(pathname) || (authMode === "demo" && !isAccountApi(pathname))) return NextResponse.next();
       const role = resolveAuthRole(null, request.cookies.get(authRoleCookie)?.value);
       return authorizeCookieApi(request, role);
     }
@@ -177,6 +179,7 @@ export const config = {
   matcher: [
     "/family/:path*",
     "/nurse/:path*",
+    "/browse/:path*",
     "/appointments/:path*",
     "/sensor-live/:path*",
     "/evidence/:path*",

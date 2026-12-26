@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -47,10 +48,13 @@ final class PlatformGateway {
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final ExecutorService captureWorker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean flushScheduled = new AtomicBoolean(false);
-    private final Map<String, String> platformDeviceIds = new HashMap<>();
-    private final Map<String, String> sessionIds = new HashMap<>();
-    private final Map<SensorPlacement, TimedPitch> latestPitch =
-            Collections.synchronizedMap(new EnumMap<>(SensorPlacement.class));
+    private volatile long unsavedSamples;
+    private final Map<String, String> platformDeviceIds = new ConcurrentHashMap<>();
+    private final Map<String, String> sessionIds = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService previewWorker = Executors.newSingleThreadScheduledExecutor();
+    private volatile PreviewWindow<JSONObject> preview = new PreviewWindow<>();
+    // Generic straps do not establish a known mechanical axis.
+    private volatile MotionWindow motion = new MotionWindow(false);
     private final Map<SensorPlacement, CalibrationBaseline> calibrationBaselines =
             Collections.synchronizedMap(new EnumMap<>(SensorPlacement.class));
     private final Set<Long> completionPendingRevisions = new HashSet<>();
@@ -82,9 +86,13 @@ final class PlatformGateway {
         this.statePreferences = statePreferences;
         restorePendingState();
         worker.scheduleWithFixedDelay(this::retryQueuedSamples, 15, 15, TimeUnit.SECONDS);
+        previewWorker.scheduleWithFixedDelay(this::sendPreview, PreviewWindow.PERIOD_MS,
+                PreviewWindow.PERIOD_MS, TimeUnit.MILLISECONDS);
     }
 
     void start(String baseUrl, String patientId, String bearerToken) {
+        accepting = false;
+        preview = new PreviewWindow<>();
         String normalizedUrl = stripTrailingSlash(baseUrl);
         if (this.baseUrl != null && !this.baseUrl.equals(normalizedUrl)) {
             platformDeviceIds.clear();
@@ -94,8 +102,9 @@ final class PlatformGateway {
         this.patientId = patientId;
         this.bearerToken = bearerToken;
         sessionIds.remove(patientId);
-        latestPitch.clear();
+        resetMotion();
         this.startRequested = true;
+        unsavedSamples = 0;
         this.active = false;
         this.accepting = false;
         listener.onStatus("正在验证网关 Token 与患者 ID；通过后自动上传 " + queue.size() + " 条离线数据…");
@@ -128,7 +137,6 @@ final class PlatformGateway {
                 completionPendingRevisions.add(revisionToComplete);
                 scheduleKnownSessionsForCompletion(revisionToComplete);
                 persistPendingState();
-                latestPitch.clear();
                 listener.onStatus(
                         "训练已停止接收新帧；正在补传结束前已加密保存的 " + queue.size() + " 条数据。"
                 );
@@ -145,7 +153,13 @@ final class PlatformGateway {
         return active && !accepting;
     }
 
+    void resetMotion() {
+        motion = new MotionWindow(false);
+    }
+
     void onPlacementRevisionChanged(long revision) {
+        resetMotion();
+        preview = new PreviewWindow<>();
         long previousRevision = currentPlacementRevision;
         currentPlacementRevision = revision;
         worker.execute(() -> {
@@ -154,7 +168,6 @@ final class PlatformGateway {
                 scheduleKnownSessionsForCompletion(previousRevision);
                 persistPendingState();
             }
-            latestPitch.clear();
             calibrationBaselines.clear();
             listener.onStatus(
                     "佩戴位置版本已更新为 " + revision
@@ -168,6 +181,7 @@ final class PlatformGateway {
         active = false;
         accepting = false;
         captureWorker.shutdown();
+        previewWorker.shutdownNow();
         worker.shutdownNow();
     }
 
@@ -176,9 +190,10 @@ final class PlatformGateway {
             return;
         }
         String targetPatientId = patientId;
+        MotionWindow window = motion;
+        PreviewWindow<JSONObject> lane = preview;
         captureWorker.execute(() -> {
             try {
-                latestPitch.put(sample.placement, new TimedPitch(sample.recordedAtMs, sample.pitch));
                 if (sample.softwareZero.calibrated) {
                     calibrationBaselines.put(
                             sample.placement,
@@ -189,17 +204,10 @@ final class PlatformGateway {
                 JSONObject payload = sample.toUploadJson();
                 payload.put("patientId", targetPatientId);
                 payload.put("source", "HARDWARE");
-                TimedPitch thigh = latestPitch.get(SensorPlacement.THIGH);
-                TimedPitch shank = latestPitch.get(SensorPlacement.SHANK);
-                KneeAngleCalculator.Result angle = null;
-                if (thigh != null && shank != null) {
-                    angle = KneeAngleCalculator.calculate(
-                            thigh.recordedAtMs,
-                            thigh.pitch,
-                            shank.recordedAtMs,
-                            shank.pitch
-                    );
-                }
+                KneeAngleCalculator.Result angle = window.accept(
+                        sample.placement == SensorPlacement.THIGH, sample.gatewayDeviceId,
+                        sample.placementRevision, sample.recordedAtMs, sample.pitch,
+                        sample.rawRoll, sample.rawPitch, sample.rawYaw);
                 if (angle == null) {
                     angle = KneeAngleCalculator.provisionalFromSingle(sample.pitch);
                 }
@@ -216,9 +224,15 @@ final class PlatformGateway {
                     }
                 }
                 queue.append(payload);
+                if (sample.placement == SensorPlacement.THIGH || sample.placement == SensorPlacement.SHANK) {
+                    lane.offer(sample.placement == SensorPlacement.THIGH ? 0 : 1, sample.recordedAtMs, payload);
+                }
                 requestFlush(queue.size() >= 24 ? 0L : 120L);
             } catch (Exception error) {
-                listener.onError("Could not save a sensor reading locally.", error);
+                long missing = ++unsavedSamples;
+                if (missing == 1 || missing % 500 == 0) {
+                    listener.onError("本次有 " + missing + " 条样本未进入上传队列，记录不完整。请检查网络和手机空间。", error);
+                }
             }
         });
     }
@@ -270,6 +284,37 @@ final class PlatformGateway {
         }
     }
 
+    private void sendPreview() {
+        if (!active || !accepting) return;
+        PreviewWindow<JSONObject> lane = preview;
+        String target = baseUrl;
+        String token = bearerToken;
+        String patient = patientId;
+        try {
+            JSONArray frames = new JSONArray();
+            for (JSONObject frame : lane.take(System.currentTimeMillis())) {
+                long revision = frame.getLong("placementRevision");
+                if (!patient.equals(frame.getString("patientId")) || revision != currentPlacementRevision) continue;
+                String device = cachedPlatformDeviceId(patient, frame.getString("gatewayDeviceId"),
+                        frame.getString("placement"), revision);
+                String session = sessionIds.get(patient + "\u0000" + revision);
+                // Provisioning and session lifecycle remain exclusively on the archive worker.
+                if (session == null || device == null) continue;
+                frame.put("deviceId", device);
+                frame.put("sessionId", session);
+                frame.remove("gatewayDeviceId");
+                frames.put(frame);
+            }
+            if (frames.length() == 0 || lane != preview || !accepting || !active) return;
+            HttpURLConnection connection = open(target, token, "/api/sensor-samples/batch");
+            connection.setConnectTimeout(1500);
+            connection.setReadTimeout(1800);
+            post(connection, "/api/sensor-samples/batch", new JSONObject().put("samples", frames));
+        } catch (Exception ignored) {
+            // Latest-only: the encrypted original still requires an independently verified receipt.
+        }
+    }
+
     private void flushOnWorker() {
         flushScheduled.set(false);
         if (!active) {
@@ -278,7 +323,7 @@ final class PlatformGateway {
         int uploaded = 0;
         int isolated = 0;
         try {
-            List<EncryptedSampleQueue.Item> queuedItems = queue.peekBalancedBatch(100);
+            List<EncryptedSampleQueue.Item> queuedItems = queue.peekBalancedBatch(UploadBatch.LIMIT);
             if (!queuedItems.isEmpty()) {
                 JSONArray payloads = new JSONArray();
                 for (EncryptedSampleQueue.Item queuedItem : queuedItems) {
@@ -365,7 +410,9 @@ final class PlatformGateway {
             }
             if (remaining == 0 && !accepting && completionPendingRevisions.isEmpty()) {
                 active = false;
-                listener.onStatus("训练已结束，结束前样本已全部同步，平台会话已可靠关闭。");
+                listener.onStatus(unsavedSamples > 0
+                        ? "训练已结束，记录不完整：" + unsavedSamples + " 条样本未进入上传队列。"
+                        : "训练已结束，上传队列已处理完毕。");
                 listener.onDrainComplete();
             }
         } catch (Exception error) {
@@ -508,6 +555,7 @@ final class PlatformGateway {
             CalibrationBaseline shank
     ) throws Exception {
         JSONObject baseline = new JSONObject();
+        baseline.put("angleVersion", SensorSample.ANGLE_VERSION);
         baseline.put("thigh", thigh.toJson());
         baseline.put("shank", shank.toJson());
 
@@ -589,6 +637,12 @@ final class PlatformGateway {
                                 + entry.getValue().optLong("placementRevision") + "。"
                 );
             } catch (Exception error) {
+                if (error instanceof HttpStatusException && ((HttpStatusException) error).status == 409) {
+                    pendingCalibrationPayloads.remove(entry.getKey());
+                    persistPendingState();
+                    listener.onStatus("校准与训练或佩戴位置不匹配，已停止重试该校准。请核对设备并重新归零。");
+                    continue;
+                }
                 listener.onStatus(
                         "软件零点已保存在手机，但平台校准登记待重试：" + summarize(error)
                 );
@@ -692,9 +746,13 @@ final class PlatformGateway {
                 .apply();
     }
 
-    private static String calibrationKeyFromPayload(JSONObject payload) throws Exception {
+    static String calibrationKeyFromPayload(JSONObject payload) throws Exception {
         JSONObject baseline = payload.getJSONObject("baseline");
         return payload.getString("patientId") + "\u0000"
+                + payload.getString("sessionId") + "\u0000"
+                + baseline.optString("angleVersion") + "\u0000"
+                + baseline.getJSONObject("thigh").optString("zeroGeneration") + "\u0000"
+                + baseline.getJSONObject("shank").optString("zeroGeneration") + "\u0000"
                 + payload.getLong("placementRevision") + "\u0000"
                 + baseline.getJSONObject("thigh").getJSONObject("offset").toString()
                 + "\u0000"
@@ -702,7 +760,10 @@ final class PlatformGateway {
     }
 
     private JSONObject postJson(String path, JSONObject body) throws Exception {
-        HttpURLConnection connection = open(path);
+        return post(open(path), path, body);
+    }
+
+    private JSONObject post(HttpURLConnection connection, String path, JSONObject body) throws Exception {
         try {
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
@@ -816,16 +877,6 @@ final class PlatformGateway {
         }
     }
 
-    private static final class TimedPitch {
-        final long recordedAtMs;
-        final double pitch;
-
-        TimedPitch(long recordedAtMs, double pitch) {
-            this.recordedAtMs = recordedAtMs;
-            this.pitch = pitch;
-        }
-    }
-
     private static String urlPath(String value) throws Exception {
         return URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20");
     }
@@ -839,6 +890,7 @@ final class PlatformGateway {
         final double zeroRoll;
         final double zeroPitch;
         final double zeroYaw;
+        private String generation = "legacy";
 
         CalibrationBaseline(
                 String gatewayDeviceId,
@@ -861,7 +913,7 @@ final class PlatformGateway {
         }
 
         static CalibrationBaseline fromSample(SensorSample sample) {
-            return new CalibrationBaseline(
+            CalibrationBaseline baseline = new CalibrationBaseline(
                     sample.gatewayDeviceId,
                     sample.placementRevision,
                     sample.softwareZero.roll,
@@ -871,6 +923,8 @@ final class PlatformGateway {
                     sample.softwareZero.pitch,
                     sample.softwareZero.yaw
             );
+            baseline.generation = sample.softwareZero.generation;
+            return baseline;
         }
 
         JSONObject toJson() throws Exception {
@@ -884,6 +938,7 @@ final class PlatformGateway {
             offset.put("yaw", zeroYaw);
             JSONObject value = new JSONObject();
             value.put("gatewayDeviceId", gatewayDeviceId);
+            value.put("zeroGeneration", generation);
             value.put("raw", raw);
             value.put("offset", offset);
             return value;

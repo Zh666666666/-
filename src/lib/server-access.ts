@@ -12,11 +12,12 @@ function defaultLocalUserId(role: "family" | "nurse") {
   return role === "family" ? "local-family" : "local-nurse";
 }
 
-export async function getDataAccessContext(): Promise<DataAccessContext | null> {
+export async function getDataAccessContext({ requireDemoLogin = false } = {}): Promise<DataAccessContext | null> {
   const store = await cookies();
 
   if (isDemoMode()) {
     const cookieRole = store.get(authRoleCookie)?.value;
+    if (requireDemoLogin && !isUserRole(cookieRole)) return null;
     const role = isUserRole(cookieRole) ? cookieRole : "family";
     return { role, userId: `demo-${role}`, patientId: null, managedPatientIds: [], unrestricted: true };
   }
@@ -79,7 +80,9 @@ export async function getDataAccessContext(): Promise<DataAccessContext | null> 
 }
 
 export async function requestCanAccessPatient(request: Request, patientId: string, allowGateway = false) {
-  if (allowGateway && !gatewayUnauthorizedResponse(request)) return true;
+  if (allowGateway && request.headers.has("authorization")) {
+    return !await gatewayUnauthorizedResponse(request, patientId);
+  }
   const access = await getDataAccessContext();
   return access ? canAccessPatient(access, patientId) : false;
 }

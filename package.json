@@ -3,11 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "overrides": {
+    "fast-uri": "3.1.9",
+    "@prisma/config": {
+      "effect": "3.22.6"
+    },
+    "mysql2": "3.27.0",
+    "es-toolkit": "1.53.1",
     "deepmerge-ts": "8.0.2",
-    "js-yaml": "4.3.1",
+    "js-yaml": "4.3.2",
     "nanoid": "3.3.18",
     "postcss": "8.5.25",
-    "sharp": "0.35.0"
+    "sharp": "0.35.6"
   },
   "scripts": {
     "dev": "next dev --turbopack",
@@ -15,10 +21,22 @@
     "start": "next start",
     "lint": "eslint",
     "check:status": "node scripts/check-project-status.mjs",
-    "test:runtime": "node --import tsx --test src/lib/access-control.test.ts src/lib/patient-record.test.ts src/lib/ai-evidence.test.ts src/lib/api-errors.test.ts src/lib/auth.test.ts src/lib/env.test.ts src/lib/evidence-package.test.ts src/lib/gateway-auth.test.ts src/lib/local-auth.test.ts src/lib/patient-access.test.ts src/lib/rate-limit.test.ts src/lib/registration-auth.test.ts src/lib/rehab-metrics.test.ts src/lib/request-limits.test.ts src/lib/request-security.test.ts src/lib/sensor-ingestion.test.ts src/lib/sensor-ingestion.integration.test.ts",
+    "test:runtime": "node --import tsx --test src/lib/site-metadata.test.ts src/lib/dashboard-alerts.test.ts src/lib/access-control.test.ts src/lib/patient-record.test.ts src/lib/ai-evidence.test.ts src/lib/api-errors.test.ts src/lib/auth.test.ts src/lib/env.test.ts src/lib/evidence-package.test.ts src/lib/evidence-diagnostics.test.ts src/lib/gateway-auth.test.ts src/lib/local-auth.test.ts src/lib/patient-access.test.ts src/lib/rate-limit.test.ts src/lib/registration-auth.test.ts src/lib/imu-health.test.ts src/lib/rehab-metrics.test.ts src/lib/request-limits.test.ts src/lib/request-security.test.ts src/lib/sensor-ingestion.test.ts src/lib/sensor-ingestion.integration.test.ts",
     "gateway:test": "node --import tsx --test hardware-gateway/protocol/wit-standard.test.ts hardware-gateway/offline-queue.test.ts hardware-gateway/ble-sdk-adapter.test.ts hardware-gateway/gateway.test.ts hardware-gateway/sample-provenance.test.ts",
-    "api:test": "node --import tsx --test src/app/api/gateway/ready/route.test.ts src/app/api/hardware-simulator/route.test.ts src/app/api/knee-records/route.test.ts src/app/api/sensor-samples/route.test.ts src/app/api/sensor-samples/batch/route.test.ts",
-    "test": "npm run test:runtime && npm run gateway:test && npm run api:test",
+    "api:test": "node --import tsx --test src/app/api/alerts/handle.test.ts src/app/api/account/route.test.ts src/app/api/appointments/route.test.ts src/app/api/gateway/ready/route.test.ts src/app/api/gateway/scoped-auth.test.ts src/app/api/patient-access/route.test.ts src/app/api/hardware-simulator/route.test.ts src/app/api/knee-records/route.test.ts src/app/api/sensor-samples/route.test.ts src/app/api/sensor-samples/batch/route.test.ts",
+    "test:ops": "node --test deploy/tests/health-monitor.test.mjs supabase/security.test.mjs",
+    "test:live": "node --import tsx --test src/lib/sensor-live-broker.test.ts",
+    "simulate:hinge": "node --import tsx --test scripts/bt50-auto.test.ts && node --import tsx scripts/simulate-bt50.ts --shadow-only",
+    "simulate:network": "node --import tsx scripts/simulate-network.ts",
+    "simulate:wear": "node --import tsx scripts/simulate-wear.ts",
+    "simulate:align": "node --import tsx --test scripts/bt50-align.test.ts",
+    "simulate:timing": "node --import tsx --test scripts/bt50-timing.test.ts scripts/bt50-parity.test.ts scripts/bt50-lag.test.ts scripts/bt50-offset-change.test.ts",
+    "simulate:bt50": "node --import tsx scripts/simulate-bt50.ts",
+    "simulate:pose": "node --import tsx scripts/simulate-pose.ts",
+    "simulate:rehab": "node --import tsx --test scripts/live-window-boundary.test.ts scripts/pose-consistency-stress.test.ts scripts/analyze-evidence-package.test.ts && node --import tsx scripts/simulate-rehab.ts && npm run simulate:pose",
+    "simulate:reports": "node --import tsx --test scripts/dashboard-reports.test.ts",
+    "simulate:patients": "node --import tsx --test scripts/simulate-patients.ts",
+    "test": "npm run test:runtime && npm run gateway:test && npm run api:test && npm run test:live && npm run simulate:rehab && npm run simulate:patients && npm run simulate:reports",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
@@ -27,6 +45,8 @@
     "db:studio": "prisma studio"
   },
   "dependencies": {
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/inter": "^5.3.2",
     "@prisma/adapter-pg": "^7.9.1",
     "@prisma/client": "^7.9.1",
     "@radix-ui/react-dialog": "^1.1.15",
@@ -42,7 +62,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "lucide-react": "^1.11.0",
-    "next": "^15.5.22",
+    "next": "^15.5.25",
     "pg": "^8.20.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
@@ -52,6 +72,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.4.3",
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
@@ -60,7 +81,7 @@
     "@types/react-dom": "^19",
     "@types/three": "^0.185.1",
     "eslint": "^9",
-    "eslint-config-next": "^15.5.22",
+    "eslint-config-next": "^15.5.25",
     "prisma": "^7.9.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.0",

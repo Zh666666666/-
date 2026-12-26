@@ -70,6 +70,9 @@ public final class PlatformGatewayTest {
         );
 
         assertEquals("GOOD", payload.getString("quality"));
+        String first = PlatformGateway.calibrationKeyFromPayload(payload);
+        payload.put("sessionId", "session-2");
+        org.junit.Assert.assertNotEquals(first, PlatformGateway.calibrationKeyFromPayload(payload));
         assertEquals(23L, payload.getLong("placementRevision"));
         assertEquals(
                 20.0,

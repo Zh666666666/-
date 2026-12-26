@@ -1,3 +1,19 @@
+import type { RehabMetrics } from "./rehab-metrics";
+
+export function matchesAnalysisSession(
+  result: { patientId: string; sessionId?: string | null } | null,
+  patientId: string | null,
+  sessionId?: string,
+) {
+  return Boolean(sessionId && result?.patientId === patientId && result.sessionId === sessionId);
+}
+
+export function canAnalyzeSession(status: string, metrics: RehabMetrics) {
+  return (status === "ACTIVE" || status === "COMPLETED") && metrics.clinicalEligible
+    && metrics.provenance === "HARDWARE" && metrics.dataQuality.calibrationStatus === "GOOD"
+    && metrics.dataQuality.measurementStatus === "READY";
+}
+
 type ProviderSample = {
   recordedAt: string;
   placement: string;
@@ -19,7 +35,7 @@ type ProviderEvidenceInput = {
   sessionStatus: string;
   sessionStartedAt: Date;
   sessionEndedAt: Date | null;
-  metrics: unknown;
+  metrics: RehabMetrics;
   samples: ProviderSample[];
 };
 
@@ -40,7 +56,15 @@ export function buildAiProviderEvidence(input: ProviderEvidenceInput) {
       status: input.sessionStatus,
       durationSeconds,
     },
-    metrics: input.metrics,
+    metrics: {
+      dataQuality: input.metrics.dataQuality,
+      rom: input.metrics.rom,
+      training: input.metrics.training,
+      trend: input.metrics.trend,
+      risk: input.metrics.risk,
+      warnings: input.metrics.warnings,
+      safetyBoundary: input.metrics.safetyBoundary,
+    },
     rawEvidence: input.samples.map((sample) => ({
       offsetSeconds: Math.max(0, (new Date(sample.recordedAt).getTime() - startedAtMs) / 1000),
       placement: sample.placement,

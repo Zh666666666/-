@@ -1,3 +1,7 @@
+import { imuDiagnostics } from "./imu-health";
+import { measurementIssue } from "./measurement-version";
+import { poseIssue } from "./pose-consistency";
+import { callbackDrift } from "./callback-drift";
 import type { KneeDataPoint, SensorSampleItem } from "@/lib/rehab";
 
 export type MetricRiskLevel = "INSUFFICIENT_DATA" | "STABLE" | "WATCH" | "HIGH";
@@ -66,10 +70,12 @@ export type RehabMetrics = {
 };
 
 type MetricInput = {
+  patientId?: string;
   samples: SensorSampleItem[];
   clinicalRecords: KneeDataPoint[];
   targetFlexion?: number | null;
   calibration?: {
+    baseline?: unknown;
     quality: "PENDING" | "GOOD" | "FAIR" | "POOR";
     thighDeviceId: string | null;
     shankDeviceId: string | null;
@@ -85,6 +91,8 @@ type SynchronizedPair = {
   thighDeviceId: string | null;
   shankDeviceId: string | null;
   representative: SensorSampleItem;
+  thigh: SensorSampleItem;
+  shank: SensorSampleItem;
 };
 
 const round = (value: number, digits = 1) => {
@@ -115,6 +123,19 @@ function vectorMagnitude(x: number | null, y: number | null, z: number | null) {
   return Math.sqrt(x ** 2 + y ** 2 + z ** 2);
 }
 
+export function sessionFlexionReview(metrics: RehabMetrics) {
+  const peak = metrics.rom.peakFlexion;
+  const threshold = Math.min(78, metrics.rom.targetFlexion);
+  if (!metrics.clinicalEligible || metrics.dataQuality.calibrationStatus !== "GOOD"
+    || peak === null || peak >= threshold || !metrics.training.repetitions) return null;
+  return {
+    type: "ROM_LOW" as const, severity: "MEDIUM" as const,
+    title: "本次训练的弯曲幅度需复核",
+    message: `本次完整训练的屈曲角 P95 为 ${peak}°，低于系统复核线 ${threshold}°。请核对佩戴和训练情况。`,
+    metric: "sessionPeakFlexion", value: peak, threshold,
+  };
+}
+
 function movingMedian(values: number[]) {
   return values.map((_, index) => {
     const window = values.slice(Math.max(0, index - 1), Math.min(values.length, index + 2));
@@ -122,7 +143,8 @@ function movingMedian(values: number[]) {
   });
 }
 
-function buildSynchronizedPairs(samples: SensorSampleItem[]) {
+// Low-level pairing only. Input must be ordered and deduplicated; not a quality gate.
+export function buildSynchronizedPairs(samples: SensorSampleItem[]) {
   const eligible = samples.filter((sample) => (
     sample.source === "HARDWARE"
     && sample.clinicalEligible
@@ -134,39 +156,50 @@ function buildSynchronizedPairs(samples: SensorSampleItem[]) {
   ));
   const thighs = eligible.filter((sample) => sample.placement === "THIGH");
   const shanks = eligible.filter((sample) => sample.placement === "SHANK");
-  const usedShanks = new Set<number>();
   const pairs: SynchronizedPair[] = [];
-
-  for (const thigh of thighs) {
-    const thighAt = new Date(thigh.recordedAt).getTime();
-    let bestIndex = -1;
-    let bestGap = Number.POSITIVE_INFINITY;
-
-    shanks.forEach((shank, index) => {
-      if (usedShanks.has(index)) return;
-      if (thigh.sessionId && shank.sessionId && thigh.sessionId !== shank.sessionId) return;
-      const gap = Math.abs(new Date(shank.recordedAt).getTime() - thighAt);
-      if (gap < bestGap) {
-        bestGap = gap;
-        bestIndex = index;
-      }
-    });
-
-    if (bestIndex < 0 || bestGap > 200) continue;
-    const shank = shanks[bestIndex];
-    usedShanks.add(bestIndex);
+  let i = 0, j = 0;
+  // Mutual nearest neighbours, ordered and one-to-one. A faster stream must
+  // not reserve the next slow sample while a closer reading is still ahead.
+  while (i < thighs.length && j < shanks.length) {
+    const thigh = thighs[i], shank = shanks[j];
+    const thighAt = Date.parse(thigh.recordedAt);
+    const shankAt = Date.parse(shank.recordedAt);
+    const bestGap = Math.abs(thighAt - shankAt);
+    if (thighAt < shankAt && i + 1 < thighs.length
+      && Math.abs(Date.parse(thighs[i + 1].recordedAt) - shankAt) < bestGap) {
+      i++;
+      continue;
+    }
+    if (shankAt < thighAt && j + 1 < shanks.length
+      && Math.abs(Date.parse(shanks[j + 1].recordedAt) - thighAt) < bestGap) {
+      j++;
+      continue;
+    }
+    if (bestGap > 200 || !thigh.deviceId || !shank.deviceId || thigh.deviceId === shank.deviceId
+      || thigh.patientId !== shank.patientId || thigh.sessionId !== shank.sessionId
+      || thigh.placementRevision !== shank.placementRevision) {
+      if (thighAt <= shankAt) i++;
+      else j++;
+      continue;
+    }
+    i++;
+    j++;
+    // The gateway recomputes on each arrival. The earlier estimate can still use the previous peer frame.
+    const representative = shankAt >= thighAt ? shank : thigh;
     pairs.push({
-      at: Math.max(thighAt, new Date(shank.recordedAt).getTime()),
+      at: Math.max(thighAt, shankAt),
       gapMs: bestGap,
-      flexionAngle: ((thigh.flexionAngle as number) + (shank.flexionAngle as number)) / 2,
+      flexionAngle: representative.flexionAngle as number,
       confidence: Math.min(thigh.confidence as number, shank.confidence as number),
       thighDeviceId: thigh.deviceId,
       shankDeviceId: shank.deviceId,
-      representative: new Date(shank.recordedAt).getTime() >= thighAt ? shank : thigh,
+      representative,
+      thigh,
+      shank,
     });
   }
 
-  return pairs.sort((a, b) => a.at - b.at);
+  return pairs;
 }
 
 function samplingRegularity(pairs: SynchronizedPair[]) {
@@ -201,50 +234,71 @@ function resolveCalibrationStatus(
   if (!calibration.thighDeviceId || !calibration.shankDeviceId) return "MISMATCHED";
   const thighIds = new Set(pairs.map((pair) => pair.thighDeviceId).filter(Boolean));
   const shankIds = new Set(pairs.map((pair) => pair.shankDeviceId).filter(Boolean));
-  if (!thighIds.has(calibration.thighDeviceId) || !shankIds.has(calibration.shankDeviceId)) return "MISMATCHED";
+  if (thighIds.size !== 1 || shankIds.size !== 1 || !thighIds.has(calibration.thighDeviceId) || !shankIds.has(calibration.shankDeviceId)) return "MISMATCHED";
   return "GOOD";
 }
 
 function countRepetitions(angles: number[]) {
-  if (angles.length < 5) return 0;
+  const returns: number[] = [];
+  if (angles.length < 5) return { repetitions: 0, returns };
   const smoothed = movingMedian(angles);
   const low = quantile(smoothed, 0.1) ?? 0;
   const high = quantile(smoothed, 0.9) ?? low;
   const amplitude = high - low;
-  if (amplitude < 15) return 0;
+  if (amplitude < 15) return { repetitions: 0, returns };
 
   const peakThreshold = low + Math.max(15, amplitude * 0.6);
   const returnThreshold = low + Math.max(8, amplitude * 0.3);
-  let armed = true;
+  let phase: "start" | "bend" | "return" = "start";
   let repetitions = 0;
+  let valley = Infinity;
 
   for (const angle of smoothed) {
-    if (armed && angle >= peakThreshold) {
+    if (phase === "start" && angle <= returnThreshold) phase = "bend";
+    else if (phase === "bend" && angle >= peakThreshold) {
+      // Only compare troughs bracketed by peaks, never a partial start or a final hold.
+      if (repetitions) returns.push(valley);
+      phase = "return";
+    } else if (phase === "bend") valley = Math.min(valley, angle);
+    else if (phase === "return" && angle <= returnThreshold) {
       repetitions += 1;
-      armed = false;
-    } else if (!armed && angle <= returnThreshold) {
-      armed = true;
+      valley = angle;
+      phase = "bend";
     }
   }
 
-  return repetitions;
+  return { repetitions, returns };
 }
 
-function calculateActiveDuration(samples: SensorSampleItem[]) {
-  if (samples.length < 2) return 0;
+function changingReturns(returns: number[]) {
+  return returns.some((value, i) => {
+    if (i < 2) return false;
+    const first = returns[i - 2], middle = returns[i - 1];
+    return Math.abs(value - first) > 6 && (middle - first) * (value - middle) > 0;
+  });
+}
+
+function calculateActiveDuration(segment: SynchronizedPair[]) {
+  if (segment.length < 2) return 0;
+  // Whole-leg rotation can have high gyro readings with no change in knee angle.
+  const raw = segment.map(pair => pair.flexionAngle);
+  const angles = movingMedian(raw);
+  // A three-point median flattens genuine turnarounds on sparse streams.
+  // Restore a peak/valley only when both flanks continue over two intervals.
+  for (let i = 2; i + 2 < raw.length; i++) {
+    const before = raw[i] - raw[i - 1];
+    const after = raw[i + 1] - raw[i];
+    if (before * after < 0 && before * (raw[i - 1] - raw[i - 2]) > 0
+      && after * (raw[i + 2] - raw[i + 1]) > 0) angles[i] = raw[i];
+  }
   let activeMs = 0;
-
-  for (let index = 1; index < samples.length; index += 1) {
-    const previous = samples[index - 1];
-    const current = samples[index];
-    const deltaMs = new Date(current.recordedAt).getTime() - new Date(previous.recordedAt).getTime();
-    if (deltaMs <= 0 || deltaMs > 2_000) continue;
-
-    const angleMotion = typeof previous.flexionAngle === "number" && typeof current.flexionAngle === "number"
-      ? Math.abs(current.flexionAngle - previous.flexionAngle)
-      : 0;
-    const gyro = vectorMagnitude(current.gx, current.gy, current.gz) ?? 0;
-    if (angleMotion >= 2 || gyro >= 10) activeMs += deltaMs;
+  let start = 0;
+  for (let end = 1; end < segment.length; end++) {
+    const ms = segment[end].at - segment[start].at;
+    if (ms < 100) continue;
+    const speed = Math.abs(angles[end] - angles[start]) * 1000 / ms;
+    if (ms <= 2000 && speed >= 10 && speed <= 300) activeMs += ms;
+    start = end;
   }
 
   return activeMs / 1000;
@@ -252,8 +306,9 @@ function calculateActiveDuration(samples: SensorSampleItem[]) {
 
 function detectPossibleFallImpact(samples: SensorSampleItem[]) {
   const hardware = samples
-    .filter((sample) => sample.source === "HARDWARE")
+    .filter((sample) => sample.source === "HARDWARE" && sample.deviceId && sample.sessionId)
     .map((sample) => ({
+      stream: JSON.stringify([sample.patientId, sample.sessionId, sample.deviceId, sample.placement, sample.placementRevision]),
       at: new Date(sample.recordedAt).getTime(),
       placement: sample.placement,
       acceleration: vectorMagnitude(sample.ax, sample.ay, sample.az),
@@ -263,20 +318,20 @@ function detectPossibleFallImpact(samples: SensorSampleItem[]) {
     .sort((a, b) => a.at - b.at);
 
   for (let start = 0; start < hardware.length; start += 1) {
-    const window = hardware.filter((sample) => (
-      sample.placement === hardware[start].placement
-      && sample.at >= hardware[start].at
-      && sample.at - hardware[start].at <= 1_200
-    ));
+    if ((hardware[start].acceleration as number) >= 0.8) continue;
+    const window: typeof hardware = [];
+    for (let i = start; i < hardware.length && hardware[i].at - hardware[start].at <= 1200; i++) {
+      if (hardware[i].stream === hardware[start].stream) window.push(hardware[i]);
+    }
     if (window.length < 3) continue;
     const lowIndex = window.findIndex((sample) => (sample.acceleration as number) < 0.8);
     if (lowIndex < 0) continue;
-    const impactIndex = window.findIndex((sample, index) => (
-      index > lowIndex && (sample.acceleration as number) >= 3
+    const impactIndex = window.findIndex((sample) => (
+      sample.at > window[lowIndex].at && (sample.acceleration as number) >= 3
     ));
     if (impactIndex < 0) continue;
     const rotationIndex = window.findIndex((sample, index) => (
-      index >= impactIndex && (sample.angularVelocity as number) >= 500
+      (index === impactIndex || sample.at > window[impactIndex].at) && (sample.angularVelocity as number) >= 500
     ));
     if (rotationIndex < 0) continue;
 
@@ -302,25 +357,77 @@ function resolveProvenance(samples: SensorSampleItem[]): RehabMetrics["provenanc
   return sources.has("HARDWARE") ? "HARDWARE" : sources.has("DEMO") ? "DEMO" : "MIXED";
 }
 
-export function calculateRehabMetrics({
+function orderedSamples(samples: SensorSampleItem[]) {
+  const seen = new Set<string>();
+  return samples.filter(s => {
+    const key = s.gatewaySampleId || s.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt));
+}
+
+export function evidencePairs(samples: SensorSampleItem[]) {
+  if (measurementIssue(samples)) return [];
+  const ordered = orderedSamples(samples);
+  if (imuDiagnostics(ordered).length || callbackDrift(ordered)) return [];
+  const pairs = buildSynchronizedPairs(ordered);
+  if (poseIssue(pairs)) return [];
+  const count = Math.min(40, pairs.length);
+  return Array.from({ length: count }, (_, i) => {
+    const index = count === 1 ? 0 : Math.round(i * (pairs.length - 1) / (count - 1));
+    return [pairs[index].thigh, pairs[index].shank];
+  }).flat();
+}
+
+// Keep the longest (32 s) drift window plus a margin at 50 Hz. The response
+// still contains only the requested preview frames, not this analysis buffer.
+export const liveSamplesPerSide = 1800;
+
+export function calculateLiveWindow(input: MetricInput, status?: string) {
+  const newest = input.samples.reduce((t, s) => Math.max(t, Date.parse(s.recordedAt)), 0);
+  const samples = input.samples.filter(s => !(Date.parse(s.recordedAt) < newest - 36_000));
+  const { metrics, synchronizedPairs } = evaluate({ ...input, samples });
+  const clinicalRecords: { recordedAt: string; flexionAngle: number; source: "HARDWARE" }[] = [];
+  if (status !== "ABORTED" && metrics.clinicalEligible && metrics.dataQuality.calibrationStatus === "GOOD") {
+    // Use complete clock-aligned bins, so polling does not move the boundaries.
+    const start = synchronizedPairs[0].at;
+    const end = synchronizedPairs.at(-1)!.at;
+    for (let t = Math.ceil(start / 10000) * 10000; t + 10000 <= end; t += 10000) {
+      const bin = synchronizedPairs.filter(p => p.at >= t && p.at < t + 10000);
+      if (!bin.length || bin[0].at - t > 250 || t + 10000 - bin.at(-1)!.at > 250
+        || bin.some((p,i) => i > 0 && p.at - bin[i-1].at > 250)) continue;
+      const peak = quantile(bin.map(p => p.flexionAngle), 0.95);
+      if (peak !== null) clinicalRecords.push({
+        recordedAt: new Date(t + 10000).toISOString(), flexionAngle: round(peak), source: "HARDWARE",
+      });
+    }
+  }
+  return { metrics, clinicalRecords };
+}
+
+export function calculateRehabMetrics(input: MetricInput): RehabMetrics {
+  return evaluate(input).metrics;
+}
+
+function evaluate({
+  patientId,
   samples,
   clinicalRecords,
   targetFlexion = 110,
   calibration = null,
   now = new Date(),
-}: MetricInput): RehabMetrics {
+}: MetricInput) {
   const target = clamp(targetFlexion ?? 110, 60, 150);
-  const ordered = [...samples].sort((a, b) => (
-    new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime()
-  ));
+  const owners = new Set(samples.map(s => s.patientId));
+  const owner = patientId ?? (owners.size === 1 ? samples[0].patientId : null);
+  const ordered = orderedSamples(samples);
   const candidateAngles = ordered.filter((sample) => typeof sample.flexionAngle === "number");
-  const synchronizedPairs = buildSynchronizedPairs(ordered);
-  const pairedSamples = synchronizedPairs.map((pair) => ({
-    ...pair.representative,
-    recordedAt: new Date(pair.at).toISOString(),
-    flexionAngle: pair.flexionAngle,
-    confidence: pair.confidence,
-  }));
+  const issue = measurementIssue(samples, calibration ? calibration.baseline ?? null : undefined);
+  const synchronizedPairs = issue ? [] : buildSynchronizedPairs(ordered);
+  const imuIssues = imuDiagnostics(ordered);
+  const poseProblem = poseIssue(synchronizedPairs);
+  const drifting = !issue && callbackDrift(ordered);
   const confidences = synchronizedPairs.map((pair) => pair.confidence);
   const latestTimestamp = ordered.at(-1)?.recordedAt;
   const freshnessSeconds = latestTimestamp
@@ -336,8 +443,40 @@ export function calculateRehabMetrics({
   const plausibility = motionPlausibility(synchronizedPairs);
   const pairGapP95Ms = quantile(synchronizedPairs.map((pair) => pair.gapMs), 0.95);
   const calibrationStatus = resolveCalibrationStatus(calibration, synchronizedPairs);
-  const repetitionsBeforeGate = countRepetitions(synchronizedPairs.map((pair) => pair.flexionAngle));
-  const reasonCodes: string[] = [];
+  let repetitionsBeforeGate = 0;
+  let returnShift = false;
+  let activeSeconds = 0;
+  let segment: SynchronizedPair[] = [];
+  function finishSegment() {
+    const cycle = countRepetitions(segment.map(pair => pair.flexionAngle));
+    repetitionsBeforeGate += cycle.repetitions;
+    if (segment[0]?.thigh.angleVersion && changingReturns(cycle.returns)) returnShift = true;
+    activeSeconds += calculateActiveDuration(segment);
+    segment = [];
+  }
+  for (const [i, pair] of synchronizedPairs.entries()) {
+    const prev = synchronizedPairs[i - 1];
+    const maxGap = pair.thigh.angleVersion ? 250 : 2000;
+    if (prev && (pair.at - prev.at > maxGap || pair.thighDeviceId !== prev.thighDeviceId
+      || pair.shankDeviceId !== prev.shankDeviceId || pair.representative.patientId !== prev.representative.patientId
+      || pair.representative.sessionId !== prev.representative.sessionId
+      || pair.representative.placementRevision !== prev.representative.placementRevision)) finishSegment();
+    segment.push(pair);
+  }
+  finishSegment();
+  const reasonCodes: string[] = [...new Set(imuIssues.map(i => i.code))];
+  if (issue) reasonCodes.push(issue);
+  if (poseProblem) reasonCodes.push(poseProblem);
+  if (drifting) reasonCodes.push("CALLBACK_DRIFT");
+  if (returnShift) reasonCodes.push("RETURN_SHIFT");
+  if (!calibration && synchronizedPairs[0]?.thigh.angleVersion) reasonCodes.push("CALIBRATION_MISSING");
+  if (patientId && samples.some(s => s.patientId !== patientId)) reasonCodes.push("PATIENT_MISMATCH");
+  if (ordered.some(s => !(Date.parse(s.recordedAt) <= now.getTime()))) reasonCodes.push("INVALID_CAPTURE_TIME");
+  if (new Set(ordered.map(s => JSON.stringify([s.patientId, s.sessionId, s.placementRevision]))).size > 1) reasonCodes.push("MIXED_SESSION");
+  if (calibration && calibrationStatus !== "GOOD") reasonCodes.push("CALIBRATION_" + calibrationStatus);
+  if (freshnessSeconds !== null && freshnessSeconds > 30) reasonCodes.push("DATA_STALE");
+  const lastPair = synchronizedPairs.at(-1);
+  if (lastPair && latestTimestamp && Date.parse(latestTimestamp) - lastPair.at > 2000) reasonCodes.push("PAIR_STREAM_LOST");
   if (resolveProvenance(ordered) !== "HARDWARE") reasonCodes.push("NOT_HARDWARE");
   if (synchronizedPairs.length < 6) reasonCodes.push("TOO_FEW_SYNCHRONIZED_PAIRS");
   if (observationSeconds < 3) reasonCodes.push("OBSERVATION_TOO_SHORT");
@@ -358,22 +497,27 @@ export function calculateRehabMetrics({
   const clinicalEligible = reasonCodes.length === 0;
   const measurementStatus: MeasurementStatus = clinicalEligible
     ? "READY"
+    : imuIssues.length || drifting ? "TECHNICAL_ISSUE"
+    : issue || poseProblem || returnShift || reasonCodes.includes("CALIBRATION_MISSING") ? "SETUP_REQUIRED"
     : synchronizedPairs.length < 6 || observationSeconds < 3 || repetitionsBeforeGate < 1
         ? "COLLECTING"
         : "TECHNICAL_ISSUE";
   const angles = synchronizedPairs.map((pair) => pair.flexionAngle);
-  const hasObservableMeasurement = synchronizedPairs.length >= 2 && observationSeconds >= 1;
+  const hasObservableMeasurement = !imuIssues.length && !drifting && !poseProblem && !returnShift && synchronizedPairs.length >= 2 && observationSeconds >= 1;
   const minimumFlexion = hasObservableMeasurement ? quantile(angles, 0.05) : null;
   const peakFlexion = hasObservableMeasurement ? quantile(angles, 0.95) : null;
   const rom = minimumFlexion !== null && peakFlexion !== null ? Math.max(0, peakFlexion - minimumFlexion) : null;
-  const activeDurationSeconds = hasObservableMeasurement ? calculateActiveDuration(pairedSamples) : null;
+  const activeDurationSeconds = hasObservableMeasurement ? activeSeconds : null;
   const repetitions = hasObservableMeasurement ? repetitionsBeforeGate : null;
   const cadence = repetitions !== null && activeDurationSeconds !== null && activeDurationSeconds >= 10
     ? repetitions / (activeDurationSeconds / 60)
     : null;
 
-  const orderedRecords = [...clinicalRecords]
+  // Historical hardware points are instantaneous poses, not comparable session peaks.
+  const orderedRecords = clinicalRecords.filter(record => record.source === "MANUAL"
+    && record.patientId === owner && Date.parse(record.recordedAt) <= now.getTime())
     .sort((a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime())
+    .slice(-6);
   const recordSpanMs = orderedRecords.length >= 2
     ? new Date(orderedRecords.at(-1)!.recordedAt).getTime() - new Date(orderedRecords[0].recordedAt).getTime()
     : 0;
@@ -383,10 +527,7 @@ export function calculateRehabMetrics({
     ? mean(recordAngles.slice(-6, -3))
     : null;
   const trendChange = recentFlexion !== null && previousFlexion !== null ? recentFlexion - previousFlexion : null;
-  const latestPain = [...clinicalRecords]
-    .filter((record) => record.source === "MANUAL")
-    .sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime())
-    .at(0)?.painScore ?? null;
+  const latestPain = orderedRecords.at(-1)?.painScore ?? null;
 
   const warnings: RehabMetricWarning[] = [];
   if (freshnessSeconds !== null && freshnessSeconds > 30) {
@@ -419,7 +560,8 @@ export function calculateRehabMetrics({
       requiresHumanConfirmation: true,
     });
   }
-  const possibleFall = detectPossibleFallImpact(ordered);
+  const possibleFall = detectPossibleFallImpact(ordered.filter(s =>
+    s.patientId === owner && Date.parse(s.recordedAt) <= now.getTime()));
   if (possibleFall) {
     warnings.push({
       code: "POSSIBLE_FALL_IMPACT",
@@ -460,15 +602,15 @@ export function calculateRehabMetrics({
   }
   const riskLevel: MetricRiskLevel = riskScore === null
     ? "INSUFFICIENT_DATA"
-    : possibleFallWarning
+    : warnings.some(w => w.severity === "HIGH")
       ? "HIGH"
     : riskScore >= 50
       ? "HIGH"
-      : riskScore >= 25
+      : riskScore >= 25 || warnings.some(w => w.requiresHumanConfirmation && w.severity === "WATCH")
         ? "WATCH"
         : "STABLE";
 
-  return {
+  const metrics: RehabMetrics = {
     generatedAt: now.toISOString(),
     clinicalEligible,
     provenance: resolveProvenance(ordered),
@@ -487,7 +629,7 @@ export function calculateRehabMetrics({
       calibrationStatus,
       measurementStatus,
       reasonCodes,
-      formula: "Q=25×成对置信度+20×双路配对覆盖+15×新鲜度+10×成对样本量+10×观察时长+10×采样连续性+10×动作合理性；真实硬件、配对误差≤200ms、至少6对/3秒且出现完整屈伸周期用于决定置信度。软件零点校准会提高可比性，但不作为是否生成结果的硬门槛。",
+      formula: "Q=25×成对置信度+20×双路配对覆盖+15×新鲜度+10×成对样本量+10×观察时长+10×采样连续性+10×动作合理性；新版双路角度还需核对归零记录与三维相对转动，分数高不代表测角准确。",
     },
     rom: {
       value: rom === null ? null : round(rom),
@@ -502,19 +644,19 @@ export function calculateRehabMetrics({
       repetitions,
       activeDurationSeconds: activeDurationSeconds === null ? null : round(activeDurationSeconds, 0),
       cadencePerMinute: cadence === null ? null : round(cadence),
-      formula: "三点中值滤波后，以动态幅度阈值识别完整屈伸周期；活动时间仅累计相邻2秒内角度变化≥2°或角速度≥10°/s。",
+      formula: "双路膝角经三点中值滤波后识别完整屈伸；按不重叠的 0.1 至 2 秒窗口累计膝角变化速度为 10 至 300°/秒的时间。单独转动设备不作为计时依据。",
     },
     trend: {
       recentFlexion: recentFlexion === null ? null : round(recentFlexion),
       previousFlexion: previousFlexion === null ? null : round(previousFlexion),
       changeDegrees: trendChange === null ? null : round(trendChange),
-      formula: "趋势变化=最近3个临床点均值-此前3个临床点均值；下降≥10°触发复核。",
+      formula: "趋势变化=最近3次手工记录均值-此前3次手工记录均值；下降≥10°触发复核。",
     },
     risk: {
       score: riskScore,
       level: riskLevel,
       factors,
-      formula: "关注优先级=目标差距(0-30)+伸直差距(0-15)+趋势回退(0-20)+人工疼痛记录(0-20)+重复不足(0-15)；它不是并发症概率或医学严重程度。质量门通过时，实验性冲击筛查将优先级下限提高到75。",
+      formula: "复核分数=目标差距(0-30)+伸直差距(0-15)+趋势回退(0-20)+人工疼痛记录(0-20)+重复不足(0-15)。冲击筛查命中时最低75分。复核等级取分数与人工确认提醒中较高者，不是并发症概率或医学严重程度。",
     },
     warnings,
     safetyBoundary: [
@@ -525,4 +667,5 @@ export function calculateRehabMetrics({
       "当前网关角度仍是双传感器 Pitch 差值预览；在四元数相对姿态和功能轴校准落地前，本结果只用于训练监测，不作为临床量角器替代。",
     ],
   };
+  return { metrics, synchronizedPairs };
 }
