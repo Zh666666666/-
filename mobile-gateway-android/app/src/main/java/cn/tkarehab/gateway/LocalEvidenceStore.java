@@ -18,9 +18,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
@@ -59,7 +61,11 @@ final class LocalEvidenceStore {
         }
     }
 
+    private record AlertKey(SensorPlacement placement, String device, ImuHealthDetector.Code code) {}
+
     private static final class ActiveSession {
+        final ImuHealthDetector imu = new ImuHealthDetector();
+        final HashSet<AlertKey> reported = new HashSet<>();
         final String id;
         final String subjectId;
         final String appVersion;
@@ -141,7 +147,24 @@ final class LocalEvidenceStore {
     }
 
     synchronized Summary accept(SensorSample sample) throws Exception {
+        return accept(sample, ignored -> {});
+    }
+
+    synchronized Summary accept(SensorSample sample, Consumer<String> warn) throws Exception {
         if (active == null) return latestSummary();
+        StringBuilder titles = new StringBuilder();
+        String side = sample.placement == SensorPlacement.THIGH ? "大腿" : "小腿";
+        for (ImuHealthDetector.Code code : active.imu.inspect(sample)) {
+            AlertKey key = new AlertKey(sample.placement, sample.gatewayDeviceId, code);
+            if (active.reported.contains(key)) continue;
+            String evidence = side + " " + sample.gatewayDeviceId + " 第 " + sample.captureSequence
+                    + " 帧：" + code.evidence + "。";
+            appendEvent(code.name(), "HIGH", code.title, evidence, false, sample.recordedAtMs);
+            active.reported.add(key);
+            if (titles.length() > 0) titles.append("、");
+            titles.append(code.title);
+        }
+        if (titles.length() > 0) warn.accept("IMU 告警：" + side + "传感器" + titles + "，请检查设备。");
         if (active.sampleCount >= MAX_SAMPLES_PER_SESSION) {
             appendEvent("STORAGE_LIMIT", "HIGH", "本地任务已达到样本上限", "单任务最多保存 20000 个样本，系统已停止继续写入。", false, sample.recordedAtMs);
             return finish("STORAGE_LIMIT");

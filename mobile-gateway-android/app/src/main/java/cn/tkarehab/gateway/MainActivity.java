@@ -36,7 +36,6 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Field gateway screen with official-app style live visualization:
@@ -90,7 +89,7 @@ public final class MainActivity extends AppCompatActivity {
     private LinearLayout sessionActions;
     private final AtomicBoolean stopInProgress = new AtomicBoolean(false);
     private final AtomicBoolean exportInProgress = new AtomicBoolean(false);
-    private final AtomicLong lastEvidenceQueuedAtMs = new AtomicLong(0L);
+    private LocalEvidenceStore.Summary lastQueuedSummary; // Accessed only on evidenceWorker.
     private final ExecutorService evidenceWorker = Executors.newSingleThreadExecutor();
     private long lastThighUiAtMs;
     private long lastShankUiAtMs;
@@ -186,6 +185,7 @@ public final class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void onReading(SensorSample sample) {
+                    queueEvidenceSample(sample);
                     GuidedHinge current = trial;
                     if (current != null) {
                         current.add(sample.placement == SensorPlacement.THIGH ? 0 : 1, sample.gatewayDeviceId,
@@ -195,7 +195,6 @@ public final class MainActivity extends AppCompatActivity {
                         return;
                     }
                     renderLiveReading(sample);
-                    queueEvidenceSample(sample);
                     if (platformGateway != null) {
                         platformGateway.accept(sample);
                     }
@@ -964,15 +963,15 @@ public final class MainActivity extends AppCompatActivity {
 
     private void queueEvidenceSample(SensorSample sample) {
         if (!recording || evidenceWorker.isShutdown()) return;
-        long previous = lastEvidenceQueuedAtMs.get();
-        if (sample.recordedAtMs - previous < 450L
-                || !lastEvidenceQueuedAtMs.compareAndSet(previous, sample.recordedAtMs)) {
-            return;
-        }
         evidenceWorker.execute(() -> {
             try {
-                LocalEvidenceStore.Summary summary = evidenceStore.accept(sample);
-                runOnUiThread(() -> renderEvidenceSummary(summary));
+                LocalEvidenceStore.Summary summary = evidenceStore.accept(sample, this::renderStatus);
+                if (summary == null || (lastQueuedSummary != null
+                        && summary.sessionId.equals(lastQueuedSummary.sessionId)
+                        && summary.sampleCount == lastQueuedSummary.sampleCount
+                        && summary.eventCount == lastQueuedSummary.eventCount)) return;
+                lastQueuedSummary = summary;
+                renderEvidenceSummary(summary);
             } catch (Exception error) {
                 runOnUiThread(() -> renderStatus("真实样本无法写入本地证据包" + detail(error)));
             }

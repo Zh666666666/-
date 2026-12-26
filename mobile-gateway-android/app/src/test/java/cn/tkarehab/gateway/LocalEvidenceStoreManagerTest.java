@@ -1,5 +1,6 @@
 package cn.tkarehab.gateway;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Rule;
@@ -12,6 +13,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -49,6 +51,46 @@ public class LocalEvidenceStoreManagerTest {
         Files.write(new File(directory, "1-manifest-test.payload").toPath(), bytes);
         Files.write(new File(directory, "samples/1.payload").toPath(), "{}".getBytes(StandardCharsets.UTF_8));
         return bytes.length + 2L;
+    }
+
+    @Test public void divergenceSurvivesSampleThrottleAndIsReportedOnce() throws Exception {
+        List<String> warnings = new ArrayList<>();
+        store.start("test", "test");
+        store.accept(ImuHealthDetectorTest.frame(10000, 0, 5));
+        for (int i = 0; i < 10; i++) {
+            store.accept(ImuHealthDetectorTest.frame(13000 + 100 * i, 5 * i, 5), warnings::add);
+        }
+        store.finish("test");
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains("大腿传感器姿态与陀螺积分背离"));
+        byte[] bytes = Files.readAllBytes(store.exportLatest().toPath());
+        JSONObject report = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+        assertEquals(3, report.getJSONArray("samples").length());
+        JSONArray events = report.getJSONArray("events");
+        int count = 0;
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject event = events.getJSONObject(i);
+            if (!event.getString("type").equals("POSE_GYRO_DIVERGENCE")) continue;
+            count++;
+            assertEquals("HIGH", event.getString("severity"));
+            assertFalse(event.getBoolean("requiresAction"));
+            assertEquals(SensorSample.formatRecordedAt(13600), event.getString("occurredAt"));
+            assertTrue(event.getString("evidence").contains("大腿 A"));
+        }
+        assertEquals(1, count);
+    }
+
+    @Test public void deduplicationIgnoresRevisionAndZeroButResetsPerSession() throws Exception {
+        for (int session = 0; session < 2; session++) {
+            store.start("test", "test");
+            for (int i = 0; i < 4; i++) {
+                SensorSample sample = new SensorSample(i == 2 ? "B" : "A", "test",
+                        i == 3 ? SensorPlacement.SHANK : SensorPlacement.THIGH, i, 10000 + i, i,
+                        0, 0, 0, new SoftwareZeroCalibration(0, 0, 0), 0, 0, 0, 0, 1980, 0);
+                assertEquals(1 + 2 * Math.max(1, i), store.accept(sample).eventCount);
+            }
+            store.finish("test");
+        }
     }
 
     @Test public void emptyDirectory() throws Exception {

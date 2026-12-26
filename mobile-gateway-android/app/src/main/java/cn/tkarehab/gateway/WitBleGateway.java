@@ -281,6 +281,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
 
         Double rawRoll = device.GetData("AngX"), rawPitch = device.GetData("AngY"), rawYaw = device.GetData("AngZ");
         Double gx = device.GetData("AsX"), gy = device.GetData("AsY"), gz = device.GetData("AsZ");
+        double ax = readKey(device, "AccX"), ay = readKey(device, "AccY"), az = readKey(device, "AccZ");
         SoftwareZeroCalibration zero;
         synchronized (windows) {
             if (rawRoll == null || rawPitch == null || rawYaw == null || gx == null || gy == null || gz == null
@@ -290,7 +291,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
             }
             windows.computeIfAbsent(address, key -> new StableZero()).add(
                     android.os.SystemClock.elapsedRealtime(), rawRoll, rawPitch, rawYaw,
-                    Math.sqrt(gx*gx + gy*gy + gz*gz));
+                    ax, ay, az, gx, gy, gz);
             zero = SoftwareZeroCalibration.decode(calibrationPreferences.getString(zeroKey(address), ""));
         }
 
@@ -305,9 +306,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
                 rawPitch,
                 rawYaw,
                 zero,
-                readKey(device, "AccX"),
-                readKey(device, "AccY"),
-                readKey(device, "AccZ"),
+                ax, ay, az,
                 gx, gy, gz,
                 readBattery(device)
         );

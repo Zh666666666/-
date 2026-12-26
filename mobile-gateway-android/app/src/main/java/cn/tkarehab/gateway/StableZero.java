@@ -13,7 +13,19 @@ final class StableZero {
         }
     }
     private final ArrayDeque<Reading> history = new ArrayDeque<>();
+    private long blockedUntil;
     private long last() { return history.getLast().at; }
+
+    void add(long at, double roll, double pitch, double yaw, double ax, double ay, double az,
+             double gx, double gy, double gz) {
+        if (ImuHealthDetector.allZero(ax, ay, az) || ImuHealthDetector.saturated(gx)
+                || ImuHealthDetector.saturated(gy) || ImuHealthDetector.saturated(gz)) {
+            history.clear();
+            blockedUntil = at + 1000;
+            return;
+        }
+        add(at, roll, pitch, yaw, Math.sqrt(gx * gx + gy * gy + gz * gz));
+    }
 
     void add(long at, double roll, double pitch, double yaw, double speed) {
         if (!(Math.abs(roll) <= 180 && Math.abs(pitch) <= 180 && Math.abs(yaw) <= 180
@@ -27,7 +39,7 @@ final class StableZero {
     }
 
     SoftwareZeroCalibration baseline(long now) {
-        if (history.size() < 5 || now < last() || now - last() > 200
+        if (now < blockedUntil || history.size() < 5 || now < last() || now - last() > 200
                 || last() - history.getFirst().at < 800) return null;
         double[] mean = new double[3];
         for (int i = 0; i < 3; i++) {

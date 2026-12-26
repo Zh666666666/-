@@ -4,6 +4,19 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class StableZeroTest {
+    @Test public void invalidRawFrameBlocksEntireSecondThenRestRecovers() {
+        for (boolean zero : new boolean[]{true, false}) {
+            StableZero window = new StableZero();
+            for (int i = 0; i <= 2000; i += 50) {
+                window.add(i, 0, 0, 0, 0, 0, zero && i == 1000 ? 0 : 1,
+                        0, !zero && i == 1000 ? -1980 : 0, 0);
+                if (i == 950) assertNotNull(window.baseline(i));
+                if (i >= 1000 && i < 2000) assertNull(window.baseline(i));
+            }
+            assertNotNull(window.baseline(2000));
+        }
+    }
+
     @Test public void meanWrapsAt180AndExpires() {
         for (int period : new int[]{10,20,50,100,200}) {
             StableZero window = new StableZero();
