@@ -4,7 +4,7 @@ import Link from "next/link";
 import { AccountLinks } from "@/components/legal-links";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, Check, Eye, EyeOff, HeartPulse, ShieldCheck, UserPlus } from "lucide-react";
+import { ArrowRight, ChevronLeft, Check, Eye, EyeOff, HeartPulse, ShieldCheck, UserPlus } from "lucide-react";
 
 import { BrandLockup, RangeOfMotionDial } from "@/components/brand";
 import { Button } from "@/components/ui/button";
@@ -19,11 +19,70 @@ const roleOptions: Array<{ role: UserRole; title: string; description: string; i
   { role: "nurse", title: "护士端", description: "预警 · 指导 · 护理记录", icon: ShieldCheck },
 ];
 
-const proofPoints = [
-  ["01", "今日照护", "先做当前最重要的一步"],
-  ["02", "训练记录", "设备采集动作，疼痛需填报"],
-  ["03", "护理闭环", "指导、记录、复盘留痕"],
-] as const;
+export const authButton = {
+  primary: "h-12 w-full bg-[#007AFF] text-white shadow-none hover:bg-[#0068D9] disabled:bg-[#EDEDF2] disabled:text-[#636366] disabled:opacity-100",
+  secondary: "h-11 w-full border-transparent bg-[#EAF4FF] text-[#0068D9] shadow-none hover:border-transparent hover:bg-[#DDEDFF] md:h-11 disabled:text-[#526782] disabled:opacity-100",
+};
+
+export function AuthLayout({ page, children }: {
+  page: "login" | "register" | "reset";
+  children: React.ReactNode;
+}) {
+  const login = page === "login";
+  const reset = page === "reset";
+  const back = (
+    <Link
+      href={login ? "/" : "/login"}
+      className="inline-flex min-h-11 items-center gap-1 text-[15px] font-medium text-[#007AFF] hover:underline"
+    >
+      <ChevronLeft className="size-5" />
+      {login ? "返回首页" : "返回登录"}
+    </Link>
+  );
+
+  return (
+    <main className={cn(
+      "min-h-dvh bg-[#F2F2F7] text-[#1D1D1F] [--primary:#007AFF] [--ring:#007AFF] lg:bg-[#F5F5F7]",
+      reset ? "lg:grid lg:place-items-center" : "lg:grid lg:grid-cols-[1fr_minmax(30rem,46%)]",
+    )}>
+      {!reset && (
+        <aside className="hidden bg-[#05080D] bg-[radial-gradient(ellipse_at_42%_30%,#367fc52b,transparent_54%),radial-gradient(ellipse_at_65%_42%,#00d9ef17,transparent_48%)] px-12 py-10 text-white lg:flex lg:flex-col xl:px-16">
+          <div className="flex items-center justify-between [--brass-400:#A5E6FF] [&_a]:text-sky-200">
+            <BrandLockup tone="light" />
+            {back}
+          </div>
+          <div className="my-auto flex flex-col items-center py-7 text-center">
+            <div className="aspect-square w-[min(42dvh,100%,27rem)] [--brass-300:#B9EDFF] [--sage-400:#28E3E3]">
+              <RangeOfMotionDial />
+            </div>
+            <p className="mt-6 text-[clamp(2rem,3vw,3rem)] font-semibold tracking-tight">
+              {login ? "家属与护士，协同照护" : "创建家属账号，接手照护"}
+            </p>
+            <p className="mt-4 max-w-md text-base leading-7 text-slate-300">
+              {login
+                ? "设备连接后可自动采集运动数据，疼痛评分由患者本人或家属主动填报。护士可查看预警并提供护理指导。"
+                : "完成邮箱验证后进入家庭照护工作台。护士账号由平台管理员单独开通。"}
+            </p>
+          </div>
+        </aside>
+      )}
+      <section className="mx-auto flex w-full min-w-0 max-w-[32rem] flex-col justify-center px-4 pb-8 lg:p-6">
+        <nav className={cn("flex min-h-16 items-center justify-between gap-2", !reset && "lg:hidden")}>
+          {back}
+          <BrandLockup subtitle={null} className="gap-1.5 [&_svg]:size-6" />
+        </nav>
+        <div className={cn(
+          "rounded-[24px] bg-white p-5 shadow-[0_4px_24px_#10182806] [overflow-wrap:anywhere] sm:p-8 lg:rounded-[32px] lg:shadow-[0_16px_60px_#1018280d]",
+          "[&_a]:text-[#0068D9] [&_a:hover]:underline [&_h1]:text-[26px] [&_h1]:font-semibold lg:[&_h1]:text-3xl",
+          "[&_[data-slot=input]]:h-12 [&_[data-slot=input]]:border-[#D8D8DD] [&_[data-slot=input]]:bg-[#FAFAFC] [&_[data-slot=input]]:text-base [&_[data-slot=input]]:shadow-none",
+          "[&_[data-slot=input]:focus]:border-[#007AFF] [&_[data-slot=input]:focus]:bg-white [&_[data-slot=input]:focus]:ring-3 [&_[data-slot=input]:focus]:ring-[#007AFF]/15",
+        )}>
+          {children}
+        </div>
+      </section>
+    </main>
+  );
+}
 
 export function LoginForm() {
   const router = useRouter();
@@ -94,226 +153,160 @@ export function LoginForm() {
   }
 
   return (
-    <main className="min-h-[100dvh] bg-canvas text-ink-900 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(27rem,32rem)]">
-      {/* ---------- 品牌面板 ---------- */}
-      <aside className="panel-ink grain rim-light relative overflow-hidden rounded-b-3xl px-5 pb-8 pt-5 lg:flex lg:flex-col lg:justify-between lg:rounded-none lg:px-14 lg:py-12 xl:px-20">
-        <div
-          className="pointer-events-none absolute -right-32 top-1/2 hidden aspect-square w-[38rem] -translate-y-1/2 opacity-55 lg:block xl:w-[46rem]"
-          aria-hidden="true"
-        >
-          <RangeOfMotionDial />
-        </div>
-        <div
-          className="pointer-events-none absolute -right-16 -top-20 aspect-square w-64 opacity-30 lg:hidden"
-          aria-hidden="true"
-        >
-          <RangeOfMotionDial />
-        </div>
+    <AuthLayout page="login">
+      <header>
+        <h1>选择登录身份</h1>
+        <p className="mt-2 text-sm leading-5 text-[#636366]">
+          请选择与你的账号对应的工作台。
+        </p>
+      </header>
 
-        <div className="relative z-10 flex items-center justify-between gap-4">
-          <BrandLockup tone="light" subtitle="术后康复监测平台" />
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-3.5 py-1.5 text-[0.75rem] font-medium text-white/70 backdrop-blur transition-colors hover:border-white/25 hover:bg-white/[0.12] hover:text-white"
-          >
-            返回首页
-            <ArrowRight className="size-3.5" />
-          </Link>
-        </div>
+      <form className="mt-5 space-y-4" onSubmit={handleLogin}>
+        <div className="grid grid-cols-2 gap-2.5">
+          {roleOptions.map((option) => {
+            const Icon = option.icon;
+            const selected = role === option.role;
 
-        <div className="relative z-10 mt-8 max-w-xl lg:mt-0">
-          <p className="eyebrow rise text-brass-300" style={{ ["--i" as string]: 0 }}>
-            Unified Portal
-          </p>
-          <h1
-            className="display-xl rise mt-3.5 text-[1.9rem] text-[#f7f3ea] sm:text-[2.5rem] lg:mt-6 lg:text-[3.9rem] xl:text-[4.6rem]"
-            style={{ ["--i" as string]: 1 }}
-          >
-            家属与护士，
-            <br className="hidden sm:block" />
-            各自进入自己的工作台。
-          </h1>
-          <p
-            className="rise mt-4 max-w-lg text-[0.875rem] leading-6 text-white/60 lg:mt-7 lg:text-[1.0625rem] lg:leading-8"
-            style={{ ["--i" as string]: 2 }}
-          >
-            设备连接后可自动采集运动数据，疼痛评分由患者本人或家属主动填报。护士可查看预警并提供护理指导。
-          </p>
-        </div>
-
-        <div
-          className="rise relative z-10 mt-8 hidden border-t border-white/10 pt-7 lg:grid lg:grid-cols-3"
-          style={{ ["--i" as string]: 3 }}
-        >
-          {proofPoints.map(([index, title, description], position) => (
-            <div key={index} className={cn("pr-6", position > 0 && "border-l border-white/10 pl-6")}>
-              <p className="serif-accent text-xl leading-none text-brass-400/90">{index}</p>
-              <p className="mt-3 text-[0.9375rem] font-medium text-[#f7f3ea]">{title}</p>
-              <p className="mt-1 text-[0.8125rem] leading-5 text-white/45">{description}</p>
-            </div>
-          ))}
-        </div>
-      </aside>
-
-      {/* ---------- 登录面板 ---------- */}
-      <section className="ambient relative flex items-center justify-center px-4 py-6 sm:px-6 lg:px-10 lg:py-12">
-        <div className="veil relative z-10 w-full max-w-[26.5rem] rounded-2xl border border-[var(--hairline)] bg-white/80 p-5 shadow-e4 backdrop-blur-md sm:p-8">
-          <header>
-            <p className="eyebrow text-brass-700">Secure Access</p>
-            <h2 className="display-md mt-3 text-[1.625rem] lg:text-[1.875rem]">选择登录身份</h2>
-            <p className="mt-2.5 text-[0.875rem] leading-6 text-[var(--muted-foreground)]">
-              演示环境可直接进入；生产环境使用配置好的认证服务。
-            </p>
-          </header>
-
-          <form className="mt-7 space-y-5" onSubmit={handleLogin}>
-            <div className="grid grid-cols-2 gap-2.5">
-              {roleOptions.map((option) => {
-                const Icon = option.icon;
-                const selected = role === option.role;
-
-                return (
-                  <button
-                    key={option.role}
-                    type="button"
-                    aria-pressed={selected}
-                    className={cn(
-                      "group relative overflow-hidden rounded-lg border p-3.5 text-left transition-all duration-250 ease-[cubic-bezier(0.32,0.72,0,1)]",
-                      selected
-                        ? "border-ink-900 bg-white shadow-[0_0_0_1px_var(--ink-900),0_12px_28px_-18px_rgba(20,35,30,0.7)]"
-                        : "border-[var(--hairline-strong)] bg-sand-50 hover:border-ink-700/30 hover:bg-white",
-                    )}
-                    onClick={() => {
-                      setRole(option.role);
-                      if (!isLocalAuthConfigured) {
-                        setEmail(option.role === "family" ? "family@demo.cn" : "nurse@demo.cn");
-                      }
-                    }}
-                  >
-                    <span
-                      className={cn(
-                        "flex size-9 items-center justify-center rounded-md transition-colors duration-250",
-                        selected ? "bg-ink-900 text-brass-300" : "bg-sand-200 text-sage-600 group-hover:bg-sage-100",
-                      )}
-                    >
-                      <Icon className="size-4.5" />
-                    </span>
-                    <span className="mt-3 block text-[0.9375rem] font-semibold tracking-[-0.01em]">{option.title}</span>
-                    <span className="mt-0.5 block text-[0.75rem] leading-4 text-[var(--muted-foreground)]">
-                      {option.description}
-                    </span>
-                    <span
-                      className={cn(
-                        "absolute right-3 top-3 flex size-4.5 items-center justify-center rounded-full transition-all duration-250",
-                        selected ? "scale-100 bg-brass-400 text-ink-900 opacity-100" : "scale-75 opacity-0",
-                      )}
-                    >
-                      <Check className="size-3" strokeWidth={3} />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="space-y-3.5">
-              <div className="space-y-1.5">
-                <label className="block text-[0.8125rem] font-medium text-[#4d5c53]" htmlFor="email">
-                  邮箱
-                </label>
-                <Input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-baseline justify-between">
-                  <label className="block text-[0.8125rem] font-medium text-[#4d5c53]" htmlFor="password">
-                    密码
-                  </label>
-                  {isLocalAuthConfigured ? (
-                    <Link
-                      href="/forgot-password"
-                      className="text-[0.8125rem] font-medium text-sage-600 underline-offset-4 transition-colors hover:text-ink-800 hover:underline"
-                    >
-                      忘记密码
-                    </Link>
-                  ) : null}
-                </div>
-                <div className="relative">
-                  <Input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    required
-                    className="pr-11"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((value) => !value)}
-                    aria-label={showPassword ? "隐藏密码" : "显示密码"}
-                    className="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-[var(--subtle-foreground)] transition-colors hover:bg-sand-100 hover:text-ink-800"
-                  >
-                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {!isSupabaseConfigured && !isLocalAuthConfigured ? (
-              <p className="rounded-lg border border-[rgba(169,124,55,0.22)] bg-[var(--warning-soft)] px-3.5 py-2.5 text-[0.8125rem] leading-5 text-[var(--brass-800)]">
-                当前启用演示登录，选择角色后可直接进入系统。
-              </p>
-            ) : null}
-            {isLocalAuthConfigured ? (
-              <p className="rounded-lg border border-[rgba(47,125,92,0.18)] bg-[var(--success-soft)] px-3.5 py-2.5 text-[0.8125rem] leading-5 text-[var(--success)]">
-                当前使用本服务器账号认证。家属与护士账号相互隔离，连续错误登录会被临时限制。
-              </p>
-            ) : null}
-            {error ? (
-              <p
-                role="alert"
-                className="rounded-lg border border-[rgba(176,67,56,0.20)] bg-[var(--destructive-soft)] px-3.5 py-2.5 text-[0.8125rem] font-medium leading-5 text-[var(--destructive)]"
+            return (
+              <button
+                key={option.role}
+                type="button"
+                aria-pressed={selected}
+                className={cn(
+                  "relative rounded-2xl border p-3 text-left transition-colors focus-visible:outline-[#007AFF]",
+                  selected
+                    ? "border-[#007AFF] bg-[#EDF6FF] text-[#0068D9] ring-1 ring-[#007AFF]"
+                    : "border-[#E5E5EA] hover:bg-[#F5F5F7]",
+                )}
+                onClick={() => {
+                  setRole(option.role);
+                  if (!isLocalAuthConfigured) {
+                    setEmail(option.role === "family" ? "family@demo.cn" : "nurse@demo.cn");
+                  }
+                }}
               >
-                {error}
-              </p>
-            ) : null}
+                <span
+                  className={cn(
+                    "flex size-8 items-center justify-center rounded-full transition-colors",
+                    selected ? "bg-[#007AFF] text-white" : "bg-[#F2F2F7] text-[#636366]",
+                  )}
+                >
+                  <Icon className="size-4.5" />
+                </span>
+                <span className="mt-2 block text-[0.9375rem] font-semibold tracking-[-0.01em]">{option.title}</span>
+                <span className="mt-0.5 block text-[0.75rem] leading-4 text-[#636366]">
+                  {option.description}
+                </span>
+                <span
+                  className={cn(
+                    "absolute right-3 top-3 flex size-4.5 items-center justify-center rounded-full transition-all duration-250",
+                    selected ? "scale-100 bg-[#007AFF] text-white opacity-100" : "scale-75 opacity-0",
+                  )}
+                >
+                  <Check className="size-3" strokeWidth={3} />
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-            <div className="space-y-2.5 pt-0.5">
-              <Button className="group h-12 w-full text-[0.9375rem]" size="lg" type="submit" disabled={loading || !role}>
-                {loading ? (
-                  <span
-                    aria-hidden="true"
-                    className="size-4 animate-spin rounded-full border-2 border-white/25 border-t-white"
-                  />
-                ) : null}
-                {loading ? "正在登录" : role ? "登录并进入系统" : "先选择登录身份"}
-                {!loading && role ? (
-                  <ArrowRight className="size-4 transition-transform duration-250 group-hover:translate-x-0.5" />
-                ) : null}
-              </Button>
+        <div className="space-y-3.5">
+          <div className="space-y-1.5">
+            <label className="block text-[0.8125rem] font-medium text-[#3A3A3C]" htmlFor="email">
+              邮箱
+            </label>
+            <Input
+              id="email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between">
+              <label className="block text-[0.8125rem] font-medium text-[#3A3A3C]" htmlFor="password">
+                密码
+              </label>
               {isLocalAuthConfigured ? (
-                <Button asChild type="button" variant="outline" className="h-11 w-full">
-                  <Link href="/register">
-                    <UserPlus className="size-4" />
-                    使用邮箱注册家属账号
-                  </Link>
-                </Button>
+                <Link
+                  href="/forgot-password"
+                  className="text-[0.8125rem] font-medium text-sage-600 underline-offset-4 transition-colors hover:text-ink-800 hover:underline"
+                >
+                  忘记密码
+                </Link>
               ) : null}
             </div>
-          </form>
-
-          <footer className="mt-7 border-t border-[var(--hairline)] pt-5">
-            <AccountLinks showAccountLinks={!isLocalAuthConfigured} />
-          </footer>
+            <div className="relative">
+              <Input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                className="pr-11"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((value) => !value)}
+                aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-[var(--subtle-foreground)] transition-colors hover:text-[#007AFF]"
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+          </div>
         </div>
-      </section>
-    </main>
+
+        {!isSupabaseConfigured && !isLocalAuthConfigured ? (
+          <p className="text-[13px] leading-5 text-[#636366]">
+            当前启用演示登录，选择角色后可直接进入系统。
+          </p>
+        ) : null}
+        {isLocalAuthConfigured ? (
+          <p className="text-[13px] leading-5 text-[#636366]">
+            当前使用本服务器账号认证。家属与护士账号相互隔离，连续错误登录会被临时限制。
+          </p>
+        ) : null}
+        {error ? (
+          <p
+            role="alert"
+            className="rounded-lg border border-[rgba(176,67,56,0.20)] bg-[var(--destructive-soft)] px-3.5 py-2.5 text-[0.8125rem] font-medium leading-5 text-[var(--destructive)]"
+          >
+            {error}
+          </p>
+        ) : null}
+
+        <div className="space-y-2.5 pt-0.5">
+          <Button className={cn("group", authButton.primary)} size="lg" type="submit" disabled={loading || !role}>
+            {loading ? (
+              <span
+                aria-hidden="true"
+                className="size-4 animate-spin rounded-full border-2 border-white/25 border-t-white"
+              />
+            ) : null}
+            {loading ? "正在登录" : role ? "登录并进入系统" : "先选择登录身份"}
+            {!loading && role ? (
+              <ArrowRight className="size-4 transition-transform duration-250 group-hover:translate-x-0.5" />
+            ) : null}
+          </Button>
+          {isLocalAuthConfigured ? (
+            <Button asChild type="button" variant="outline" className={authButton.secondary}>
+              <Link href="/register">
+                <UserPlus className="size-4" />
+                使用邮箱注册家属账号
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      </form>
+
+      <footer className="mt-5 border-t border-[#E5E5EA] pt-4">
+        <AccountLinks showAccountLinks={!isLocalAuthConfigured} />
+      </footer>
+    </AuthLayout>
   );
 }
