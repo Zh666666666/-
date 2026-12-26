@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { imuDiagnostics } from "../src/lib/imu-health";
+import { imuDiagnostics, summarizeImuHealth } from "../src/lib/imu-health";
 import { Euler, Quaternion } from "three";
 import { z } from "zod";
 import {
@@ -40,7 +40,37 @@ function stream(frames: Frame[]) {
     count: frames.length, hz: span ? intervals.length * 1000 / span : null,
     p50Ms: q(.5), p95Ms: q(.95), p99Ms: q(.99), maxGapMs: q(1),
     gapsOver200Ms: intervals.filter(ms => ms > windowMs).length,
+    sameTimestampCount: intervals.filter(ms => ms === 0).length,
   };
+}
+
+function motionAxes(frames: Frame[]) {
+  const groups = new Map<string, Frame[]>();
+  for (const f of frames) {
+    const group = groups.get(f.deviceId) ?? [];
+    group.push(f);
+    groups.set(f.deviceId, group);
+  }
+  return Array.from(groups, ([deviceId, rows]) => {
+    const energy = (axis: "gx" | "gy" | "gz") => rows.reduce((sum, f) => sum + f[axis] ** 2, 0);
+    const x = energy("gx"), y = energy("gy"), z = energy("gz");
+    const total = x + y + z;
+    const Ex = total ? x / total : null;
+    const span = (axis: "roll" | "pitch" | "yaw") => {
+      const q = quantiles(rows.map(f => f[axis]));
+      return q(.95)! - q(.05)!;
+    };
+    const roll = span("roll"), pitch = span("pitch"), yaw = span("yaw");
+    return {
+      deviceId, sameTimestampCount: rows.length - new Set(rows.map(f => f.at)).size,
+      Ex, Ey: total ? y / total : null, Ez: total ? z / total : null,
+      roll, pitch, yaw,
+      dominantAxis: !total ? null : x > Math.max(y,z) ? "Roll/X" : y > Math.max(x,z) ? "Pitch/Y"
+        : z > Math.max(x,y) ? "Yaw/Z" : null,
+      advice: Ex !== null && Ex >= .7 && roll > pitch
+        ? "主运动轴为 Roll/X，非 Pitch。请将佩戴方向旋转 90°，使 Y/Pitch 对齐膝关节屈伸轴，重新归零后复测。" : null,
+    };
+  });
 }
 
 function rotation(f: Frame) {
@@ -134,8 +164,10 @@ export function analyzeEvidencePackage(pkg: unknown, referenceSegments: readonly
     "参考绝对误差 P95 ≤3°": verdict(reference ? reference.p95Deg <= 3 : null),
   };
   return {
-    imuDiagnostics: imuDiagnostics([...data.samples].sort((a,b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt))),
-    gatewayEvents: data.events.filter(e => ["ACCEL_ALL_ZERO", "GYRO_ZERO_POSE_MOTION"].includes(e.type)),
+    imuDiagnostics: imuDiagnostics(data.samples), imuHealth: summarizeImuHealth(data.samples),
+    motionAxes: motionAxes(frames),
+    gatewayEvents: data.events.filter(e => ["ACCEL_ALL_ZERO", "GYRO_ZERO_POSE_MOTION",
+      "POSE_GYRO_DIVERGENCE", "GYRO_NEAR_SATURATION"].includes(e.type)),
     summary: summarizeEvidencePackage(data), streams: { THIGH, SHANK },
     pairing: { count: n, coverage, p50Ms: gaps(.5), p95Ms: gaps(.95), maxMs: gaps(1) },
     romDeg: n ? angles(.95)! - angles(.05)! : null, pose, reference, segments, checks,
@@ -191,6 +223,13 @@ function report(result: ReturnType<typeof analyzeEvidencePackage>) {
   console.log("网关 IMU 告警（含校准预检）", result.gatewayEvents);
   const { pairing: p, pose } = result;
   console.log("WT9011DCL-BT50 离线工程诊断（不用于临床判定）");
+  for (const h of result.imuHealth) {
+    console.log(`${h.placement} ${h.deviceId} 全零 ${h.accelAllZeroFrames}/${h.frameCount} 帧（${pct(h.accelAllZeroRatio)}），${h.accelAllZeroSegments} 段，段起点中位间隔 ${fmt(h.medianIntervalMs," ms")}，${h.periodicity ?? "未确认周期性"}，近饱和 ${h.nearSaturationFrames} 帧，背离 ${h.divergenceWindows} 窗口`);
+  }
+  for (const a of result.motionAxes) {
+    console.log(`${a.deviceId} 同时间戳重复 ${a.sameTimestampCount} 帧，主轴 ${a.dominantAxis ?? "不可判定"}，Ex/Ey/Ez ${[a.Ex,a.Ey,a.Ez].map(pct).join(" / ")}，Roll/Pitch/Yaw P95−P05（°） ${[a.roll,a.pitch,a.yaw].map(v => fmt(v)).join(" / ")}`);
+    if (a.advice) console.log(a.advice);
+  }
   for (const [side, s] of Object.entries(result.streams)) {
     console.log(`${side}  ${s.count} 帧，${fmt(s.hz," Hz")}，间隔 P50/P95/P99（ms） ${fmt(s.p50Ms)}/${fmt(s.p95Ms)}/${fmt(s.p99Ms)}，最大缺口 ${fmt(s.maxGapMs," ms")}，>200 ms 共 ${s.gapsOver200Ms} 次`);
   }

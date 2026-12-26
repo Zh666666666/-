@@ -34,7 +34,7 @@ test("五档保持，保留有符号 Bias，按绝对误差计算 P95 和最大�
   const r = analyzeEvidencePackage(pkg, Object.freeze(refs.reverse()));
   assert.equal(r.summary.sampleCount, 100);
   assert.deepEqual(r.streams.THIGH, {
-    count: 50, hz: 20, p50Ms: 50, p95Ms: 50, p99Ms: 50, maxGapMs: 50, gapsOver200Ms: 0,
+    count: 50, hz: 20, p50Ms: 50, p95Ms: 50, p99Ms: 50, maxGapMs: 50, gapsOver200Ms: 0, sameTimestampCount: 0,
   });
   assert.deepEqual(r.pairing, { count: 50, coverage: 1, p50Ms: 8, p95Ms: 8, maxMs: 8 });
   assert.equal(r.romDeg, 111);
@@ -42,6 +42,22 @@ test("五档保持，保留有符号 Bias，按绝对误差计算 P95 和最大�
   assert.deepEqual(r.reference, { count: 50, biasDeg: 0, maeDeg: .8, p95Deg: 2, maxDeg: 2 });
   assert.equal(r.segments[1].metrics?.biasDeg, -2);
   assert.ok(Object.values(r.checks).every(v => v === "通过"));
+});
+
+test("按设备区分主轴、同时间戳及工程异常，零能量不提示旋转", () => {
+  const rows = Array.from({ length: 11 }, (_, i) => [
+    { ...sample("THIGH", i * 100), roll: i * 10, gx: 3, gy: 1, az: i % 4 ? 1 : 0 },
+    { ...sample("SHANK", i * 100, i * 5), gy: i ? 10 : -1999 },
+  ]).flat();
+  const r = analyzeEvidencePackage(fixture([...rows, { ...rows[21], id: "repeat" }]));
+  const [x, y] = r.motionAxes;
+  assert.deepEqual([x.Ex,x.Ey,x.Ez,x.roll,x.pitch,x.yaw], [.9,.1,0,90,0,0]);
+  assert.match(x.advice!, /旋转 90°/);
+  assert.deepEqual([x.sameTimestampCount,y.sameTimestampCount,y.dominantAxis,y.advice], [0,1,"Pitch/Y",null]);
+  assert.equal(r.imuHealth[0].periodicity, "PERIODIC_ACCEL_ALL_ZERO");
+  assert.equal(r.imuHealth[1].nearSaturationFrames, 1);
+  const [still] = analyzeEvidencePackage(fixture([sample("THIGH", 0)])).motionAxes;
+  assert.deepEqual([still.Ex, still.advice], [null,null]);
 });
 
 test("小腿断帧后重新就近配对，首对有偏航，严格区分 6°、15° 与超限", () => {
