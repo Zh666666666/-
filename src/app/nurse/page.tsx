@@ -45,6 +45,7 @@ import {
   emptySoapDraft,
 } from "@/components/nurse/nurse-templates";
 import { AlertHandlingDialog, type AlertHandlingPayload } from "@/components/nurse/alert-handling-dialog";
+import { rehabPrescriptionPayloadSchema } from "@/lib/rehab-coach";
 import { SoapRecordDialog } from "@/components/nurse/soap-record-dialog";
 import { NursingRecordCard, ReceiptSummary } from "@/components/nurse/nursing-record-card";
 import { CarePathway } from "@/components/nurse/care-pathway";
@@ -97,11 +98,11 @@ export default function NursePage() {
   const [aiState, setAiState] = useState<AiState>({ running: false, error: null });
   const [chartReady, setChartReady] = useState(false);
   const [recordFilter, setRecordFilter] = useState("ALL");
-  const [soapByPatient, setSoapByPatient] = useState<Record<string, { draft: SoapDraft; saving: boolean; message: string | null }>>({});
+  const [soapByPatient, setSoapByPatient] = useState<Record<string, { pending?: "rx" | "target"; draft: SoapDraft; saving: boolean; message: string | null }>>({});
   const soap = selectedPatientId ? soapByPatient[selectedPatientId] : undefined;
   const soapDraft = soap?.draft ?? emptySoapDraft();
 
-  function updateSoap(changes: { draft?: SetStateAction<SoapDraft>; saving?: boolean; message?: string | null }) {
+  function updateSoap(changes: { pending?: "rx" | "target"; draft?: SetStateAction<SoapDraft>; saving?: boolean; message?: string | null }) {
     if (!selectedPatientId) return;
     setSoapByPatient(previous => {
       const current = previous[selectedPatientId] ?? { draft: emptySoapDraft(), saving: false, message: null };
@@ -218,38 +219,64 @@ export default function NursePage() {
       return;
     }
 
+    const rx = soapDraft.prescription;
+    if (rx && !rehabPrescriptionPayloadSchema.safeParse(rx).success) {
+      updateSoap({ message: "请核对处方，屈曲角须为 31–150 的整数，疼痛停止阈值须为 1–7 的整数。" });
+      return;
+    }
+    let pending = soap?.pending;
     updateSoap({ saving: true, message: null });
 
     try {
-      const response = await fetch("/api/nursing-records", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          patientId: selectedPatientId,
-          nurseName: "刘护士",
-          actionType: soapDraft.actionType,
-          guidance: soapDraft.guidance,
-          notes: soapDraft.notes,
-          soap: {
-            subjective: soapDraft.subjective,
-            objective: soapDraft.objective,
-            assessment: composeSoapAssessment(soapDraft.diagnosis, soapDraft.assessment),
-            plan: soapDraft.plan,
-          },
-          nextFollowUp: soapDraft.nextFollowUp ? new Date(soapDraft.nextFollowUp).toISOString() : null,
-        }),
-      });
+      if (!pending) {
+        const response = await fetch("/api/nursing-records", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            patientId: selectedPatientId,
+            nurseName: "刘护士",
+            actionType: soapDraft.actionType,
+            guidance: soapDraft.guidance,
+            notes: soapDraft.notes,
+            soap: {
+              subjective: soapDraft.subjective,
+              objective: soapDraft.objective,
+              assessment: composeSoapAssessment(soapDraft.diagnosis, soapDraft.assessment),
+              plan: soapDraft.plan,
+            },
+            nextFollowUp: soapDraft.nextFollowUp ? new Date(soapDraft.nextFollowUp).toISOString() : null,
+          }),
+        });
 
-      if (!response.ok) {
-        throw new Error("Create SOAP record failed");
+        if (!response.ok) {
+          throw new Error("Create SOAP record failed");
+        }
       }
-
-      updateSoap({ draft: emptySoapDraft(), message: "SOAP 护理记录已保存并同步。" });
-      await refreshDashboard();
+      if (rx) {
+        const headers = { "Content-Type": "application/json" };
+        if (pending !== "target") {
+          pending = "rx";
+          const result = await fetch("/api/clinical-checkins", {
+            method: "POST", headers,
+            body: JSON.stringify({ patientId: selectedPatientId, kind: "REHAB_PRESCRIPTION", payload: rx }),
+          });
+          if (!result.ok) throw new Error();
+        }
+        if (rx.customTargetFlexion !== selectedPatient?.targetFlexion) {
+          pending = "target";
+          const result = await fetch("/api/patients/" + encodeURIComponent(selectedPatientId), {
+            method: "PATCH", headers, body: JSON.stringify({ targetFlexion: rx.customTargetFlexion }),
+          });
+          if (!result.ok) throw new Error();
+        }
+      }
+      updateSoap({ pending: undefined, draft: emptySoapDraft(), message: rx ? "SOAP 已保存，跟练处方已生效。" : "SOAP 护理记录已保存并同步。" });
     } catch {
-      updateSoap({ message: "SOAP 护理记录保存失败，请稍后重试。" });
+      updateSoap({ pending, message: pending === "target" ? "SOAP 已保存，处方已下发，但档案目标更新失败，请重试。"
+        : pending === "rx" ? "SOAP 已保存，处方下发未确认，请核对后重试。" : "SOAP 护理记录保存失败，未下发处方，请稍后重试。" });
     } finally {
       updateSoap({ saving: false });
+      void refreshDashboard();
     }
   }
 
@@ -286,6 +313,7 @@ export default function NursePage() {
   }
 
   function applySoapTemplate(key: SoapTemplateKey) {
+    if (soap?.saving || soap?.pending) return;
     const template = soapTemplateFor(key, selectedPatient);
     const label = soapTemplateOptions.find((item) => item.key === key)?.label ?? "SOAP 记录";
     updateSoap({ draft: template, message: `已生成${label}草稿，可继续编辑并保存。` });
@@ -464,6 +492,9 @@ export default function NursePage() {
                           </Link>
                         </Button>
                       ) : null}
+                      {selectedPatient && <Button asChild size="sm" variant="outline">
+                        <Link href={`/nurse/patients/${encodeURIComponent(selectedPatient.id)}/summary`}>门诊复诊摘要单</Link>
+                      </Button>}
                       {selectedLatest ? (
                         <Badge variant={selectedLatest.flexionAngle < 78 || (selectedLatest.source === "MANUAL" && selectedLatest.painScore != null && selectedLatest.painScore >= 7) ? "destructive" : "success"} className="px-3 py-1 text-sm">
                           最新 {formatTime(selectedLatest.recordedAt)}
@@ -637,7 +668,7 @@ export default function NursePage() {
                         </button>
                       ))}
                     </div>
-                    <SoapRecordDialog selectedPatient={selectedPatient} draft={soapDraft} setDraft={draft => updateSoap({ draft })} saving={soap?.saving ?? false} message={soap?.message ?? null} onSubmit={createSoapRecord} />
+                    <SoapRecordDialog key={selectedPatientId} pending={soap?.pending} selectedPatient={selectedPatient} draft={soapDraft} setDraft={draft => updateSoap({ draft })} saving={soap?.saving ?? false} message={soap?.message ?? null} onSubmit={createSoapRecord} />
                     <ReceiptSummary records={filteredNursingRecords} />
                     {filteredNursingRecords.length === 0 ? (
                       <p className="rounded-2xl bg-white/70 p-4 text-[#576860]">暂无匹配护理记录。</p>

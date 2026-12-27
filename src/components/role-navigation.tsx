@@ -155,6 +155,7 @@ export function RoleNavigation() {
 
   if (
     !role ||
+    /^\/nurse\/patients\/[^/]+\/summary$/.test(pathname) ||
     pathname === "/" ||
     pathname === "/help" ||
     pathname === "/login" ||

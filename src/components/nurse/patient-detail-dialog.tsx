@@ -39,6 +39,7 @@ export function PatientDetailDialog({ patient, records, alerts, nursingRecords, 
           <Badge className="w-fit bg-sky-600 text-white">{patient.medicalRecordNo}</Badge>
           <DialogTitle>{patient.name} · 术后第 {daysAfterSurgery(patient.surgeryDate)} 天</DialogTitle>
         <DialogDescription>{patient.roomNumber ?? "居家随访"} · 目标屈曲 {patient.targetFlexion}° · 风险等级 {patient.riskLevel}</DialogDescription>
+        <Button asChild variant="outline"><Link href={`/nurse/patients/${encodeURIComponent(patient.id)}/summary`}>门诊复诊摘要单</Link></Button>
         <Button asChild variant="outline" className="w-fit"><Link href={`/nurse/patients/${encodeURIComponent(patient.id)}`}><ClipboardCheck className="size-4" />查看并编辑完整患者档案</Link></Button>
         </DialogHeader>
         <div className="grid gap-4">

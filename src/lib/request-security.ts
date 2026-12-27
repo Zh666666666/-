@@ -36,7 +36,7 @@ export function gatewayCanAccess(pathname: string, method: string) {
 export function roleCanAccessApi(role: UserRole, pathname: string, method: string) {
   const normalizedMethod = method.toUpperCase();
 
-  if (normalizedMethod === "PATCH" && (pathname.startsWith("/api/alerts/") || pathname.startsWith("/api/clinical-checkins/"))) {
+  if (normalizedMethod === "PATCH" && (/^\/api\/patients\/[^/]+$/.test(pathname) || pathname.startsWith("/api/alerts/") || pathname.startsWith("/api/clinical-checkins/"))) {
     return role === "nurse";
   }
 

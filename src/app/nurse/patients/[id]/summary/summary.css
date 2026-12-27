@@ -1,0 +1,19 @@
+.visit-sheet h2 {
+  margin: 1em 0 .25em;
+  font-size: 1.1em;
+  font-weight: 700;
+  border-bottom: 1px solid currentColor;
+}
+@media print {
+  @page { size: A4 portrait; margin: 13mm; }
+  body:has(.visit-sheet), .visit-sheet {
+    color: black;
+    background: white;
+    padding: 0;
+    margin: 0;
+    max-width: none;
+    font: 10pt/1.45 sans-serif;
+  }
+  .visit-sheet h2 { break-after: avoid; }
+  .visit-sheet article, .visit-sheet footer { break-inside: avoid; }
+}

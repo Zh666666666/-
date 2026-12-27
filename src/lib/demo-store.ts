@@ -441,6 +441,15 @@ export function dashboardAlerts(alerts: AlertItem[]) {
   return [...unresolved, ...resolved];
 }
 
+export function setDemoTargetFlexion(id: string, targetFlexion: number) {
+  const state = getState();
+  const index = state.patients.findIndex(row => row.id === id);
+  if (index < 0) return null;
+  const patient = { ...state.patients[index], targetFlexion, updatedAt: new Date().toISOString() };
+  state.patients = state.patients.map(row => row.id === id ? patient : row);
+  return patient;
+}
+
 export function getDemoDashboardData(patientIds?: string[]): DashboardData {
   const state = getState();
 

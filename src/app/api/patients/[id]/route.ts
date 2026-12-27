@@ -4,7 +4,10 @@ import { runtimeUnavailableResponse } from "@/lib/api-runtime";
 import { isDemoMode } from "@/lib/env";
 import { ageFromDateOfBirth, patientRecordSchema } from "@/lib/patient-record";
 import { prisma } from "@/lib/prisma";
-import { seedPatients, type PatientSummary } from "@/lib/rehab";
+import { z } from "zod";
+import { getDemoDashboardData, setDemoTargetFlexion } from "@/lib/demo-store";
+import { rehabPrescriptionPayloadSchema } from "@/lib/rehab-coach";
+import { type PatientSummary } from "@/lib/rehab";
 import { getDataAccessContext } from "@/lib/server-access";
 import { canAccessPatient } from "@/lib/access-control";
 
@@ -44,7 +47,7 @@ export async function GET(_request: Request, context: RouteContext) {
   const { id } = await context.params;
   if (!canAccessPatient(access, id)) return NextResponse.json({ error: "无权查看这份患者档案。" }, { status: 403 });
   if (isDemoMode()) {
-    const patient = seedPatients.find((patient) => patient.id === id);
+    const patient = getDemoDashboardData().patients.find((patient) => patient.id === id);
     return patient ? NextResponse.json(patient) : NextResponse.json({ error: "患者档案不存在。" }, { status: 404 });
   }
   const patient = await prisma.patient.findFirst({ where: {
@@ -53,6 +56,33 @@ export async function GET(_request: Request, context: RouteContext) {
       : { profiles: { some: { userId: access.userId, role: "patient" } } }),
   } });
   return patient ? NextResponse.json(await serializePatient(patient)) : NextResponse.json({ error: "患者档案不存在。" }, { status: 404 });
+}
+
+export async function PATCH(request: Request, context: RouteContext) {
+  const unavailable = runtimeUnavailableResponse();
+  if (unavailable) return unavailable;
+  const access = await getDataAccessContext({ requireDemoLogin: true });
+  const { id } = await context.params;
+  if (!access) return NextResponse.json({ error: "请先登录" }, { status: 401 });
+  if (access.role !== "nurse" || !canAccessPatient(access, id)) {
+    return NextResponse.json({ error: "无权更新训练目标" }, { status: 403 });
+  }
+  const parsed = z.strictObject({ targetFlexion: rehabPrescriptionPayloadSchema.shape.customTargetFlexion.unwrap() })
+    .safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "训练目标无效" }, { status: 400 });
+  const { targetFlexion } = parsed.data;
+  const updated = isDemoMode() ? setDemoTargetFlexion(id, targetFlexion) : await prisma.$transaction(async tx => {
+    const result = await tx.patient.updateMany({
+      where: { id, primaryNurseUserId: access.userId }, data: { targetFlexion },
+    });
+    if (!result.count) return null;
+    await tx.patientAccessAudit.create({ data: {
+      patientId: id, userId: access.userId, action: "PATIENT_UPDATED",
+      actorUserId: access.userId, actorRole: "nurse", details: { changedFields: ["targetFlexion"] },
+    } });
+    return true;
+  });
+  return updated ? NextResponse.json({ id, targetFlexion }) : NextResponse.json({ error: "档案不存在或权限已变更" }, { status: 404 });
 }
 
 export async function PUT(request: Request, context: RouteContext) {
@@ -78,7 +108,7 @@ async function updatePatient(request: Request, context: RouteContext) {
   const parsed = patientRecordSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "患者资料格式不正确。" }, { status: 400 });
   if (isDemoMode()) {
-    const patient = seedPatients.find((patient) => patient.id === id);
+    const patient = getDemoDashboardData().patients.find((patient) => patient.id === id);
     return patient ? NextResponse.json({ ...patient, ...parsed.data, updatedAt: new Date().toISOString() })
       : NextResponse.json({ error: "患者档案不存在。" }, { status: 404 });
   }

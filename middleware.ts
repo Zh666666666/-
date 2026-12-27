@@ -94,6 +94,9 @@ function redirectForMismatchedRole(request: NextRequest, pathname: string, role:
     return redirectTo(request, "/nurse");
   }
 
+  // The summary server page checks the patient assignment before loading data.
+  if (/^\/nurse\/patients\/[^/]+\/summary\/?$/.test(pathname)) return null;
+
   if (pathname.startsWith("/nurse") && role !== "nurse") {
     return redirectTo(request, "/family");
   }

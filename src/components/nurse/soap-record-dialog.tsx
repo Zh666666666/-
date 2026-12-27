@@ -1,4 +1,4 @@
-import { type Dispatch, type SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { ClipboardCheck, FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,14 +8,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { type PatientSummary } from "@/lib/rehab";
 import { type SoapDraft, commonNursingDiagnoses } from "@/components/nurse/nurse-templates";
 
-export function SoapRecordDialog({ selectedPatient, draft, setDraft, saving, message, onSubmit }: {
+import { ClinicalFill, PrescriptionPanel } from "./nurse-records-panel";
+
+export function SoapRecordDialog({ pending, selectedPatient, draft, setDraft, saving, message, onSubmit }: {
   selectedPatient: PatientSummary | null;
   draft: SoapDraft;
   setDraft: Dispatch<SetStateAction<SoapDraft>>;
+  pending?: string;
   saving: boolean;
   message: string | null;
   onSubmit: () => Promise<void>;
 }) {
+  const [loading, setLoading] = useState(false);
   function update(key: keyof SoapDraft, value: string) {
     setDraft((current) => ({ ...current, [key]: value }));
   }
@@ -35,7 +39,9 @@ export function SoapRecordDialog({ selectedPatient, draft, setDraft, saving, mes
           <DialogDescription>按 Subjective、Objective、Assessment、Plan 完整记录护理评估，便于交接班查看患者感受、客观数据、护理判断和照护计划。</DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4">
+        <div className="grid min-w-0 gap-4">
+          <fieldset disabled={saving || !!pending} className="grid min-w-0 gap-4">
+          {selectedPatient && <ClinicalFill loading={loading} setLoading={setLoading} patient={selectedPatient} setDraft={setDraft} />}
           <div className="grid gap-3 md:grid-cols-2">
             <label className="grid gap-2 text-sm font-medium text-slate-700">
               护理类型
@@ -78,15 +84,17 @@ export function SoapRecordDialog({ selectedPatient, draft, setDraft, saving, mes
             <SoapField label="P 护理计划" value={draft.plan} onChange={(value) => update("plan", value)} />
           </div>
 
+          {selectedPatient && <PrescriptionPanel patient={selectedPatient} setDraft={setDraft} rx={draft.prescription} />}
           <label className="grid gap-2 text-sm font-medium text-slate-700">
             交接备注
             <Input value={draft.notes} onChange={(event) => update("notes", event.target.value)} placeholder="可选：交接班、家属沟通、照护压力或情绪观察备注" />
           </label>
 
-          {message ? <p className="rounded-2xl bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-800">{message}</p> : null}
-          <Button size="lg" variant="elder" onClick={onSubmit} disabled={saving || !selectedPatient}>
+          </fieldset>
+          {message ? <p role="status" className="rounded-2xl bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-800">{message}</p> : null}
+          <Button size="lg" variant="elder" onClick={onSubmit} disabled={loading || saving || !selectedPatient}>
             <FileText className="size-5" />
-            {saving ? "正在保存" : "保存 SOAP 记录"}
+            {saving ? "正在保存" : pending === "target" ? "仅重试档案目标更新" : pending ? "重试处方下发" : "保存 SOAP 记录"}
           </Button>
         </div>
       </DialogContent>

@@ -108,7 +108,7 @@ export default function CoachPage() {
       <Link href="/family" className="inline-flex min-h-11 items-center text-[#0062cc]"><ChevronLeft />家庭首页</Link>
       <h1 className="text-3xl font-bold">今日跟练</h1>
       {!plan ? error ? <p role="alert">暂时无法读取处方，请核对档案和手术日期后刷新。</p> : <p>正在读取今日处方…</p> : <>
-        <p>{plan.patient.name} · 术后第 {plan.days} 天 · {stages[plan.stage]} · {plan.prescribed ? "护士处方" : "分期参考"}</p>
+        <p>{plan.patient.name} · 术后第 {plan.days} 天 · {stages[plan.stage]} · 目标屈曲 {plan.targetFlexion}° · 疼痛 {plan.stopPainThreshold} 分停练 · {plan.prescribed ? "护士处方" : "分期参考"}</p>
         <section className={card}>
           <h2 className="text-xl font-bold">开练前 · 10 秒安全快问</h2>
           <label className="mt-4 block">现在疼几分？ <strong className="float-right">{pain} / 10</strong>

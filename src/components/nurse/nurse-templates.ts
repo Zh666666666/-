@@ -11,6 +11,7 @@ export type GuidanceState = {
 };
 
 export type SoapDraft = NursingSoapFields & {
+  prescription?: import("@/lib/rehab-coach").RehabPrescription;
   diagnosis: string;
   guidance: string;
   notes: string;
