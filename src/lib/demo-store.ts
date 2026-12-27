@@ -33,12 +33,13 @@ import {
   shouldMaterializeClinicalRecord,
 } from "@/lib/sensor-ingestion";
 
+import { evaluateKoosJr, type KoosJrRecord } from "./koos-jr";
 import type { SafetyRecord } from "./clinical-safety";
 
 type DemoNursingRecord = Omit<NursingRecordItem, "soap">;
 
 type DemoState = Omit<DashboardData, "nursingRecords"> & {
-  clinicalCheckins: SafetyRecord[];
+  clinicalCheckins: (SafetyRecord | KoosJrRecord)[];
   nursingRecords: DemoNursingRecord[];
   profiles: ProfileItem[];
   appointments: AppointmentItem[];
@@ -328,7 +329,15 @@ function initialState(): DemoState {
     ],
     sensorSessions: [],
     sensorSamples: [],
-    clinicalCheckins: [],
+    clinicalCheckins: [[1, 2, 1, 2, 1, 2, 2], [2, 3, 2, 3, 2, 3, 2]].map((answers, index): KoosJrRecord => {
+      const recordedAt = new Date(Date.now() - (index + 1) * 7 * 86400000).toISOString();
+      const { intervalScore, summary, riskLevel } = evaluateKoosJr({ answers });
+      return {
+        id: "demo-koos-" + index, patientId: seedPatients[0].id, kind: "KOOS_JR",
+        recordedAt, createdAt: recordedAt, nurseReviewedAt: null, payload: { answers },
+        score: intervalScore, summary, riskLevel,
+      };
+    }),
     gatewaySampleIds: new Set(),
     calibrationRecords: [
       {
@@ -401,7 +410,7 @@ export function listDemoCheckins(patientId: string, kind: string, limit: number)
   return getState().clinicalCheckins.filter(row => row.patientId === patientId && row.kind === kind).slice(0, limit);
 }
 
-export function saveDemoCheckin(row: SafetyRecord, alert: AlertItem | null) {
+export function saveDemoCheckin(row: SafetyRecord | KoosJrRecord, alert: AlertItem | null) {
   const state = getState();
   if (!state.patients.some(patient => patient.id === row.patientId)) return null;
   state.clinicalCheckins.unshift(row);

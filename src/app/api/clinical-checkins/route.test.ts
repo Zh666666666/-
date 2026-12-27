@@ -106,3 +106,46 @@ test("demo persists history and alerts, only nurses can review and first timesta
     process.env.APP_MODE = "production";
   }
 });
+
+const koos = (patientId: string, extra = {}) => new Request(url, {
+  method: "POST", body: JSON.stringify({ patientId, kind: "KOOS_JR", payload: { answers: Array(7).fill(1), ...extra } }),
+});
+
+test("KOOS production rejects forged score and foreign patient, saves computed interval without safety alert", async () => {
+  const { POST } = await import("./route");
+  Object.assign(prisma.clinicalCheckin, { findFirst: async ({ where }: { where: unknown }) => {
+    assert.deepEqual(where, { patientId: "p1", kind: "KOOS_JR" });
+    return { score: 59.4 };
+  } });
+  await asUser("family", "user1", async () => {
+    const before = writes.length;
+    assert.equal((await POST(koos("p1", { score: 100 }))).status, 400);
+    assert.equal((await POST(koos("p2"))).status, 403);
+    const row = await (await POST(koos("p1"))).json();
+    assert.equal(row.delta, 8.9);
+    assert.equal(row.rawTotal, 7);
+    assert.equal((writes.at(-1) as { score: number }).score, 68.3);
+    assert.equal(writes.length, before + 1);
+  });
+});
+
+test("KOOS demo scopes and separates seeded history from safety checkins", async () => {
+  const { POST, GET } = await import("./route");
+  const { cookies } = await import("next/headers");
+  process.env.APP_MODE = "demo";
+  try {
+    await asUser("family", "demo", async () => {
+      const id = "demo-patient-1";
+      assert.equal((await POST(koos(id))).status, 401);
+      (await cookies()).set("tka-role", "family");
+      assert.equal((await POST(koos("demo-patient-2"))).status, 403);
+      const history = async () => (await GET(new Request(url + "?patientId=" + id + "&kind=KOOS_JR"))).json();
+      assert.equal((await history()).length, 2);
+      const row = await (await POST(koos(id))).json();
+      assert.equal(row.delta, 8.9);
+      assert.deepEqual((await history()).map((item: { score: number }) => item.score), [68.3, 59.4, 44.9]);
+    });
+  } finally {
+    process.env.APP_MODE = "production";
+  }
+});

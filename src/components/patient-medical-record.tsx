@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { RecoveryCurveChart } from "@/components/recovery-curve-chart";
 import { NurseSafetyCheck } from "@/components/nurse-safety-check";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ChevronLeft, CheckCircle2, ClipboardList, RefreshCw, Save, ShieldCheck, Stethoscope, UserRound } from "lucide-react";
@@ -118,6 +119,7 @@ export function PatientMedicalRecord({ role, patientId, backHref, standalone = f
   return <section className={layout}>
     <div className="mx-auto max-w-5xl space-y-3 md:space-y-4">
       {navigation}
+      {role === "nurse" && <RecoveryCurveChart key={"curve-" + patient.id} patient={patient} />}
       {role === "nurse" && <NurseSafetyCheck key={patient.id} patient={patient} />}
       <header className="rounded-[22px] bg-white px-4 pb-4 pt-2 md:px-6">
         <div className="flex flex-wrap items-center justify-between gap-x-2">

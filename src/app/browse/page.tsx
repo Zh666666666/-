@@ -37,6 +37,14 @@ type BrowseTile = {
 
 const familyTiles: BrowseTile[] = [
   {
+    href: "/family/koos-jr",
+    title: "膝盖功能自评",
+    keywords: "KOOS JR 膝关节 功能 量表 疼痛 僵硬 恢复 趋势",
+    icon: TrendingUp,
+    iconColor: "text-[#008468]",
+    iconBg: "bg-[#008468]/10",
+  },
+  {
     href: "/family/safety-check",
     title: "安全快筛",
     keywords: "血栓 切口 拍照 抗凝 止痛 用药 打卡 DVT PE",

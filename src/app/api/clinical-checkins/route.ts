@@ -3,6 +3,7 @@ import { z } from "zod";
 import { runtimeUnavailableResponse } from "@/lib/api-runtime";
 import { evaluateSafetyCheckin, flagLabels, safetyCheckinSchema } from "@/lib/clinical-safety";
 import { getDemoProfile, listDemoCheckins, saveDemoCheckin } from "@/lib/demo-store";
+import { evaluateKoosJr, koosJrPayloadSchema } from "@/lib/koos-jr";
 import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import { getDataAccessContext, requestCanAccessPatient } from "@/lib/server-access";
@@ -13,7 +14,10 @@ const query = z.strictObject({
   kind: z.enum(ClinicalCheckinKind).default("SAFETY_CHECKIN"),
   limit: z.coerce.number().int().min(1).max(30).default(7),
 });
-const input = z.strictObject({ patientId, kind: z.literal("SAFETY_CHECKIN"), payload: safetyCheckinSchema });
+const input = z.discriminatedUnion("kind", [
+  z.strictObject({ patientId, kind: z.literal("SAFETY_CHECKIN"), payload: safetyCheckinSchema }),
+  z.strictObject({ patientId, kind: z.literal("KOOS_JR"), payload: koosJrPayloadSchema }),
+]);
 const maxBytes = 512 * 1024;
 
 function serialize(row: ClinicalCheckin) {
@@ -76,9 +80,25 @@ export async function POST(request: Request) {
   const body = await readBody(request).catch(() => null);
   if (body === undefined) return Response.json({ error: "请求超过 512 KB" }, { status: 413 });
   const parsed = input.safeParse(body);
-  if (!parsed.success) return Response.json({ error: "请检查快筛内容和照片格式" }, { status: 400 });
+  if (!parsed.success) return Response.json({ error: "请检查自评答案、快筛内容或照片格式" }, { status: 400 });
   const blocked = await denied(request, parsed.data.patientId, true);
   if (blocked) return blocked;
+
+  if (parsed.data.kind === "KOOS_JR") {
+    const { patientId, kind, payload } = parsed.data;
+    const previous = isDemoMode() ? listDemoCheckins(patientId, kind, 1)[0]
+      : await prisma.clinicalCheckin.findFirst({
+        where: { patientId, kind }, orderBy: [{ recordedAt: "desc" }, { id: "desc" }], select: { score: true },
+      });
+    const result = evaluateKoosJr(payload, previous?.score);
+    const data = { ...parsed.data, score: result.intervalScore, summary: result.summary, riskLevel: result.riskLevel };
+    const now = new Date().toISOString();
+    const row = isDemoMode()
+      ? saveDemoCheckin({ ...data, id: crypto.randomUUID(), recordedAt: now, createdAt: now, nurseReviewedAt: null }, null)
+      : serialize(await prisma.clinicalCheckin.create({ data }));
+    if (!row) return Response.json({ error: "患者不存在" }, { status: 404 });
+    return Response.json({ ...row, ...result });
+  }
 
   const { patientId, payload } = parsed.data;
   const { severity, flags, riskLevel, summary, code } = evaluateSafetyCheckin(payload);

@@ -184,7 +184,7 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/family/:path*",
+    "/family/:path*", // Includes /family/koos-jr under the family-only role guard.
     "/nurse/:path*",
     "/browse/:path*",
     "/appointments/:path*",

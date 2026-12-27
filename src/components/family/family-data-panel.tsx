@@ -1,5 +1,6 @@
 "use client";
 
+import { RecoveryCurveChart } from "@/components/recovery-curve-chart";
 import Link from "next/link";
 import { Activity, BatteryCharging, CheckCircle2, HeartPulse, Radio } from "lucide-react";
 
@@ -46,6 +47,9 @@ export function FamilyDataPanel({
 }: Props) {
   return (
     <div className="family-view-enter grid gap-4 md:gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+      {patient && <div className="min-w-0 lg:col-span-2">
+        <RecoveryCurveChart key={patient.id} patient={patient} records={recentRecords} />
+      </div>}
       <Card className={cn(panelClass, "overflow-hidden")}>
         <CardHeader className="p-4 pb-2 md:p-6 md:pb-2">
           <p className="hidden text-xs font-semibold uppercase tracking-[0.22em] text-[#8f6427] md:block">Brace Data</p>
@@ -113,7 +117,7 @@ export function FamilyDataPanel({
               等待第一条智能护膝数据。
             </p>
           ) : (
-            recentRecords.map((record) => (
+            recentRecords.slice(0, 5).map((record) => (
               <div key={record.id} className="rounded-[16px] border border-black/[0.05] bg-[#F9F9FB] p-3.5 md:rounded-xl md:border-[var(--hairline)] md:bg-white/70 md:p-4 md:shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]">
                 <div className="flex items-center justify-between gap-3">
                   <div>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { RecoveryCurveChart } from "@/components/recovery-curve-chart";
 import { NurseSafetyCheck } from "@/components/nurse-safety-check";
 import { type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
 import {
@@ -440,7 +441,10 @@ export default function NursePage() {
 
             <div className="min-w-0 space-y-3 md:space-y-5">
               {activeWorkspace === "overview" && selectedPatient && (
-                <NurseSafetyCheck key={selectedPatient.id} patient={selectedPatient} />
+                <>
+                  <NurseSafetyCheck key={selectedPatient.id} patient={selectedPatient} />
+                  <RecoveryCurveChart key={"curve-" + selectedPatient.id} patient={selectedPatient} records={records} />
+                </>
               )}
               {activeWorkspace === "overview" ? (
                 <Card className={cn(nursePanelClass, "family-view-enter")}>

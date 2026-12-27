@@ -101,7 +101,7 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
         }
         currentId = current.id;
         setPatient(current);
-        setRecentRecords(dashboard.records.filter(record => record.patientId === current.id).slice(-5).reverse());
+        setRecentRecords(dashboard.records.filter(record => record.patientId === current.id).reverse());
         setAiAnalyses(dashboard.aiAnalyses.filter(item => item.patientId === current.id));
         setAlerts(dashboard.alerts.filter(item => item.patientId === current.id));
         setNursingRecords(dashboard.nursingRecords.filter(item => item.patientId === current.id));
@@ -210,7 +210,7 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
         const payload = (await response.json()) as { record: KneeDataPoint };
         if (!stopped) {
           setLatestRecord(payload.record);
-          setRecentRecords((current) => [payload.record, ...current].slice(0, 5));
+          setRecentRecords((current) => [payload.record, ...current]);
           setUploadState("synced");
         }
       } catch {
@@ -359,10 +359,16 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
         </nav>
 
         {activeWorkspace === "today" && (
+          <>
+          <Link href="/family/koos-jr" className="flex items-center justify-between rounded-2xl bg-white p-4 text-lg font-semibold text-[#0062cc]">
+            膝盖功能自评
+            <span className="flex items-center text-sm">KOOS JR <ChevronRight className="size-5" /></span>
+          </Link>
           <Link href="/family/safety-check" className="flex items-center justify-between rounded-2xl bg-white p-4 text-lg font-semibold text-[#0062cc]">
             今日必做 · 安全快筛
             <span className="flex items-center text-sm">约 30 秒 <ChevronRight className="size-5" /></span>
           </Link>
+          </>
         )}
         {activeWorkspace === "today" ? (
           <FamilyTodayPanel
@@ -399,7 +405,7 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
             battery={battery}
             recentRecords={recentRecords}
             onManualSaved={(record, alert) => {
-              setRecentRecords(rows => [record, ...rows.filter(row => row.id !== record.id)].slice(0, 5));
+              setRecentRecords(rows => [record, ...rows.filter(row => row.id !== record.id)]);
               if (alert) setAlerts(rows => [alert, ...rows.filter(row => row.id !== alert.id)]);
             }}
           />
