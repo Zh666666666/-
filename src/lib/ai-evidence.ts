@@ -1,3 +1,4 @@
+import { isCorruptSixAxisFrame } from "./imu-health";
 import type { RehabMetrics } from "./rehab-metrics";
 
 export function matchesAnalysisSession(
@@ -15,6 +16,7 @@ export function canAnalyzeSession(status: string, metrics: RehabMetrics) {
 }
 
 type ProviderSample = {
+  angleVersion?: string;
   recordedAt: string;
   placement: string;
   roll: number | null;
@@ -65,7 +67,7 @@ export function buildAiProviderEvidence(input: ProviderEvidenceInput) {
       warnings: input.metrics.warnings,
       safetyBoundary: input.metrics.safetyBoundary,
     },
-    rawEvidence: input.samples.map((sample) => ({
+    rawEvidence: input.samples.filter(s => s.angleVersion !== "gravity-tilt-v2" || !isCorruptSixAxisFrame(s)).map((sample) => ({
       offsetSeconds: Math.max(0, (new Date(sample.recordedAt).getTime() - startedAtMs) / 1000),
       placement: sample.placement,
       roll: sample.roll,

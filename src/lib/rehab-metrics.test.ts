@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { calculateRehabMetrics } from "./rehab-metrics";
+import { existsSync, readFileSync } from "node:fs";
+import { motion, calibration, epoch } from "../../scripts/synthetic-motion";
+import { gravityTiltDiagnostics, evidenceDiagnostics } from "./evidence-diagnostics";
+import { isCorruptSixAxisFrame, hasAttitudeIntegrityFailure } from "./imu-health";
+import { measurementVersion } from "./measurement-version";
+import { gravityTiltFlexion, poseIssue } from "./pose-consistency";
+import { resolveTrustedClinicalPairAngle } from "./sensor-ingestion";
+import { buildSynchronizedPairs, calculateRehabMetrics, evidencePairs } from "./rehab-metrics";
 import type { KneeDataPoint, SensorSampleItem } from "./rehab";
 
 function sample(index: number, angle: number, overrides: Partial<SensorSampleItem> = {}): SensorSampleItem {
@@ -219,3 +226,141 @@ test("accepts synchronized mapped devices without forcing software zero calibrat
   assert.equal(failedPairing.dataQuality.synchronizedPairs, 0);
   assert.equal(failedPairing.risk.score, null);
 });
+
+const angleVersion = "gravity-tilt-v2";
+const zero = { zeroGeneration: "legacy", offset: { roll: 0, pitch: 0, yaw: 0 } };
+const baseline = { angleVersion, thigh: zero, shank: zero };
+const version = measurementVersion({ angleVersion, zeroGeneration: "legacy", softwareZero: zero.offset });
+
+test("six-axis corruption boundaries and attitude findings are independent", () => {
+  for (const frame of [{ ax: 0, ay: 0, az: 0 }, { ax: .01, gy: -1980 }, { ax: -15.8 }, { gz: 1980 }]) {
+    assert.ok(isCorruptSixAxisFrame(frame));
+  }
+  assert.equal(isCorruptSixAxisFrame({ ax: .01, ay: 0, az: 0, gz: -1979 }), false);
+  assert.equal(hasAttitudeIntegrityFailure([{ code: "ACCEL_ALL_ZERO" }, { code: "GYRO_NEAR_SATURATION" }]), false);
+  for (const code of ["GYRO_ZERO_POSE_MOTION", "POSE_GYRO_DIVERGENCE"]) {
+    assert.ok(hasAttitudeIntegrityFailure([{ code }]));
+  }
+});
+
+test("v2 restores each reference, ignores yaw, checks 6 degree error and consecutive roll", () => {
+  const thigh = { ...sample(0, 0), ...version, placement: "THIGH" as const, deviceId: goodCalibration.thighDeviceId,
+    yaw: -170, zeroKey: '["legacy",90,10,170]' };
+  const shank = { ...sample(0, 30), ...version, yaw: 170, zeroKey: '["legacy",0,-40,-170]' };
+  const pair = { thigh, shank, flexionAngle: 30 };
+  assert.ok(Math.abs(gravityTiltFlexion(thigh, shank)! - 30) < 1e-8);
+  const both = gravityTiltFlexion({ ...thigh, pitch: 30 }, shank)!;
+  assert.ok(both > 42 && both < 43);
+  assert.equal(poseIssue([{ ...pair, flexionAngle: 36 }]), null);
+  assert.equal(poseIssue([{ ...pair, flexionAngle: 36.1 }]), "POSE_DISAGREEMENT");
+  assert.equal(poseIssue([{ ...pair, thigh: { ...thigh, zeroKey: "invalid" } }]), "POSE_ZERO_REQUIRED");
+  assert.equal(poseIssue([{ ...pair, thigh: { ...thigh, roll: -181 } }]), "POSE_INCOMPLETE");
+  const rolled = { thigh, shank: { ...shank, pitch: 0, roll: 46 }, flexionAngle: 46 };
+  assert.equal(poseIssue([rolled, rolled, pair, rolled]), null);
+  assert.equal(poseIssue([rolled, rolled, rolled]), "POSE_DISAGREEMENT");
+  const args = { current: shank, opposite: thigh, calibration: goodCalibration, currentBindingMatches: true };
+  assert.ok(Math.abs(resolveTrustedClinicalPairAngle(args)! - 30) < 1e-8);
+  assert.equal(resolveTrustedClinicalPairAngle({ ...args, current: { ...shank, gx: 1997 } }), null);
+});
+
+test("impact windows break at torn frames and require three calm opposite-side frames for detachment", () => {
+  const frames = motion(10).slice(0, 8).map(s => ({ ...s, ...version }));
+  const leg = frames.filter(f => f.placement === "THIGH");
+  const peers = frames.filter(f => f.placement === "SHANK").slice(0, 3).map(f => ({ ...f, gy: 0 }));
+  leg[0].az = .3;
+  leg[2].az = 3;
+  leg[2].gx = 500;
+  const warnings = (samples: SensorSampleItem[]) => calculateRehabMetrics({
+    samples, clinicalRecords: [], now: new Date(epoch + 1000),
+  }).warnings.map(w => [w.code, w.severity]);
+  for (const fault of [{ az: 0 }, { ax: 15.94 }, { gx: 1997 }]) {
+    assert.deepEqual(warnings(leg.map((f, i) => i === 1 ? { ...f, ...fault } : f)),
+      [["SIX_AXIS_DEGRADED", "INFO"]]);
+  }
+  assert.deepEqual(warnings([...leg, ...peers]), [["SENSOR_DETACHED", "WATCH"]]);
+  for (const legacy of [undefined, "pitch-difference-v1"]) {
+    assert.deepEqual(warnings([...leg, ...peers].map(f => ({ ...f, angleVersion: legacy }))),
+      [["POSSIBLE_FALL_IMPACT", "HIGH"]]);
+  }
+  for (const other of [[], peers.slice(1), peers.map(f => ({ ...f, gx: 80 })),
+    peers.map(f => ({ ...f, sessionId: "other" }))]) {
+    assert.deepEqual(warnings([...leg, ...other]), [["POSSIBLE_FALL_IMPACT", "HIGH"]]);
+  }
+});
+
+test("only v2 tolerates up to one quarter corrupt per side and never ignores attitude failure", () => {
+  const frames = motion(20).slice(0, -2).map(s => ({ ...s, ...version }));
+  const evaluate = (samples: SensorSampleItem[]) => calculateRehabMetrics({
+    samples, clinicalRecords: [], calibration: { ...calibration, baseline }, now: new Date(epoch + 12000),
+  });
+  const degraded = frames.map((f,i) => i % 8 === 0 ? { ...f, az: 0 } : f);
+  const metrics = evaluate(degraded);
+  assert.ok(metrics.clinicalEligible);
+  assert.equal(metrics.training.repetitions, 3);
+  assert.deepEqual(metrics.warnings.map(w => [w.code, w.severity]), [["SIX_AXIS_DEGRADED", "INFO"]]);
+  assert.equal(evidencePairs(degraded).length, 80);
+  assert.ok(evidencePairs(degraded).every(f => !isCorruptSixAxisFrame(f)));
+  const excess = degraded.map((f,i) => i === 2 ? { ...f, gx: 1997 } : f);
+  const broken = degraded.map(f => ({ ...f, gy: 0 }));
+  assert.ok(evaluate(broken).dataQuality.reasonCodes.includes("GYRO_ZERO_POSE_MOTION"));
+  for (const stream of [excess, broken, degraded.map(f => ({ ...f, angleVersion: "pitch-difference-v1" })),
+    degraded.map(f => ({ ...f, angleVersion: undefined }))]) {
+    assert.equal(evaluate(stream).rom.value, null);
+    assert.deepEqual(evidencePairs(stream), []);
+  }
+});
+
+test("v2 truncates detached poses but still rejects genuine gaps in a degraded cycle", () => {
+  const frames = motion(10, 2, 80).map(s => ({ ...s, ...version }));
+  const evaluate = (samples: SensorSampleItem[]) => calculateRehabMetrics({
+    samples, clinicalRecords: [], calibration: { ...calibration, baseline }, now: new Date(epoch + 8100),
+  });
+  const detached = frames.map(f => {
+    const time = Date.parse(f.recordedAt) - epoch;
+    if (f.placement === "THIGH" || time < 4800) return f;
+    return { ...f, roll: 100, az: time === 4903 ? .2 : time === 5003 ? 4 : 1, gx: time === 5003 ? 600 : 0 };
+  });
+  const result = evaluate(detached);
+  assert.equal(result.training.repetitions, 1);
+  assert.equal(result.clinicalEligible, true);
+  assert.ok(result.warnings.some(w => w.code === "SENSOR_DETACHED"));
+  const gap = frames.filter(f => Math.abs(Date.parse(f.recordedAt) - epoch - 2000) > 400);
+  gap[2].az = 0;
+  assert.equal(evaluate(gap).training.repetitions, 1);
+});
+
+const capture = "artifacts/real-leg-capture/leg-trial-20261226-225907-raw.json";
+test("local real-leg replay with recorded software zeros and reconstructed v2 gateway estimates",
+  { skip: !existsSync(capture) }, () => {
+    type Raw = Omit<Parameters<typeof evidenceDiagnostics>[0][number], "deviceId" | "deviceName">;
+    const data: { frames: Raw[]; softwareZeroFirst3s: Record<Raw["placement"], typeof zero.offset>;
+      startedAt: string; endedAt: string } = JSON.parse(readFileSync(capture, "utf8"));
+    const offsets = data.softwareZeroFirst3s;
+    const rows = data.frames.map(f => {
+      const offset = offsets[f.placement];
+      return { ...f, deviceId: f.placement, deviceName: "replay", roll: f.roll - offset.roll,
+        pitch: f.pitch - offset.pitch, yaw: (f.yaw - offset.yaw + 540) % 360 - 180 };
+    }).sort((a,b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt));
+    const { slipEvents, cleanGravityTiltRomDeg } = gravityTiltDiagnostics(rows, offsets);
+    assert.equal(slipEvents.length, 1);
+    assert.equal(slipEvents[0].placement, "THIGH");
+    const impact = Date.parse(slipEvents[0].recordedAt);
+    assert.ok(Math.abs(impact - Date.parse(data.startedAt) - 45243) < 2);
+    const samples = rows.map((f,i) => sample(i, 0, { ...f, batteryLevel: null, signalStrength: null,
+      ...measurementVersion({ angleVersion, zeroGeneration: "legacy", softwareZero: offsets[f.placement] }) }));
+    for (const { thigh, shank } of buildSynchronizedPairs(samples.filter(f => !isCorruptSixAxisFrame(f)))) {
+      thigh.flexionAngle = shank.flexionAngle = gravityTiltFlexion(thigh, shank);
+    }
+    const metrics = calculateRehabMetrics({ samples, clinicalRecords: [], now: new Date(data.endedAt),
+      calibration: { quality: "GOOD", thighDeviceId: "THIGH", shankDeviceId: "SHANK",
+        baseline: { angleVersion, thigh: { ...zero, offset: offsets.THIGH }, shank: { ...zero, offset: offsets.SHANK } } } });
+    assert.ok(metrics.clinicalEligible);
+    assert.equal(metrics.training.repetitions, 4);
+    assert.equal(metrics.rom.value, 73.5);
+    assert.equal(metrics.rom.peakFlexion, 82.7);
+    assert.ok(Math.abs(cleanGravityTiltRomDeg! - metrics.rom.value) < .05);
+    assert.deepEqual(metrics.warnings.map(w => w.code).sort(), ["SENSOR_DETACHED", "SIX_AXIS_DEGRADED"]);
+    const evidence = evidencePairs(samples);
+    assert.equal(evidence.length, 80);
+    assert.ok(evidence.every(f => Date.parse(f.recordedAt) <= impact - 300 && !isCorruptSixAxisFrame(f)));
+  });

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { addDemoSensorSample, getDemoDashboardData } from "./demo-store";
+import { calibration, motion } from "../../scripts/synthetic-motion";
+import { addDemoCalibrationRecord, addDemoSensorSample, addDemoSensorSession,
+  finishDemoSensorSession, getDemoDashboardData } from "./demo-store";
 import { assessKneeRecord, serializeKneeRecord } from "./rehab";
 
 const patientId = "demo-patient-1";
@@ -89,4 +91,21 @@ test("assessment skips missing metrics but evaluates measured zeros", () => {
   assert.equal(assessKneeRecord({ ...record, activityFrequency: 0 })?.type, "ACTIVITY_LOW");
   assert.equal(assessKneeRecord({ ...record, activityDuration: 0 })?.type, "DURATION_LOW");
   assert.equal(assessKneeRecord({ ...record, painScore: 7 })?.type, "PAIN_HIGH");
+});
+
+test("finishing a reverse-arrival demo upload evaluates at the latest capture", () => {
+  const { id: sessionId } = addDemoSensorSession({ patientId });
+  const angleVersion = "pitch-difference-v1";
+  const side = { zeroGeneration: "legacy", offset: { roll: 0, pitch: 0, yaw: 0 } };
+  addDemoCalibrationRecord({ patientId, sessionId, ...calibration, placementRevision: 1,
+    baseline: { angleVersion, thigh: side, shank: side } });
+  const frames = motion(10, 1).reverse();
+  for (const frame of frames) {
+    addDemoSensorSample({ ...frame, patientId, sessionId,
+      raw: { angleVersion, zeroGeneration: "legacy", softwareZero: side.offset, kneeAngleMode: "DUAL_SENSOR" } });
+  }
+  finishDemoSensorSession(sessionId);
+  const record = getDemoDashboardData().records.find(r => r.id === "training:" + sessionId);
+  assert.equal(record?.recordedAt, frames[0].recordedAt);
+  assert.equal(record?.activityFrequency, 1);
 });

@@ -25,6 +25,17 @@ final class ImuHealthDetector {
     private record StreamKey(SensorPlacement placement, String device, long revision, String generation) {}
     private final Map<StreamKey, Stream> streams = new HashMap<>();
 
+    static boolean isCorruptSixAxis(SensorSample s) {
+        return isCorruptSixAxis(s.ax, s.ay, s.az, s.gx, s.gy, s.gz);
+    }
+
+    static boolean isCorruptSixAxis(double ax, double ay, double az, double gx, double gy, double gz) {
+        // Negating the valid range also rejects NaN and either infinity.
+        return allZero(ax, ay, az)
+                || !(Math.abs(ax) < 15.8 && Math.abs(ay) < 15.8 && Math.abs(az) < 15.8
+                && Math.abs(gx) < 1980 && Math.abs(gy) < 1980 && Math.abs(gz) < 1980);
+    }
+
     static boolean allZero(double ax, double ay, double az) {
         return ax == 0 && ay == 0 && az == 0;
     }
@@ -73,18 +84,14 @@ final class ImuHealthDetector {
             if (allZero(s.ax, s.ay, s.az)) codes.add(Code.ACCEL_ALL_ZERO);
             if (saturated(s.gx) || saturated(s.gy) || saturated(s.gz)) codes.add(Code.GYRO_NEAR_SATURATION);
             if (!Double.isFinite(s.rawRoll) || !Double.isFinite(s.rawPitch) || !Double.isFinite(s.rawYaw)
-                    || !Double.isFinite(s.gx) || !Double.isFinite(s.gy) || !Double.isFinite(s.gz)) {
+                    || isCorruptSixAxis(s)) {
                 window.clear();
                 quiet.clear();
                 return codes;
             }
             Point point = new Point(s);
-            if (!codes.isEmpty()) {
-                window.clear();
-            } else {
-                if (firstValid == null) firstValid = point.time;
-                if (point.time - firstValid >= 3000 && diverges(point)) codes.add(Code.POSE_GYRO_DIVERGENCE);
-            }
+            if (firstValid == null) firstValid = point.time;
+            if (point.time - firstValid >= 3000 && diverges(point)) codes.add(Code.POSE_GYRO_DIVERGENCE);
             if (Math.abs(s.gx) > .1 || Math.abs(s.gy) > .1 || Math.abs(s.gz) > .1) {
                 quiet.clear();
             } else if (movingWhileQuiet(point)) {

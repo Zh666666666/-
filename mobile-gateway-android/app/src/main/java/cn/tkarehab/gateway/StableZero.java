@@ -18,8 +18,7 @@ final class StableZero {
 
     void add(long at, double roll, double pitch, double yaw, double ax, double ay, double az,
              double gx, double gy, double gz) {
-        if (ImuHealthDetector.allZero(ax, ay, az) || ImuHealthDetector.saturated(gx)
-                || ImuHealthDetector.saturated(gy) || ImuHealthDetector.saturated(gz)) {
+        if (ImuHealthDetector.isCorruptSixAxis(ax, ay, az, gx, gy, gz)) {
             history.clear();
             blockedUntil = at + 1000;
             return;

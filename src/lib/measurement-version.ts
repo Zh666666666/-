@@ -16,7 +16,7 @@ export function measurementVersion(value: unknown) {
   const raw = object(value);
   if (raw.angleVersion === undefined && raw.zeroGeneration === undefined) return {};
   return {
-    angleVersion: raw.angleVersion === "pitch-difference-v1" ? raw.angleVersion : "unsupported",
+    angleVersion: raw.angleVersion === "pitch-difference-v1" || raw.angleVersion === "gravity-tilt-v2" ? raw.angleVersion : "unsupported",
     zeroKey: zeroKey(raw.zeroGeneration, raw.softwareZero),
   };
 }
@@ -28,7 +28,7 @@ export function measurementIssue(samples: Frame[], baseline?: unknown) {
   let version: string | undefined;
   for (const sample of samples) {
     if (sample.placement !== "THIGH" && sample.placement !== "SHANK") continue;
-    if ((sample.angleVersion !== undefined && sample.angleVersion !== "pitch-difference-v1")
+    if ((sample.angleVersion !== undefined && sample.angleVersion !== "pitch-difference-v1" && sample.angleVersion !== "gravity-tilt-v2")
       || (keys.size && version !== sample.angleVersion)) return "ANGLE_VERSION_CHANGED";
     version = sample.angleVersion;
     if (sample.zeroKey === "invalid" || (keys.has(sample.placement) && keys.get(sample.placement) !== sample.zeroKey)) {

@@ -434,6 +434,30 @@ export function getDemoProfile(role: UserRole) {
   return state.profiles.find((profile) => profile.role === role) ?? null;
 }
 
+export function getDemoAnalysisSession(patientId: string, sessionId?: string) {
+  const state = getState();
+  const patient = state.patients.find(p => p.id === patientId);
+  // Sessions are prepended on creation. Never substitute another session for an explicit ID.
+  const current = state.sensorSessions.find(s => s.patientId === patientId && s.source === "HARDWARE"
+    && (!sessionId || s.id === sessionId));
+  if (!patient || !current) return null;
+  const samples = state.sensorSamples.filter(s => s.patientId === patientId && s.sessionId === current.id
+    && s.source === "HARDWARE");
+  const placementRevision = current.placementRevision ?? samples[0]?.placementRevision ?? 0;
+  const serializedSamples = samples.filter(s => s.placementRevision === placementRevision)
+    .sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt));
+  const calibration = state.calibrationRecords.find(c => c.patientId === patientId && c.sessionId === current.id
+    && c.placementRevision === placementRevision) ?? null;
+  const endedAt = current.endedAt ? new Date(serializedSamples.at(-1)?.recordedAt ?? current.endedAt) : null;
+  const cutoff = endedAt?.getTime() ?? Date.now();
+  const records = state.records.filter(r => r.patientId === patientId && r.source === "MANUAL"
+    && Date.parse(r.recordedAt) <= cutoff).sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt)).slice(-12);
+  return {
+    patient, serializedSamples, records, calibration,
+    session: { ...current, startedAt: new Date(current.startedAt), endedAt, placementRevision },
+  };
+}
+
 export function addDemoAiAnalysis(input: AiAnalysisInput) {
   const state = getState();
   const analysis = {
@@ -756,9 +780,10 @@ export function finishDemoSensorSession(id: string, status: "COMPLETED" | "ABORT
   session.endedAt = new Date().toISOString();
   const samples = state.sensorSamples.filter(s => s.sessionId === id && s.patientId === session.patientId);
   if (status === "COMPLETED" && samples.length === session.sampleCount && samples[0]?.angleVersion) {
+    const latestCapture = samples.reduce((latest, s) => Math.max(latest, Date.parse(s.recordedAt)), -Infinity);
     const metrics = calculateRehabMetrics({
       samples, clinicalRecords: state.records, calibration: demoCalibration(samples[0]),
-      patientId: session.patientId, now: new Date(samples[0].recordedAt),
+      patientId: session.patientId, now: new Date(Number.isFinite(latestCapture) ? latestCapture : session.endedAt),
     });
     const point = sessionHistoryPoint(session, samples, metrics);
     if (point) state.records = [...state.records, point].slice(-160);

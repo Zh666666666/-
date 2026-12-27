@@ -1,12 +1,12 @@
-import { accelAllZero, imuDiagnostics } from "./imu-health";
-import { poseIssue } from "./pose-consistency";
+import { accelAllZero, imuDiagnostics, isCorruptSixAxisFrame } from "./imu-health";
+import { poseIssue, verifyGravityTilt } from "./pose-consistency";
 import type { SensorSampleItem } from "./rehab";
 
 export const minimumClinicalConfidence = 0.7;
 export const clinicalRecordIntervalMs = 10_000;
 export const alertCooldownMs = 30 * 60_000;
 
-type ClinicalPairSample = Partial<Pick<SensorSampleItem, "ax" | "ay" | "az" | "roll" | "pitch" | "yaw" | "zeroKey" | "angleVersion">> & {
+type ClinicalPairSample = Partial<Pick<SensorSampleItem, "gx" | "gy" | "gz" | "ax" | "ay" | "az" | "roll" | "pitch" | "yaw" | "zeroKey" | "angleVersion">> & {
   source: string;
   placement: string;
   deviceId: string | null | undefined;
@@ -74,6 +74,14 @@ export function resolveTrustedClinicalPairAngle({
   }
 
   if (current.angleVersion || opposite.angleVersion) {
+    if (current.angleVersion === "gravity-tilt-v2" && opposite.angleVersion === current.angleVersion) {
+      if (isCorruptSixAxisFrame(current) || isCorruptSixAxisFrame(opposite)) return null;
+      const thigh = isThighToShank ? current : opposite;
+      const shank = isThighToShank ? opposite : current;
+      const flexionAngle = currentAt >= oppositeAt ? current.flexionAngle : opposite.flexionAngle;
+      const result = verifyGravityTilt([{ thigh, shank, flexionAngle }]);
+      return Array.isArray(result) ? result[0] : null;
+    }
     if (current.angleVersion !== "pitch-difference-v1" || current.angleVersion !== opposite.angleVersion) return null;
     const flexionAngle = currentAt >= oppositeAt ? current.flexionAngle : opposite.flexionAngle;
     const thigh = isThighToShank ? current : opposite;

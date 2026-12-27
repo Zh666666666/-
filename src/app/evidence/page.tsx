@@ -27,6 +27,7 @@ import {
 } from "recharts";
 
 import { StatusNotice } from "@/components/status-notice";
+import type { Diagnosis } from "@/app/api/evidence/diagnose/route";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -142,6 +143,81 @@ function DeviceHealth({ device }: { device: Device }) {
   );
 }
 
+function DiagnosisCard({ evidence }: { evidence: LocalEvidencePackage }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<Diagnosis | null>(null);
+
+  async function generate() {
+    setPending(true);
+    setError("");
+    setResult(null);
+    try {
+      const response = await fetch("/api/evidence/diagnose", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ evidencePackage: evidence }),
+      });
+      const data = await response.json();
+      if (!response.ok) setError(data.error || "生成失败，请核对登录状态及证据包。");
+      else setResult(data);
+    } catch {
+      setError("无法读取诊断结果，请检查网络并重试。");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Card className="min-w-0 space-y-4 rounded-[22px] border-0 bg-white p-4 text-sm leading-6 shadow-sm [overflow-wrap:anywhere] md:p-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h2 className="text-lg font-semibold">康复监测与人工复核</h2>
+          <p className="text-slate-600">点击后将完整证据包上传至本站（请求上限 5 MB）。如已配置外部模型，将发送去标识化指标及采样片段。仅供复核，非疾病诊断。</p>
+        </div>
+        <Button onClick={generate} disabled={pending} className="h-auto shrink-0 whitespace-normal rounded-xl py-3">
+          <FileCheck2 className="size-4" />{pending ? "正在生成报告…" : "生成医疗级智能诊断报告"}
+        </Button>
+      </div>
+      {error && <StatusNotice tone="error">{error}</StatusNotice>}
+      {result && (
+        <section className="space-y-4" aria-live="polite">
+          <div className="rounded-xl bg-amber-50 p-3 text-amber-950">
+            <strong>质量门{result.qualityGate.passed ? "通过" : "未通过"} · {result.qualityGate.score}/100</strong>
+            <p>{result.reconstructionNote}</p>
+            <p className="text-xs">{result.qualityGate.reasonCodes.join(" · ")}</p>
+          </div>
+          <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            {([
+              ["三维倾角 ROM", result.metrics.rom.value, "°"],
+              ["峰值屈曲 P95", result.metrics.rom.peakFlexion, "°"],
+              ["最低屈曲 P05", result.metrics.rom.minimumFlexion, "°"],
+              ["完整屈伸", result.metrics.training.repetitions, " 次"],
+            ] as const).map(([label, value, unit]) => (
+              <div key={label} className="rounded-xl bg-slate-50 p-3">
+                <dt className="text-xs text-slate-600">{label}</dt>
+                <dd className="text-xl font-semibold tabular-nums">{value === null ? "—" : value + unit}</dd>
+              </div>
+            ))}
+          </dl>
+          <h3 className="font-semibold">风险警告 · {result.metrics.risk.level}</h3>
+          {result.metrics.warnings.map(w => (
+            <p className="rounded-xl bg-orange-50 p-3 text-orange-950" key={w.code}>
+              <strong>{w.title} · {w.severity}</strong> {w.evidence} {w.action}
+            </p>
+          ))}
+          {!result.metrics.warnings.length && <p>未触发预警，仍需结合实际情况人工复核。</p>}
+          <div className="grid gap-4 md:grid-cols-2">
+            <div><h3 className="font-semibold">临床监测解读</h3><p className="whitespace-pre-line">{result.analysis.report}</p></div>
+            <div><h3 className="font-semibold">训练与复核建议</h3><p className="whitespace-pre-line">{result.analysis.recommendation}</p></div>
+          </div>
+          <p className="text-xs text-slate-500">解读来源 · {result.analysis.provider}</p>
+        </section>
+      )}
+    </Card>
+  );
+}
+
 function Replay({ device, start }: { device: Device; start: number }) {
   const { rows, axes } = device;
   const points = useMemo(() => {
@@ -172,6 +248,7 @@ function Replay({ device, start }: { device: Device; start: number }) {
 export default function EvidencePage() {
   const [rawInput, setRawInput] = useState("");
   const [evidence, setEvidence] = useState<LocalEvidencePackage | null>(null);
+  const [importVersion, setImportVersion] = useState(0);
   const [reviews, setReviews] = useState<Record<string, EvidenceReview>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -199,6 +276,7 @@ export default function EvidencePage() {
     try {
       const parsed = parseLocalEvidencePackage(input);
       setEvidence(parsed);
+      setImportVersion(v => v + 1);
       setSide("ALL");
       setReviews(loadReviews(parsed.session.id));
       setNotes({});
@@ -213,6 +291,7 @@ export default function EvidencePage() {
     try {
       acceptPackage(JSON.parse(rawInput));
     } catch {
+      setEvidence(null);
       setError("JSON 格式无效，请确认文件完整且没有被截断。");
     }
   }
@@ -224,6 +303,7 @@ export default function EvidencePage() {
     try {
       acceptPackage(JSON.parse(text));
     } catch {
+      setEvidence(null);
       setError("无法读取该 JSON 文件。");
     }
   }
@@ -273,13 +353,13 @@ export default function EvidencePage() {
         <header className="hidden rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-6 shadow-e2 md:block">
           <Badge variant="success" className="gap-2 px-3 py-1 text-sm">
             <FileCheck2 className="size-4" />
-            无服务器证据闭环
+            本地回放与按需分析
           </Badge>
           <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <h1 className="text-3xl font-medium text-[#12211c] md:text-4xl">真实硬件任务回放与事件处置</h1>
               <p className="mt-3 max-w-3xl leading-7 text-slate-600">
-                导入 Android 网关导出的加密任务证据副本，在本机浏览器回放姿态、核验采样质量、确认异常并导出处理报告。数据只在当前浏览器处理，不上传服务器。
+                在本机回放姿态、核验采样质量、确认异常并导出处理报告。仅在点击生成智能诊断报告时上传证据包。
               </p>
             </div>
             {evidence ? (
@@ -354,7 +434,7 @@ export default function EvidencePage() {
             <section className="space-y-4" aria-labelledby="evidence-summary-title">
               <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
                 <div>
-                  <p className="text-sm font-medium text-emerald-700">任务 {evidence.session.id}</p>
+                  <p className="break-all text-sm font-medium text-emerald-700">任务 {evidence.session.id}</p>
                   <h2 id="evidence-summary-title" className="mt-1 text-2xl font-medium text-[#12211c]">采集结果</h2>
                   <p className="mt-1 text-sm text-slate-500">
                     {evidence.session.sensorModel} · {evidence.session.appVersion} · {formatTime(evidence.session.startedAt)}
@@ -385,11 +465,22 @@ export default function EvidencePage() {
                 <h2 id="device-health-title" className="text-xl font-semibold">设备健康与佩戴轴向体检</h2>
                 <p className="mt-1 text-sm text-slate-600">仅供核对设备和佩戴方向，不参与临床判定。陀螺能量为零时，占比显示为“—”。</p>
               </div>
+              <div className="rounded-xl bg-white p-4 text-sm">
+                <strong>洁净三维倾角 ROM · {devices[0]?.cleanGravityTiltRomDeg == null ? "—" : devices[0].cleanGravityTiltRomDeg.toFixed(1) + "°"}</strong>
+                <p className="text-slate-600">双设备配对，剔除坏帧，按零偏为 0 估算。</p>
+                {devices[0]?.slipEvents.map(event => (
+                  <p key={event.placement + event.recordedAt} className="mt-2 rounded-lg bg-amber-50 p-3 text-amber-900">
+                    {formatTime(event.recordedAt)} · {event.placement === "THIGH" ? "大腿" : "小腿"}传感器疑似滑落。测角已在首次冲击前 300 毫秒截断，请核对佩戴并重新归零。
+                  </p>
+                ))}
+              </div>
               <div className="grid gap-4 md:grid-cols-2">
                 {devices.map(device => <DeviceHealth key={device.key} device={device} />)}
                 {!devices.length && <p>暂无设备样本</p>}
               </div>
             </section>
+
+            <DiagnosisCard key={importVersion} evidence={evidence} />
 
             <Card className="rounded-[22px] border-0 bg-white p-4 shadow-sm md:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

@@ -186,7 +186,7 @@ final class PlatformGateway {
     }
 
     void accept(SensorSample sample) {
-        if (!active || !accepting) {
+        if (!active || !accepting || !sample.hasFiniteAcceleration()) {
             return;
         }
         String targetPatientId = patientId;

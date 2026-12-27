@@ -50,6 +50,13 @@ final class EvidenceEventDetector {
             );
         }
 
+        if (ImuHealthDetector.isCorruptSixAxis(sample)) {
+            motionWindows.remove(sample.placement);
+            stillnessStartedAt.remove(sample.placement);
+            stillnessReported.remove(sample.placement);
+            return gap == null ? new Signal[0] : new Signal[]{gap};
+        }
+
         double acceleration = magnitude(sample.ax, sample.ay, sample.az);
         double angularVelocity = magnitude(sample.gx, sample.gy, sample.gz);
         Deque<MotionPoint> motionWindow = motionWindows.computeIfAbsent(

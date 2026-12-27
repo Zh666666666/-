@@ -14,6 +14,33 @@ public final class EvidenceEventDetectorTest {
     }
 
     @Test
+    public void corruptFramesCannotSupplyOrBridgeImpact() {
+        for (SensorSample bad : new SensorSample[]{
+                sample(10_200, 0, 0, 0, 0, 0, 0),
+                sample(10_200, Double.NaN, 0, 1, 0, 0, 0),
+                sample(10_200, -15.94, 0, 1, 600, 0, 0),
+                sample(10_200, 3.2, 0, 0, 0, 1997, 0)}) {
+            EvidenceEventDetector detector = new EvidenceEventDetector();
+            detector.inspect(sample(10_000, 1, 0, 0, 0, 0, 0));
+            detector.inspect(sample(10_100, .4, 0, 0, 0, 0, 0));
+            assertEquals(0, detector.inspect(bad).length);
+            for (int i = 0; i < 3; i++) {
+                assertEquals(0, detector.inspect(sample(10_300 + 100 * i, 3.2, 0, 0, 600, 0, 0)).length);
+            }
+        }
+    }
+
+    @Test
+    public void missingAxisRetainsGapButRestartsStillness() {
+        EvidenceEventDetector detector = new EvidenceEventDetector();
+        detector.inspect(sample(1000, 0, 0, 1, 0, 0, 0));
+        EvidenceEventDetector.Signal[] gap = detector.inspect(sample(60_000, Double.NaN, 0, 1, 0, 0, 0));
+        assertEquals(1, gap.length);
+        assertEquals("DATA_GAP", gap[0].type);
+        assertEquals(0, detector.inspect(sample(61_000, 0, 0, 1, 0, 0, 0)).length);
+    }
+
+    @Test
     public void detectsImpactSequenceAndAppliesCooldown() {
         EvidenceEventDetector detector = new EvidenceEventDetector();
         detector.inspect(sample(10_000, 0, 0, 1, 0, 20, 0));

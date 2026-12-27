@@ -146,6 +146,12 @@ final class LocalEvidenceStore {
         return summary(active, "ACTIVE", 0L);
     }
 
+    private void inspectEvents(SensorSample sample) throws Exception {
+        for (EvidenceEventDetector.Signal signal : detector.inspect(sample)) {
+            appendEvent(signal.type, signal.severity, signal.title, signal.evidence, signal.requiresAction, sample.recordedAtMs);
+        }
+    }
+
     synchronized Summary accept(SensorSample sample) throws Exception {
         return accept(sample, ignored -> {});
     }
@@ -169,15 +175,16 @@ final class LocalEvidenceStore {
             appendEvent("STORAGE_LIMIT", "HIGH", "本地任务已达到样本上限", "单任务最多保存 20000 个样本，系统已停止继续写入。", false, sample.recordedAtMs);
             return finish("STORAGE_LIMIT");
         }
-        if (sample.recordedAtMs - active.lastSavedAtMs < MIN_SAMPLE_INTERVAL_MS) {
+        // Even unsaved frames must break the impact window. JSON cannot represent NaN.
+        boolean corrupt = ImuHealthDetector.isCorruptSixAxis(sample);
+        if (corrupt) inspectEvents(sample);
+        if (!sample.hasFiniteAcceleration() || sample.recordedAtMs - active.lastSavedAtMs < MIN_SAMPLE_INTERVAL_MS) {
             return summary(active, "ACTIVE", 0L);
         }
         active.lastSavedAtMs = sample.recordedAtMs;
         writeRecord(new File(active.directory, "samples"), sample.recordedAtMs, "sample", sample.toEvidenceJson());
         active.sampleCount += 1;
-        for (EvidenceEventDetector.Signal signal : detector.inspect(sample)) {
-            appendEvent(signal.type, signal.severity, signal.title, signal.evidence, signal.requiresAction, sample.recordedAtMs);
-        }
+        if (!corrupt) inspectEvents(sample);
         if (active.sampleCount % 20 == 0) {
             writeManifest(active, "ACTIVE", 0L, "CHECKPOINT");
         }

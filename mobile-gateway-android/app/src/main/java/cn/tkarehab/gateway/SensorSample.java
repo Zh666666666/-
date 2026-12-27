@@ -123,6 +123,10 @@ final class SensorSample {
         this.batteryLevel = batteryLevel;
     }
 
+    boolean hasFiniteAcceleration() {
+        return Double.isFinite(ax) && Double.isFinite(ay) && Double.isFinite(az);
+    }
+
     JSONObject toUploadJson() throws JSONException {
         JSONObject raw = new JSONObject();
         raw.put("protocol", "WIT_BLE_SDK");

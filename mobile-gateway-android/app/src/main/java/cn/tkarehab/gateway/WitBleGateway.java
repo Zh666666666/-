@@ -325,7 +325,7 @@ final class WitBleGateway implements DeviceDataListener, DeviceFindListener {
 
     private static double readKey(DeviceModel device, String key) {
         Double value = device.GetData(key);
-        return value == null ? 0.0d : value;
+        return value == null ? Double.NaN : value;
     }
 
     private static Integer readBattery(DeviceModel device) {

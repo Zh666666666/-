@@ -17,12 +17,8 @@ final class MountingAxisHint {
             window = new Window(s.gatewayDeviceId, s.placementRevision);
             windows.put(s.placement, window);
         }
-        if (!Double.isFinite(s.ax) || !Double.isFinite(s.ay) || !Double.isFinite(s.az)
-                || !Double.isFinite(s.rawRoll) || !Double.isFinite(s.rawPitch) || !Double.isFinite(s.rawYaw)
-                || !Double.isFinite(s.gx) || !Double.isFinite(s.gy) || !Double.isFinite(s.gz)
-                || ImuHealthDetector.allZero(s.ax, s.ay, s.az)
-                || ImuHealthDetector.saturated(s.gx) || ImuHealthDetector.saturated(s.gy)
-                || ImuHealthDetector.saturated(s.gz)) return window.hint;
+        if (ImuHealthDetector.isCorruptSixAxis(s)
+                || !Double.isFinite(s.rawRoll) || !Double.isFinite(s.rawPitch) || !Double.isFinite(s.rawYaw)) return window.hint;
 
         double x = s.gx * s.gx;
         double total = x + s.gy * s.gy + s.gz * s.gz;

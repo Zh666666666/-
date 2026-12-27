@@ -2,7 +2,7 @@
 
 Connects concurrently to two WitMotion WT9011DCL-BT50 BLE 5.0 sensors using
 Windows native Bluetooth (bleak), performs straight-leg software zeroing matching
-the platform's pitch-difference-v1 + pose-consistency contract, streams real
+the platform's gravity-tilt-v2 + pose-consistency contract, streams real
 HARDWARE frames to /api/sensor-samples/batch in real time, and exports a
 schema-valid tka-local-evidence/v1 JSON package on stop.
 
@@ -29,7 +29,7 @@ from typing import Any
 from bleak import BleakClient, BleakScanner
 
 NOTIFY_UUID = "0000ffe4-0000-1000-8000-00805f9a34fb"
-ANGLE_VERSION = "pitch-difference-v1"
+ANGLE_VERSION = "gravity-tilt-v2"
 
 
 def iso_now() -> str:
@@ -59,6 +59,49 @@ def decode_wit_0x61(data: bytes) -> dict[str, float] | None:
         "pitch": round(vals[7] / 32768.0 * 180.0, 3),
         "yaw": round(vals[8] / 32768.0 * 180.0, 3),
     }
+
+
+def iter_wit_0x61_frames(data: bytes):
+    offset = 0
+    while offset + 20 <= len(data):
+        if data[offset] != 0x55:
+            offset += 1
+            continue
+        frame = decode_wit_0x61(data[offset:offset + 20])
+        if frame is not None:
+            yield frame
+        offset += 20  # Skip the entire register response too, including embedded headers.
+
+
+def is_corrupt_six_axis(frame):
+    return (frame["ax"] == frame["ay"] == frame["az"] == 0
+            or any(not abs(frame[k]) < 15.8 for k in ("ax", "ay", "az"))
+            or any(not abs(frame[k]) < 1980 for k in ("gx", "gy", "gz")))
+
+
+def rotation(roll, pitch, yaw):
+    r, p, y = (math.radians(v) / 2 for v in (roll, pitch, yaw))
+    cr, cp, cy = map(math.cos, (r, p, y))
+    sr, sp, sy = map(math.sin, (r, p, y))
+    return (cr*cp*cy + sr*sp*sy, sr*cp*cy - cr*sp*sy,
+            cr*sp*cy + sr*cp*sy, cr*cp*sy - sr*sp*cy)
+
+
+def angle_deg(a, b):
+    return math.degrees(2 * math.acos(min(1, abs(sum(x*y for x, y in zip(a, b))))))
+
+
+def tilt_change(pose, zero):
+    # Inverse baseline times restored orientation, both ZYX with yaw suppressed.
+    r, p = zero["roll"], zero["pitch"]
+    w, x, y, z = rotation(r, p, 0)
+    a, b, c, d = rotation(r + pose["roll"], p + pose["pitch"], 0)
+    return (w*a + x*b + y*c + z*d, w*b - x*a - y*d + z*c,
+            w*c + x*d - y*a - z*b, w*d - x*c + y*b - z*a)
+
+
+def gravity_tilt_flexion_deg(thigh_pose, thigh_zero, shank_pose, shank_zero):
+    return angle_deg(tilt_change(thigh_pose, thigh_zero), tilt_change(shank_pose, shank_zero))
 
 
 def circular_mean_deg(values: list[float]) -> float:
@@ -108,8 +151,9 @@ async def identify_sensors(addrs: list[str], seconds: float = 4.0) -> None:
     async def watch(addr: str) -> None:
         async with BleakClient(addr, timeout=12.0) as client:
             def cb(_: Any, data: bytearray) -> None:
-                parsed = decode_wit_0x61(bytes(data))
-                if parsed:
+                for parsed in iter_wit_0x61_frames(bytes(data)):
+                    if is_corrupt_six_axis(parsed):
+                        continue
                     gyro = math.sqrt(parsed["gx"] ** 2 + parsed["gy"] ** 2 + parsed["gz"] ** 2)
                     motion[addr].append(gyro)
 
@@ -130,8 +174,9 @@ async def identify_sensors(addrs: list[str], seconds: float = 4.0) -> None:
 
 
 def imu_issue(window: list, frame: dict[str, float], now: float) -> str | None:
-    if frame["ax"] == frame["ay"] == frame["az"] == 0:
-        return "ACCEL_ALL_ZERO"
+    if is_corrupt_six_axis(frame):
+        window.clear()
+        return "SIX_AXIS_DEGRADED"
     if window and not 0 < now - window[-1][0] <= 0.25:
         window.clear()
     if any(abs(frame[k]) > 0.1 for k in ("gx", "gy", "gz")):
@@ -141,22 +186,15 @@ def imu_issue(window: list, frame: dict[str, float], now: float) -> str | None:
         window.pop(0)
 
     # ZYX quaternion, matching imu-health.ts. Absolute dot handles sign flips.
-    r, p, y = (math.radians(frame[k]) / 2 for k in ("roll", "pitch", "yaw"))
-    cr, cp, cy = map(math.cos, (r, p, y))
-    sr, sp, sy = map(math.sin, (r, p, y))
-    q = (cr*cp*cy + sr*sp*sy, sr*cp*cy - cr*sp*sy,
-         cr*sp*cy + sr*cp*sy, cr*cp*sy - sr*sp*cy)
+    q = rotation(frame["roll"], frame["pitch"], frame["yaw"])
     window.append((now, q))
 
-    def angle(a, b):
-        return math.degrees(2 * math.acos(min(1, abs(sum(x*y for x, y in zip(a, b))))))
-
     start = window[0][1]
-    if len(window) >= 5 and angle(start, q) >= 12:
+    if len(window) >= 5 and angle_deg(start, q) >= 12:
         previous = steps = 0
         for _, point in window:
-            distance = angle(start, point)
-            if distance >= previous + 2 and angle(point, q) >= 2:
+            distance = angle_deg(start, point)
+            if distance >= previous + 2 and angle_deg(point, q) >= 2:
                 previous = distance
                 steps += 1
                 if steps == 2:
@@ -261,6 +299,8 @@ async def run_gateway(args: argparse.Namespace) -> None:
 
     latest_zeroed: dict[str, tuple[float, dict[str, float]]] = {}
     seq_counter = {"THIGH": 0, "SHANK": 0}
+    cal_bad = {"THIGH": 0, "SHANK": 0}
+    live_bad = {"THIGH": 0, "SHANK": 0}
     upload_queue: list[dict[str, Any]] = []
     evidence_samples: list[dict[str, Any]] = []
     evidence_events: list[dict[str, Any]] = []
@@ -326,9 +366,12 @@ async def run_gateway(args: argparse.Namespace) -> None:
         adv_name = names.get(ble_addr, "WT901BLE67")
 
         def cb(_: Any, raw_bytes: bytearray) -> None:
-            parsed = decode_wit_0x61(bytes(raw_bytes))
-            if closing or stop_event.is_set() or not parsed:
-                return
+            for parsed in iter_wit_0x61_frames(bytes(raw_bytes)):
+                if closing or stop_event.is_set():
+                    return
+                process_frame(parsed)
+
+        def process_frame(parsed: dict[str, float]) -> None:
             now_mono = time.perf_counter()
             if calibrating and preflight_start is not None and now_mono - last_frame.get(placement, preflight_start) > 0.25:
                 diagnose("PREFLIGHT_INCOMPLETE", f"{placement} 预检断流，拒绝提交 GOOD 校准")
@@ -337,8 +380,17 @@ async def run_gateway(args: argparse.Namespace) -> None:
                 disconnected(min(last_frame, key=last_frame.get))
                 return
             last_frame[placement] = now_mono
+            if calibrating and preflight_start is None:
+                return
             problem = imu_issue(windows[placement], parsed, now_mono)
-            if problem:
+            if problem == "SIX_AXIS_DEGRADED":
+                if calibrating:
+                    cal_bad[placement] += 1
+                    return
+                if not any(live_bad.values()):
+                    diagnose(problem, f"{placement} 采集中六轴异常，保留原帧", fatal=False)
+                live_bad[placement] += 1
+            elif problem:
                 action = "拒绝提交 GOOD 校准" if calibrating else "中止采集"
                 diagnose(problem, f"{placement} IMU 异常，{action}")
                 return
@@ -366,9 +418,11 @@ async def run_gateway(args: argparse.Namespace) -> None:
             other = latest_zeroed.get(other_side)
             dual_ready = other is not None and abs(now_mono - other[0]) <= 0.200
             if dual_ready and other is not None:
-                thigh_pitch = z_pitch if placement == "THIGH" else other[1]["pitch"]
-                shank_pitch = z_pitch if placement == "SHANK" else other[1]["pitch"]
-                flexion = round(max(0.0, min(150.0, abs(thigh_pitch - shank_pitch))), 2)
+                angle = gravity_tilt_flexion_deg(
+                    latest_zeroed["THIGH"][1], zeros["THIGH"],
+                    latest_zeroed["SHANK"][1], zeros["SHANK"],
+                )
+                flexion = round(min(150.0, angle), 3)
                 knee_mode = "DUAL_SENSOR"
                 confidence = 0.92
                 stats["last_angle"] = flexion
@@ -432,6 +486,10 @@ async def run_gateway(args: argparse.Namespace) -> None:
                     "gz": parsed["gz"],
                 })
 
+            total = seq_counter[placement]
+            if total >= 20 and live_bad[placement] * 4 > total:
+                diagnose("SIX_AXIS_FAILURE", f"{placement} 六轴坏帧 {live_bad[placement]}/{total}，中止采集")
+
         return cb
 
     try:
@@ -461,6 +519,9 @@ async def run_gateway(args: argparse.Namespace) -> None:
             raise RuntimeError("预检中止")
         for side, client in clients.items():
             buf = cal_buffers[side]
+            if cal_bad[side] * 4 > len(buf) + cal_bad[side]:
+                diagnose("SIX_AXIS_FAILURE", f"{side} 预检六轴坏帧超过 25%，拒绝归零")
+                raise RuntimeError("预检六轴异常")
             if not client.is_connected or len(buf) < 5 or time.perf_counter() - last_frame[side] > 0.25:
                 diagnose("PREFLIGHT_INCOMPLETE", f"{side} 帧不足或断流，拒绝提交 GOOD 校准")
                 raise RuntimeError("预检不完整")
@@ -470,7 +531,11 @@ async def run_gateway(args: argparse.Namespace) -> None:
                 "yaw": circular_mean_deg([f["yaw"] for f in buf]),
             }
 
+        if any(cal_bad.values()):
+            diagnose("SIX_AXIS_DEGRADED", f"预检已剔除坏帧 THIGH={cal_bad['THIGH']} SHANK={cal_bad['SHANK']}", fatal=False)
         preflight_start = None
+        for window in windows.values():
+            window.clear()
         await asyncio.to_thread(
             api_request, base_url,
             "/api/device-calibrations",

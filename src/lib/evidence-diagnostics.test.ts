@@ -47,3 +47,10 @@ test("interpolates P95 minus P05 and handles ties, stillness and empty input", (
   assert.deepEqual([still.Ex, still.Ey, still.Ez, still.dominantAxis, still.advice], Array(5).fill(null));
   assert.deepEqual(evidenceDiagnostics([]), []);
 });
+
+test("torn gyro and acceleration frames cannot dominate the energy summary", () => {
+  const [{ axes }] = evidenceDiagnostics([{ ...sample(0), gy: 20 }, { ...sample(1), gx: 1997 },
+    { ...sample(2), gx: 900, az: 15.94 }, { ...sample(3), gx: 900, az: 0 }]);
+  assert.equal(axes.Ey, 1);
+  assert.equal(axes.dominantAxis, "Pitch/Y");
+});

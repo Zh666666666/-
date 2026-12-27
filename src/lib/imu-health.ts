@@ -15,6 +15,17 @@ export function accelAllZero(f: Axes) {
   return f.ax === 0 && f.ay === 0 && f.az === 0;
 }
 
+export function isCorruptSixAxisFrame(f: Axes) {
+  // Gyro clipping also covers the near-freefall (<0.02 g) torn-frame signature.
+  return accelAllZero(f)
+    || [f.ax, f.ay, f.az].some(v => v != null && Math.abs(v) >= 15.8)
+    || [f.gx, f.gy, f.gz].some(v => v != null && Math.abs(v) >= 1980);
+}
+
+export function hasAttitudeIntegrityFailure(findings: readonly { code: string }[]) {
+  return findings.some(f => f.code === "GYRO_ZERO_POSE_MOTION" || f.code === "POSE_GYRO_DIVERGENCE");
+}
+
 const rad = Math.PI / 180;
 type Point = { time: number; rotation: Quaternion };
 type Code = "ACCEL_ALL_ZERO" | "GYRO_ZERO_POSE_MOTION" | "POSE_GYRO_DIVERGENCE" | "GYRO_NEAR_SATURATION";

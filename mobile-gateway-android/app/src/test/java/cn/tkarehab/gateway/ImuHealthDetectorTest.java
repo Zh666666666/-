@@ -13,6 +13,36 @@ public class ImuHealthDetectorTest {
                 0, pitch, 0, 0, 0, 1, 0, gy, 0);
     }
 
+    @Test public void corruptAxesRejectBoundaryAndNonFiniteValues() {
+        assertTrue(ImuHealthDetector.isCorruptSixAxis(0, 0, 0, 1, 2, 3));
+        assertFalse(ImuHealthDetector.isCorruptSixAxis(-15.79, 0, 1, 1979.99, 0, 0));
+        for (int i = 0; i < 6; i++) {
+            double limit = i < 3 ? 15.8 : 1980;
+            for (double bad : new double[]{limit, -limit, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+                double[] a = {1, 1, 1, 0, 0, 0};
+                a[i] = bad;
+                assertTrue(ImuHealthDetector.isCorruptSixAxis(a[0], a[1], a[2], a[3], a[4], a[5]));
+            }
+        }
+    }
+
+    @Test public void missingAccelerationBreaksPoseAndZeroHistory() {
+        ImuHealthDetector detector = new ImuHealthDetector();
+        StableZero zero = new StableZero();
+        for (int i = 0; i < 9; i++) {
+            zero.add(i * 100, 0, 0, 0, 0, 0, 1, 0, 0, 0);
+            if (i < 4) detector.inspect(frame(i * 100, i * 4, 0));
+        }
+        assertNotNull(zero.baseline(800));
+        zero.add(900, 0, 0, 0, Double.NaN, 0, 1, 0, 0, 0);
+        assertNull(zero.baseline(900));
+        SensorSample missing = new SensorSample("A", "test", SensorPlacement.THIGH, 4, 400,
+                0, 16, 0, Double.NaN, 0, 1, 0, 0, 0);
+        assertFalse(missing.hasFiniteAcceleration());
+        assertTrue(detector.inspect(missing).isEmpty());
+        assertTrue(detector.inspect(frame(500, 20, 0)).isEmpty());
+    }
+
     @Test public void strictZeroAndSignedSaturationAreIndependent() {
         ImuHealthDetector detector = new ImuHealthDetector();
         assertEquals(EnumSet.of(ACCEL_ALL_ZERO, GYRO_NEAR_SATURATION), detector.inspect(

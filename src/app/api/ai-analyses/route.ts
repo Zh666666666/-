@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { runtimeUnavailableResponse } from "@/lib/api-runtime";
 import { buildAiProviderEvidence, canAnalyzeSession } from "@/lib/ai-evidence";
+import { generateClinicalAiAnalysis } from "@/lib/ai-provider";
+import { addDemoAiAnalysis, getDemoAnalysisSession } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import { calculateRehabMetrics, evidencePairs } from "@/lib/rehab-metrics";
@@ -15,45 +17,10 @@ const analysisRequestSchema = z.object({
   sessionId: z.string().min(1).max(128).optional(),
 });
 
-type AnalysisDraft = Pick<AiAnalysisItem, "provider" | "report" | "recommendation">;
-
-type ResponsesPayload = {
-  output_text?: string;
-  output?: Array<{
-    content?: Array<{ type?: string; text?: string }>;
-  }>;
-};
-
 function analysisStatus(score: number) {
   if (score >= 80) return "HIGH_CONFIDENCE";
   if (score >= 55) return "MEDIUM_CONFIDENCE";
   return "LOW_CONFIDENCE";
-}
-
-function responseEndpoint(baseUrl: string) {
-  const base = baseUrl.replace(/\/+$/, "");
-  return base.endsWith("/v1") ? `${base}/responses` : `${base}/v1/responses`;
-}
-
-function extractResponseText(payload: ResponsesPayload) {
-  if (payload.output_text?.trim()) return payload.output_text.trim();
-  return payload.output
-    ?.flatMap((item) => item.content ?? [])
-    .find((item) => item.type === "output_text" && item.text)
-    ?.text?.trim() ?? null;
-}
-
-function parseAnalysis(text: string, provider: string): AnalysisDraft {
-  const unwrapped = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-  const parsed = JSON.parse(unwrapped) as { report?: unknown; recommendation?: unknown };
-  if (typeof parsed.report !== "string" || typeof parsed.recommendation !== "string") {
-    throw new Error("AI response did not contain report and recommendation strings");
-  }
-  return {
-    provider,
-    report: parsed.report.trim(),
-    recommendation: parsed.recommendation.trim(),
-  };
 }
 
 function rawMode(raw: unknown): SensorSampleItem["kneeAngleMode"] {
@@ -118,63 +85,6 @@ function metricSample(sample: {
   };
 }
 
-async function callResponsesApi(evidence: unknown): Promise<AnalysisDraft> {
-  const baseUrl = process.env.AI_RESPONSES_BASE_URL ?? "https://api.openai.com";
-  const model = process.env.AI_RESPONSES_MODEL ?? "gpt-5.5";
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (process.env.AI_RESPONSES_API_KEY) {
-    headers.Authorization = `Bearer ${process.env.AI_RESPONSES_API_KEY}`;
-  }
-  if (process.env.AI_RESPONSES_ACTOR_AUTHORIZATION) {
-    headers["x-openai-actor-authorization"] = process.env.AI_RESPONSES_ACTOR_AUTHORIZATION;
-  }
-
-  const response = await fetch(responseEndpoint(baseUrl), {
-    method: "POST",
-    headers,
-    signal: AbortSignal.timeout(45_000),
-    body: JSON.stringify({
-      model,
-      store: false,
-      reasoning: { effort: process.env.AI_RESPONSES_REASONING_EFFORT ?? "xhigh" },
-      input: [
-        {
-          role: "system",
-          content: [
-            {
-              type: "input_text",
-              text: [
-                "你是术后膝关节康复数据分析助手。",
-                "只根据提供的已通过质量门的数据证据进行分析，不补造事实。",
-                "输出严格 JSON：{\"report\":\"...\",\"recommendation\":\"...\"}。",
-                "report 说明康复状态、数据依据、可信边界和需要人工复核之处。",
-                "recommendation 给出通俗、可执行的训练与复核建议。",
-                "不得诊断疾病，不得替代医生，不得擅自调整处方。",
-              ].join(""),
-            },
-          ],
-        },
-        {
-          role: "user",
-          content: [{
-            type: "input_text",
-            text: `请分析以下同一训练会话的结构化证据：\n${JSON.stringify(evidence)}`,
-          }],
-        },
-      ],
-    }),
-  });
-
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new Error(`Responses API returned ${response.status}`);
-  }
-  const payload = await response.json() as ResponsesPayload;
-  const text = extractResponseText(payload);
-  if (!text) throw new Error("Responses API returned no output text");
-  return parseAnalysis(text, `responses:${model}`);
-}
-
 function serializeAnalysis(analysis: {
   id: string;
   patientId: string;
@@ -191,38 +101,15 @@ function serializeAnalysis(analysis: {
   return { ...analysis, createdAt: analysis.createdAt.toISOString() };
 }
 
-export async function POST(request: Request) {
-  const parsed = analysisRequestSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid AI analysis payload", issues: parsed.error.flatten() }, { status: 400 });
-  }
-
-  const unavailable = runtimeUnavailableResponse();
-  if (unavailable) return unavailable;
-  if (isDemoMode()) {
-    return NextResponse.json(
-      { error: "演示模式不调用外部 AI。请切换到真实硬件生产环境。", code: "HARDWARE_REQUIRED" },
-      { status: 409 },
-    );
-  }
-
-  const patientId = parsed.data.patientId;
-  if (!await requestCanAccessPatient(request, patientId, true)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+async function getDatabaseAnalysisSession(patientId: string, sessionId?: string) {
   const [patient, session] = await Promise.all([
     prisma.patient.findUnique({ where: { id: patientId } }),
     prisma.sensorSession.findFirst({
-      where: { patientId, source: "HARDWARE", ...(parsed.data.sessionId ? { id: parsed.data.sessionId } : {}) },
+      where: { patientId, source: "HARDWARE", ...(sessionId ? { id: sessionId } : {}) },
       orderBy: { startedAt: "desc" },
     }),
   ]);
-  if (!patient || !session) {
-    return NextResponse.json(
-      { error: "尚无可分析的真实硬件训练会话。", code: "HARDWARE_SESSION_REQUIRED" },
-      { status: 404 },
-    );
-  }
+  if (!patient || !session) return null;
 
   const [samples, calibration, clinicalRecords] = await Promise.all([
     prisma.sensorSample.findMany({
@@ -255,6 +142,26 @@ export async function POST(request: Request) {
     ...record,
     recordedAt: record.recordedAt.toISOString(),
   })).reverse();
+  return { patient, session, serializedSamples, calibration, records };
+}
+
+export async function POST(request: Request) {
+  const parsed = analysisRequestSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid AI analysis payload", issues: parsed.error.flatten() }, { status: 400 });
+  }
+  const unavailable = runtimeUnavailableResponse();
+  if (unavailable) return unavailable;
+  const { patientId, sessionId } = parsed.data;
+  if (!await requestCanAccessPatient(request, patientId, true)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  const demo = isDemoMode();
+  const input = demo ? getDemoAnalysisSession(patientId, sessionId) : await getDatabaseAnalysisSession(patientId, sessionId);
+  if (!input) {
+    return NextResponse.json({ error: "尚无可分析的真实硬件训练会话。", code: "HARDWARE_SESSION_REQUIRED" }, { status: 404 });
+  }
+  const { patient, session, serializedSamples, calibration, records } = input;
   const metrics = calculateRehabMetrics({
     patientId: patient.id,
     samples: serializedSamples,
@@ -283,38 +190,19 @@ export async function POST(request: Request) {
     samples: evidenceSamples,
   });
 
-  let draft: AnalysisDraft;
-  try {
-    draft = await callResponsesApi(evidence);
-  } catch (error) {
-    console.error("AI analysis failed", error instanceof Error ? error.message : "unknown error");
-    draft = {
-      provider: "local:fallback",
-      report: "本次训练数据已完成计算，但智能解读服务暂时不可用。",
-      recommendation: "可查看活动范围、训练次数和异常提示，稍后重试智能解读。",
-    };
-  }
-
-  const analysis = await prisma.aiAnalysis.create({
-    data: {
-      patientId: patient.id,
-      patientName: patient.name,
-      sessionId: session.id,
-      confidence: Math.max(0, Math.min(1, metrics.dataQuality.score / 100)),
-      status: analysisStatus(metrics.dataQuality.score),
-      flexionAngle: metrics.rom.peakFlexion ?? 0,
-      activityFrequency: metrics.training.repetitions ?? 0,
-      activityDuration: Math.round((metrics.training.activeDurationSeconds ?? 0) / 60),
-      painScore: records.filter((record) => record.source === "MANUAL").at(-1)?.painScore ?? 0,
-      ...draft,
-    },
-  });
-  return NextResponse.json({
-    ...serializeAnalysis(analysis),
+  const draft = await generateClinicalAiAnalysis(evidence);
+  const data = {
+    patientId: patient.id,
+    patientName: patient.name,
     sessionId: session.id,
-    placementRevision: session.placementRevision,
-    quality: metrics.dataQuality,
     confidence: Math.max(0, Math.min(1, metrics.dataQuality.score / 100)),
     status: analysisStatus(metrics.dataQuality.score),
-  });
+    flexionAngle: metrics.rom.peakFlexion ?? 0,
+    activityFrequency: metrics.training.repetitions ?? 0,
+    activityDuration: Math.round((metrics.training.activeDurationSeconds ?? 0) / 60),
+    painScore: records.at(-1)?.painScore ?? 0,
+    ...draft,
+  };
+  const analysis = demo ? addDemoAiAnalysis(data) : serializeAnalysis(await prisma.aiAnalysis.create({ data }));
+  return NextResponse.json({ ...analysis, placementRevision: session.placementRevision, quality: metrics.dataQuality });
 }

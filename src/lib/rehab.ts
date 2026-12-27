@@ -165,6 +165,10 @@ export type SensorSessionItem = {
   sampleCount: number;
 };
 
+export type SensorImpactFrame = Pick<SensorSampleItem,
+  "patientId" | "deviceId" | "sessionId" | "placementRevision" | "placement" | "source" | "recordedAt"
+  | "ax" | "ay" | "az" | "gx" | "gy" | "gz">;
+
 export type SensorSampleItem = {
   angleVersion?: string;
   zeroKey?: string;

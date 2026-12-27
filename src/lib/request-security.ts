@@ -27,6 +27,7 @@ export function gatewayCanAccess(pathname: string, method: string) {
   if (normalizedMethod === "POST" && pathname === "/api/sensor-sessions") return true;
   if (normalizedMethod === "PATCH" && /^\/api\/sensor-sessions\/[^/]+$/.test(pathname)) return true;
   if (normalizedMethod === "POST" && (pathname === "/api/sensor-samples" || pathname === "/api/sensor-samples/batch")) return true;
+  if (normalizedMethod === "POST" && pathname === "/api/evidence/diagnose") return true;
   if (normalizedMethod === "POST" && pathname === "/api/ai-analyses") return true;
 
   return false;
