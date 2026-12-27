@@ -48,8 +48,8 @@ export default function TcmKnowledgePage() {
   return <main className="min-h-dvh bg-[#F2F2F7] text-[#1C1C1E] [overflow-wrap:anywhere]">
     <div className="mx-auto max-w-5xl space-y-4 px-4 pt-3 pb-32 md:px-8">
       <nav className="flex items-center justify-between text-[#0066CC]">
-        <Link className="inline-flex min-h-11 items-center" href="/browse"><ChevronLeft size={20} />浏览</Link>
-        <Link href="/family">返回家属端</Link>
+        <Link className="-ml-1 inline-flex min-h-11 items-center" href="/browse"><ChevronLeft size={20} />浏览</Link>
+        <Link className="hidden md:inline" href="/family">返回家属端</Link>
       </nav>
       <h1 className="text-3xl font-bold tracking-tight">中医康复调护</h1>
       {!state ? <div className={card} role="status">{error || "正在核对档案与快筛…"}

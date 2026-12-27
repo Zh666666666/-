@@ -363,16 +363,22 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
         </nav>
 
         {activeWorkspace === "today" && (
-          <>
-          <Link href="/family/koos-jr" className="flex items-center justify-between rounded-2xl bg-white p-4 text-lg font-semibold text-[#0062cc]">
-            膝盖功能自评
-            <span className="flex items-center text-sm">KOOS JR <ChevronRight className="size-5" /></span>
-          </Link>
-          <Link href="/family/safety-check" className="flex items-center justify-between rounded-2xl bg-white p-4 text-lg font-semibold text-[#0062cc]">
-            今日必做 · 安全快筛
-            <span className="flex items-center text-sm">约 30 秒 <ChevronRight className="size-5" /></span>
-          </Link>
-          </>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Link href="/family/safety-check" className="flex flex-col justify-between rounded-[18px] bg-white px-3.5 py-3 shadow-[0_1px_3px_rgba(0,0,0,0.04)] active:bg-[#F9F9FB]">
+              <span className="flex items-center justify-between text-[0.9375rem] font-semibold text-[#0062cc]">
+                安全快筛
+                <ChevronRight className="size-4 shrink-0" />
+              </span>
+              <span className="mt-0.5 text-xs text-[#636366]">今日必做 · 约 30 秒</span>
+            </Link>
+            <Link href="/family/koos-jr" className="flex flex-col justify-between rounded-[18px] bg-white px-3.5 py-3 shadow-[0_1px_3px_rgba(0,0,0,0.04)] active:bg-[#F9F9FB]">
+              <span className="flex items-center justify-between text-[0.9375rem] font-semibold text-[#0062cc]">
+                膝盖自评
+                <ChevronRight className="size-4 shrink-0" />
+              </span>
+              <span className="mt-0.5 text-xs text-[#636366]">KOOS JR · 7 题</span>
+            </Link>
+          </div>
         )}
         {activeWorkspace === "today" ? (
           <FamilyTodayPanel
