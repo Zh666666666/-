@@ -50,8 +50,14 @@ async function hasValidGatewayToken(request: NextRequest, pathname: string) {
 
 function authorizeCookieApi(request: NextRequest, role: UserRole | null, response = NextResponse.next()) {
   if (!role) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Next normalizes loopback IPs to localhost. Keep the browser's exact host and port.
+  const originUrl = new URL(request.url);
+  if (originUrl.pathname.startsWith("/api/clinical-checkins") && originUrl.hostname === "localhost"
+    && request.headers.get("host") === originUrl.host.replace("localhost", "127.0.0.1")) {
+    originUrl.hostname = "127.0.0.1";
+  }
   if (requiresSameOrigin(request.method)
-    && !hasSameOrigin(request.url, request.headers.get("origin"), process.env["NEXT_PUBLIC_APP_URL"])) {
+    && !hasSameOrigin(originUrl.href, request.headers.get("origin"), process.env["NEXT_PUBLIC_APP_URL"])) {
     return NextResponse.json({ error: "Cross-origin request rejected" }, { status: 403 });
   }
   if (!roleCanAccessApi(role, request.nextUrl.pathname, request.method)) {
@@ -112,7 +118,8 @@ export async function middleware(request: NextRequest) {
     }
 
     if (pathname.startsWith("/api/")) {
-      if (isPublicApi(pathname) || (authMode === "demo" && !isAccountApi(pathname))) return NextResponse.next();
+      const clinical = pathname === "/api/clinical-checkins" || pathname.startsWith("/api/clinical-checkins/");
+      if (isPublicApi(pathname) || (authMode === "demo" && !isAccountApi(pathname) && !clinical)) return NextResponse.next();
       const role = resolveAuthRole(null, request.cookies.get(authRoleCookie)?.value);
       return authorizeCookieApi(request, role);
     }

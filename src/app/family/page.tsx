@@ -358,6 +358,12 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
           </div>
         </nav>
 
+        {activeWorkspace === "today" && (
+          <Link href="/family/safety-check" className="flex items-center justify-between rounded-2xl bg-white p-4 text-lg font-semibold text-[#0062cc]">
+            今日必做 · 安全快筛
+            <span className="flex items-center text-sm">约 30 秒 <ChevronRight className="size-5" /></span>
+          </Link>
+        )}
         {activeWorkspace === "today" ? (
           <FamilyTodayPanel
             patient={patient}

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { NurseSafetyCheck } from "@/components/nurse-safety-check";
 import { type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -438,6 +439,9 @@ export default function NursePage() {
             />
 
             <div className="min-w-0 space-y-3 md:space-y-5">
+              {activeWorkspace === "overview" && selectedPatient && (
+                <NurseSafetyCheck key={selectedPatient.id} patient={selectedPatient} />
+              )}
               {activeWorkspace === "overview" ? (
                 <Card className={cn(nursePanelClass, "family-view-enter")}>
                   <CardHeader className="flex flex-col gap-2 md:flex-row md:flex-wrap md:gap-4 md:items-start md:justify-between">

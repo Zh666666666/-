@@ -33,9 +33,12 @@ import {
   shouldMaterializeClinicalRecord,
 } from "@/lib/sensor-ingestion";
 
+import type { SafetyRecord } from "./clinical-safety";
+
 type DemoNursingRecord = Omit<NursingRecordItem, "soap">;
 
 type DemoState = Omit<DashboardData, "nursingRecords"> & {
+  clinicalCheckins: SafetyRecord[];
   nursingRecords: DemoNursingRecord[];
   profiles: ProfileItem[];
   appointments: AppointmentItem[];
@@ -325,6 +328,7 @@ function initialState(): DemoState {
     ],
     sensorSessions: [],
     sensorSamples: [],
+    clinicalCheckins: [],
     gatewaySampleIds: new Set(),
     calibrationRecords: [
       {
@@ -382,6 +386,7 @@ function initialState(): DemoState {
 function getState() {
   globalForDemo.rehabDemoState ??= initialState();
   const state = globalForDemo.rehabDemoState;
+  state.clinicalCheckins ??= [];
   // Hot reload / long-lived demo process may keep an older shape.
   if (!Array.isArray(state.sensorSamples)) {
     state.sensorSamples = [];
@@ -390,6 +395,24 @@ function getState() {
     state.gatewaySampleIds = new Set();
   }
   return state;
+}
+
+export function listDemoCheckins(patientId: string, kind: string, limit: number) {
+  return getState().clinicalCheckins.filter(row => row.patientId === patientId && row.kind === kind).slice(0, limit);
+}
+
+export function saveDemoCheckin(row: SafetyRecord, alert: AlertItem | null) {
+  const state = getState();
+  if (!state.patients.some(patient => patient.id === row.patientId)) return null;
+  state.clinicalCheckins.unshift(row);
+  if (alert) state.alerts.unshift(alert);
+  return row;
+}
+
+export function reviewDemoCheckin(id: string) {
+  const row = getState().clinicalCheckins.find(item => item.id === id);
+  if (row) row.nurseReviewedAt ??= new Date().toISOString();
+  return row;
 }
 
 const alertPriority = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };

@@ -288,6 +288,7 @@ model Patient {
   kneeDataRecords  KneeDataRecord[]
   nursingRecords   NursingRecord[]
   alertLogs        AlertLog[]
+  clinicalCheckins ClinicalCheckin[]
   deviceBindings   DeviceBinding[]
   sensorSessions   SensorSession[]
   sensorSamples    SensorSample[]
@@ -508,6 +509,30 @@ model NursingRecord {
 
   @@index([patientId, createdAt])
   @@map("nursing_records")
+}
+
+enum ClinicalCheckinKind {
+  SAFETY_CHECKIN
+  KOOS_JR
+  TCM_CHECKIN
+  REHAB_PRESCRIPTION
+}
+
+model ClinicalCheckin {
+  id              String              @id @default(cuid())
+  patientId       String              @map("patient_id")
+  kind            ClinicalCheckinKind
+  recordedAt      DateTime            @default(now()) @map("recorded_at")
+  riskLevel       RiskLevel           @default(LOW) @map("risk_level")
+  score           Float?
+  payload         Json
+  summary         String
+  nurseReviewedAt DateTime?           @map("nurse_reviewed_at")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  patient         Patient             @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, kind, recordedAt])
+  @@map("clinical_checkins")
 }
 
 model AlertLog {

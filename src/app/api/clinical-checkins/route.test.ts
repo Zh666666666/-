@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { SafetyCheckinPayload } from "@/lib/clinical-safety";
+import { asUser, configureTestEnvironment } from "../patient-access/test-support";
+
+configureTestEnvironment();
+const writes: unknown[] = [];
+const prisma = {
+  authAccount: { findUnique: async () => ({ role: "patient", status: "ACTIVE", updatedAt: new Date(0) }) },
+  profile: { findUnique: async () => ({ patientId: "p1" }) },
+  clinicalCheckin: { create: async ({ data }: { data: object }) => {
+    writes.push(data);
+    return { ...data, id: "r1", recordedAt: new Date(), createdAt: new Date() };
+  } },
+  alertLog: { create: async (args: unknown) => writes.push(args) },
+  $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(prisma),
+};
+Object.assign(globalThis, { prisma });
+const normal: SafetyCheckinPayload = {
+  peChestPainOrDyspnea: false, dvtCalfSwelling: false, dvtCalfTenderness: false, dvtCalfWarmth: false,
+  woundRednessSpreading: false, woundDrainageOrOdor: false, woundDehiscence: false, feverOver383: false,
+  temperatureC: null, anticoagulantTaken: "TAKEN", anticoagulantName: null, painLocation: "NONE",
+  painContext: "REST", woundPhotoDataUrl: null,
+};
+const url = "http://localhost/api/clinical-checkins";
+const submit = (payload: unknown, patientId = "demo-patient-1") => new Request(url, {
+  method: "POST", body: JSON.stringify({ patientId, kind: "SAFETY_CHECKIN", payload }),
+});
+
+test("reject extra fields, bad limits and oversized streamed bodies without Content-Length", async () => {
+  const { POST, GET } = await import("./route");
+  assert.equal((await POST(submit({ ...normal, riskLevel: "LOW" }))).status, 400);
+  assert.equal((await POST(submit("中".repeat(180000)))).status, 413);
+  assert.equal((await GET(new Request(url + "?patientId=p1&limit=0"))).status, 400);
+});
+
+test("production scopes patients and persists a single critical alert with the checkin", async () => {
+  const { POST, GET } = await import("./route");
+  await asUser("family", "user1", async () => {
+    assert.equal((await GET(new Request(url + "?patientId=p2"))).status, 403);
+    assert.equal((await POST(submit(normal, "p2"))).status, 403);
+    assert.equal(writes.length, 0);
+    const result = await POST(submit({ ...normal, peChestPainOrDyspnea: true, dvtCalfWarmth: true }, "p1"));
+    assert.equal((await result.json()).severity, "CRITICAL");
+    assert.equal(writes.length, 2);
+    assert.match(JSON.stringify(writes[1]), /PE.*DVT/);
+  });
+});
+
+test("production review filters on current nurse ownership and an unread timestamp at write time", async t => {
+  const { PATCH } = await import("./[id]/route");
+  t.mock.method(prisma.authAccount, "findUnique", async () => ({ role: "nurse", status: "ACTIVE", updatedAt: new Date(0) }));
+  const where = { id: "c1", patient: { primaryNurseUserId: "n1" } };
+  let checked = false;
+  const transaction = {
+    clinicalCheckin: {
+      updateMany: async (args: { where: unknown }) => {
+        assert.deepEqual(args.where, { ...where, nurseReviewedAt: null });
+        checked = true;
+        return { count: 0 };
+      },
+      findFirst: async (args: { where: unknown }) => {
+        assert.deepEqual(args.where, where);
+        return null;
+      },
+    },
+  };
+  t.mock.method(prisma, "$transaction", (run: (tx: unknown) => Promise<unknown>) => run(transaction));
+  Object.assign(prisma, { patient: { findMany: async () => [] } });
+  const response = await asUser("nurse", "n1", () =>
+    PATCH(new Request(url, { method: "PATCH" }), { params: Promise.resolve({ id: "c1" }) }));
+  assert.equal(response.status, 404);
+  assert.ok(checked);
+});
+
+test("demo persists history and alerts, only nurses can review and first timestamp survives retry", async () => {
+  const { POST, GET } = await import("./route");
+  const { PATCH } = await import("./[id]/route");
+  const { cookies } = await import("next/headers");
+  const { getDemoDashboardData } = await import("@/lib/demo-store");
+  process.env.APP_MODE = "demo";
+  try {
+    await asUser("family", "demo", async () => {
+      const store = await cookies();
+      assert.equal((await POST(submit(normal))).status, 401);
+      store.set("tka-role", "family");
+      assert.equal((await POST(submit(normal, "demo-patient-2"))).status, 403);
+      const count = () => getDemoDashboardData().alerts.length;
+      const before = count();
+      await POST(submit(normal));
+      assert.equal(count(), before);
+      const row = await (await POST(submit({ ...normal, temperatureC: 38.3 }))).json();
+      assert.equal(row.riskLevel, "HIGH");
+      assert.equal(count(), before + 1);
+      const history = await (await GET(new Request(url + "?patientId=demo-patient-1&kind=SAFETY_CHECKIN&limit=1"))).json();
+      assert.equal(history.length, 1);
+      assert.equal(history[0].id, row.id);
+      const review = () => PATCH(new Request(url, { method: "PATCH" }), { params: Promise.resolve({ id: row.id }) });
+      assert.equal((await review()).status, 403);
+      store.set("tka-role", "nurse");
+      const first = await (await review()).json();
+      assert.ok(first.nurseReviewedAt);
+      assert.deepEqual(await (await review()).json(), first);
+    });
+  } finally {
+    process.env.APP_MODE = "production";
+  }
+});

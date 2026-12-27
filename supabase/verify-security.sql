@@ -8,7 +8,7 @@ WITH client_roles AS (
   JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'
 ), expected_tables(name) AS (
   VALUES ('profiles'), ('auth_accounts'), ('email_verifications'),
-    ('patients'), ('ai_analyses'), ('appointments'), ('knee_data_records'),
+    ('patients'), ('clinical_checkins'), ('ai_analyses'), ('appointments'), ('knee_data_records'),
     ('nursing_records'), ('alert_logs'), ('devices'), ('device_bindings'),
     ('sensor_sessions'), ('sensor_samples'), ('calibration_records'),
     ('patient_invitations'), ('patient_access_audits'), ('gateway_credentials'),

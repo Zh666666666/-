@@ -1,0 +1,108 @@
+import { ClinicalCheckinKind, type ClinicalCheckin } from "@prisma/client";
+import { z } from "zod";
+import { runtimeUnavailableResponse } from "@/lib/api-runtime";
+import { evaluateSafetyCheckin, flagLabels, safetyCheckinSchema } from "@/lib/clinical-safety";
+import { getDemoProfile, listDemoCheckins, saveDemoCheckin } from "@/lib/demo-store";
+import { isDemoMode } from "@/lib/env";
+import { prisma } from "@/lib/prisma";
+import { getDataAccessContext, requestCanAccessPatient } from "@/lib/server-access";
+
+const patientId = z.string().trim().min(1).max(128);
+const query = z.strictObject({
+  patientId,
+  kind: z.enum(ClinicalCheckinKind).default("SAFETY_CHECKIN"),
+  limit: z.coerce.number().int().min(1).max(30).default(7),
+});
+const input = z.strictObject({ patientId, kind: z.literal("SAFETY_CHECKIN"), payload: safetyCheckinSchema });
+const maxBytes = 512 * 1024;
+
+function serialize(row: ClinicalCheckin) {
+  return {
+    ...row, recordedAt: row.recordedAt.toISOString(), createdAt: row.createdAt.toISOString(),
+    nurseReviewedAt: row.nurseReviewedAt?.toISOString() ?? null,
+  };
+}
+
+async function denied(request: Request, id: string, write = false) {
+  if (isDemoMode()) {
+    const access = await getDataAccessContext({ requireDemoLogin: true });
+    if (!access) return Response.json({ error: "请先登录" }, { status: 401 });
+    if (access.role === "family" && getDemoProfile("family")?.patientId !== id) {
+      return Response.json({ error: "无权访问该患者" }, { status: 403 });
+    }
+  }
+  if (!await requestCanAccessPatient(request, id, write)) {
+    return Response.json({ error: "无权访问该患者" }, { status: 403 });
+  }
+}
+
+export async function GET(request: Request) {
+  const unavailable = runtimeUnavailableResponse();
+  if (unavailable) return unavailable;
+  const parsed = query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+  if (!parsed.success) return Response.json({ error: "查询参数无效" }, { status: 400 });
+  const { patientId, kind, limit } = parsed.data;
+  const blocked = await denied(request, patientId);
+  if (blocked) return blocked;
+  const rows = isDemoMode() ? listDemoCheckins(patientId, kind, limit)
+    : (await prisma.clinicalCheckin.findMany({
+      where: { patientId, kind }, orderBy: [{ recordedAt: "desc" }, { id: "desc" }], take: limit,
+    })).map(serialize);
+  return Response.json(rows, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+async function readBody(request: Request) {
+  if (Number(request.headers.get("content-length")) > maxBytes) return undefined;
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      void reader.cancel().catch(() => {});
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+}
+
+export async function POST(request: Request) {
+  const unavailable = runtimeUnavailableResponse();
+  if (unavailable) return unavailable;
+  const body = await readBody(request).catch(() => null);
+  if (body === undefined) return Response.json({ error: "请求超过 512 KB" }, { status: 413 });
+  const parsed = input.safeParse(body);
+  if (!parsed.success) return Response.json({ error: "请检查快筛内容和照片格式" }, { status: 400 });
+  const blocked = await denied(request, parsed.data.patientId, true);
+  if (blocked) return blocked;
+
+  const { patientId, payload } = parsed.data;
+  const { severity, flags, riskLevel, summary, code } = evaluateSafetyCheckin(payload);
+  const data = { ...parsed.data, riskLevel, summary };
+  const alert = severity === "CRITICAL" || severity === "HIGH" ? {
+    patientId, type: "PAIN_HIGH" as const, severity, metric: code,
+    title: flags.map(flag => flagLabels[flag]).join("、"), message: summary,
+  } as const : null;
+
+  if (isDemoMode()) {
+    const now = new Date().toISOString();
+    const row = saveDemoCheckin({
+      ...data, id: crypto.randomUUID(), recordedAt: now, createdAt: now, nurseReviewedAt: null, score: null,
+    }, alert && {
+      ...alert, id: crypto.randomUUID(), status: "OPEN", createdAt: now, value: null, threshold: null,
+    });
+    if (!row) return Response.json({ error: "患者不存在" }, { status: 404 });
+    return Response.json({ ...row, code, severity, flags });
+  }
+
+  const row = await prisma.$transaction(async tx => {
+    const saved = await tx.clinicalCheckin.create({ data });
+    if (alert) await tx.alertLog.create({ data: alert });
+    return saved;
+  });
+  return Response.json({ ...serialize(row), code, severity, flags });
+}

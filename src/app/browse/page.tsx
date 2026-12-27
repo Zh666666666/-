@@ -13,6 +13,7 @@ import {
   PenLine,
   Radio,
   Search,
+  ShieldCheck,
   Smartphone,
   TrendingUp,
   X,
@@ -35,6 +36,14 @@ type BrowseTile = {
 };
 
 const familyTiles: BrowseTile[] = [
+  {
+    href: "/family/safety-check",
+    title: "安全快筛",
+    keywords: "血栓 切口 拍照 抗凝 止痛 用药 打卡 DVT PE",
+    icon: ShieldCheck,
+    iconColor: "text-[#007AFF]",
+    iconBg: "bg-[#007AFF]/10",
+  },
   {
     href: "/sensor-live",
     title: "实时监测",
