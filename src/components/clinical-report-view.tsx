@@ -1,4 +1,8 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { speakChinese, stopSpeech } from "@/lib/speech";
 
 type Props = {
   provider: string;
@@ -13,11 +17,17 @@ function providerLabel(provider: string) {
 }
 
 export function ClinicalReportView({ provider, report, recommendation, children }: Props) {
+  const [reading, setReading] = useState(false);
+  const active = useRef(false);
+  useEffect(() => () => {
+    if (active.current) stopSpeech();
+  }, [report, recommendation]);
   const sections = report.split(/(?=【[^】\n]+】)/).map(part => part.trim()).filter(Boolean).map(part => {
     const heading = part.match(/^【([^】\n]+)】/);
     return { title: heading?.[1], body: part.slice(heading?.[0].length ?? 0).trim() };
   });
   const professional = sections.filter(section => section.title === "医护专业速览");
+  const visible = sections.filter(section => section.title !== "医护专业速览");
   const actions = recommendation.trim().replaceAll("坏帧", "异常读数")
     .replaceAll("复核近期趋势回退的原因", "看看最近为什么弯得少了");
   const steps = actions.split(/\r?\n(?=\s*\d+[.．、)）])/);
@@ -26,7 +36,17 @@ export function ClinicalReportView({ provider, report, recommendation, children 
 
   return (
     <div className="min-w-0 space-y-4 text-[17px] leading-8 text-slate-900 [overflow-wrap:anywhere]">
-      {sections.filter(section => section.title !== "医护专业速览").map(({ title, body }, i) => {
+      <Button className="min-h-14 w-full rounded-2xl text-xl" onClick={() => {
+        if (reading) return stopSpeech();
+        const intro = visible.slice(0, 4).map(({ title, body }) => [title, body].filter(Boolean).join("。"));
+        setReading(true);
+        active.current = true;
+        speakChinese([...intro, "接下来照着做", actions.split("【医护专业速览】")[0]].join("。"), () => {
+          active.current = false;
+          setReading(false);
+        });
+      }}>{reading ? "停止播报" : "🔊 念给我听"}</Button>
+      {visible.map(({ title, body }, i) => {
         const lead = title === "关节现在正不正常" || title === "一句话结论";
         const tone = /停练|暂停训练/.test(body) ? "bg-rose-50 text-rose-950" : "bg-teal-50 text-teal-950";
         return (

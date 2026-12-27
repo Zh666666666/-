@@ -331,6 +331,10 @@ function FamilyDashboard({ onFailure }: { onFailure: (failure: AccessFailure) =>
           </div>
         </header>
 
+        <Button asChild className="min-h-12 w-full rounded-2xl text-lg">
+          <Link href="/family/coach">开始今天跟练<ChevronRight /></Link>
+        </Button>
+
         {/* 桌面与平板：工作区切换 */}
         <nav className="family-view-enter sticky top-0 z-30 -mx-1 hidden bg-[var(--canvas)]/92 px-1 py-2 backdrop-blur-md md:block">
           <div className="workspace-tabs inline-flex gap-1 rounded-full border border-[var(--hairline)] bg-white/95 p-1 shadow-e1">

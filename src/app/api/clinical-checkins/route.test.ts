@@ -6,6 +6,7 @@ import { asUser, configureTestEnvironment } from "../patient-access/test-support
 configureTestEnvironment();
 const writes: unknown[] = [];
 const prisma = {
+  patient: { findMany: async () => [] as { id: string }[] },
   authAccount: { findUnique: async () => ({ role: "patient", status: "ACTIVE", updatedAt: new Date(0) }) },
   profile: { findUnique: async () => ({ patientId: "p1" }) },
   clinicalCheckin: { create: async ({ data }: { data: object }) => {
@@ -127,6 +128,50 @@ test("KOOS production rejects forged score and foreign patient, saves computed i
     assert.equal((writes.at(-1) as { score: number }).score, 68.3);
     assert.equal(writes.length, before + 1);
   });
+});
+
+test("生产处方写入按护士管辖范围授权", async t => {
+  t.mock.method(prisma.patient, "findMany", async () => [{ id: "p1" }]);
+  const { POST } = await import("./route");
+  t.mock.method(prisma.authAccount, "findUnique", async () => ({ role: "nurse", status: "ACTIVE", updatedAt: new Date(0) }));
+  await asUser("nurse", "n1", async () => {
+    const send = (patientId: string) => POST(new Request(url, {
+      method: "POST", body: JSON.stringify({ patientId, kind: "REHAB_PRESCRIPTION", payload: { stageOverride: "EARLY" } }),
+    }));
+    const before = writes.length;
+    assert.equal((await send("p2")).status, 403);
+    assert.equal((await send("p1")).status, 200);
+    assert.equal(writes.length, before + 1);
+    assert.deepEqual((writes.at(-1) as { payload: unknown }).payload, { stageOverride: "EARLY" });
+  });
+});
+
+test("处方仅护士可写，家属可读本人最新处方", async () => {
+  const { POST, GET } = await import("./route");
+  const { cookies } = await import("next/headers");
+  const prescription = (patientId: string) => new Request(url, {
+    method: "POST", body: JSON.stringify({ patientId, kind: "REHAB_PRESCRIPTION", payload: { customTargetFlexion: 80 } }),
+  });
+  await asUser("family", "user1", async () => {
+    assert.equal((await POST(prescription("p1"))).status, 403);
+  });
+  process.env.APP_MODE = "demo";
+  try {
+    await asUser("family", "demo", async () => {
+      const store = await cookies();
+      const latest = () => GET(new Request(url + "?kind=REHAB_PRESCRIPTION&patientId=demo-patient-1&limit=1"));
+      store.set("tka-role", "family");
+      assert.equal((await POST(prescription("demo-patient-1"))).status, 403);
+      store.set("tka-role", "nurse");
+      assert.equal((await POST(prescription("demo-patient-1"))).status, 200);
+      assert.equal((await latest()).status, 200);
+      store.set("tka-role", "family");
+      assert.deepEqual((await (await latest()).json())[0].payload, { customTargetFlexion: 80 });
+      assert.equal((await GET(new Request(url + "?kind=REHAB_PRESCRIPTION&patientId=demo-patient-2"))).status, 403);
+    });
+  } finally {
+    process.env.APP_MODE = "production";
+  }
 });
 
 test("KOOS demo scopes and separates seeded history from safety checkins", async () => {

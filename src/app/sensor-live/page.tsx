@@ -268,6 +268,7 @@ export default function SensorLivePage() {
                 <span className="md:hidden">实时监测</span>
                 <span className="hidden md:inline">现在练得怎么样，一眼看明白。</span>
               </h1>
+              {viewerRole === "family" && <Link className="inline-flex min-h-12 items-center font-semibold text-[#0062cc] md:text-white" href="/family/coach">语音跟练模式 →</Link>}
               <p className="mt-2 hidden text-base leading-7 text-[#dbe5df] md:block">
                 这里先告诉您设备是否正常、动作完成情况和下一步怎么做。系统拿不准时会明确说“暂时无法判断”，不会把不完整数据当成结论。
               </p>

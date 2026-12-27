@@ -37,6 +37,14 @@ type BrowseTile = {
 
 const familyTiles: BrowseTile[] = [
   {
+    href: "/family/coach",
+    title: "跟练教练",
+    keywords: "处方 语音 跟练 牵伸 冰敷 角度",
+    icon: Activity,
+    iconColor: "text-[#007AFF]",
+    iconBg: "bg-[#007AFF]/10",
+  },
+  {
     href: "/family/koos-jr",
     title: "膝盖功能自评",
     keywords: "KOOS JR 膝关节 功能 量表 疼痛 僵硬 恢复 趋势",

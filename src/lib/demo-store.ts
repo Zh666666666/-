@@ -1,3 +1,4 @@
+import type { RehabPrescription } from "./rehab-coach";
 import {
   assessKneeRecord,
   createInitialRecords,
@@ -39,7 +40,7 @@ import type { SafetyRecord } from "./clinical-safety";
 type DemoNursingRecord = Omit<NursingRecordItem, "soap">;
 
 type DemoState = Omit<DashboardData, "nursingRecords"> & {
-  clinicalCheckins: (SafetyRecord | KoosJrRecord)[];
+  clinicalCheckins: DemoCheckin[];
   nursingRecords: DemoNursingRecord[];
   profiles: ProfileItem[];
   appointments: AppointmentItem[];
@@ -410,7 +411,13 @@ export function listDemoCheckins(patientId: string, kind: string, limit: number)
   return getState().clinicalCheckins.filter(row => row.patientId === patientId && row.kind === kind).slice(0, limit);
 }
 
-export function saveDemoCheckin(row: SafetyRecord | KoosJrRecord, alert: AlertItem | null) {
+type DemoCheckin = SafetyRecord | KoosJrRecord | (Omit<SafetyRecord, "kind" | "payload" | "riskLevel"> & {
+  kind: "REHAB_PRESCRIPTION";
+  payload: RehabPrescription;
+  riskLevel: "LOW";
+});
+
+export function saveDemoCheckin(row: DemoCheckin, alert: AlertItem | null) {
   const state = getState();
   if (!state.patients.some(patient => patient.id === row.patientId)) return null;
   state.clinicalCheckins.unshift(row);

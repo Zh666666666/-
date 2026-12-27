@@ -1,11 +1,13 @@
 import { ClinicalCheckinKind, type ClinicalCheckin } from "@prisma/client";
 import { z } from "zod";
 import { runtimeUnavailableResponse } from "@/lib/api-runtime";
+import { canAccessPatient } from "@/lib/access-control";
 import { evaluateSafetyCheckin, flagLabels, safetyCheckinSchema } from "@/lib/clinical-safety";
 import { getDemoProfile, listDemoCheckins, saveDemoCheckin } from "@/lib/demo-store";
 import { evaluateKoosJr, koosJrPayloadSchema } from "@/lib/koos-jr";
 import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
+import { rehabPrescriptionPayloadSchema } from "@/lib/rehab-coach";
 import { getDataAccessContext, requestCanAccessPatient } from "@/lib/server-access";
 
 const patientId = z.string().trim().min(1).max(128);
@@ -15,6 +17,7 @@ const query = z.strictObject({
   limit: z.coerce.number().int().min(1).max(30).default(7),
 });
 const input = z.discriminatedUnion("kind", [
+  z.strictObject({ patientId, kind: z.literal("REHAB_PRESCRIPTION"), payload: rehabPrescriptionPayloadSchema }),
   z.strictObject({ patientId, kind: z.literal("SAFETY_CHECKIN"), payload: safetyCheckinSchema }),
   z.strictObject({ patientId, kind: z.literal("KOOS_JR"), payload: koosJrPayloadSchema }),
 ]);
@@ -80,10 +83,23 @@ export async function POST(request: Request) {
   const body = await readBody(request).catch(() => null);
   if (body === undefined) return Response.json({ error: "请求超过 512 KB" }, { status: 413 });
   const parsed = input.safeParse(body);
-  if (!parsed.success) return Response.json({ error: "请检查自评答案、快筛内容或照片格式" }, { status: 400 });
+  if (!parsed.success) return Response.json({ error: "请检查处方、自评答案、快筛内容或照片格式" }, { status: 400 });
+  if (parsed.data.kind === "REHAB_PRESCRIPTION") {
+    const access = await getDataAccessContext({ requireDemoLogin: true });
+    if (!access) return Response.json({ error: "请先登录" }, { status: 401 });
+    if (access.role !== "nurse" || !canAccessPatient(access, parsed.data.patientId)) {
+      return Response.json({ error: "仅负责该患者的护士可下发处方" }, { status: 403 });
+    }
+    const data = { ...parsed.data, summary: "护士下发康复处方", riskLevel: "LOW" as const, score: null };
+    const now = new Date().toISOString();
+    const row = isDemoMode()
+      ? saveDemoCheckin({ ...data, id: crypto.randomUUID(), recordedAt: now, createdAt: now, nurseReviewedAt: null }, null)
+      : serialize(await prisma.clinicalCheckin.create({ data }));
+    return row ? Response.json(row) : Response.json({ error: "患者不存在" }, { status: 404 });
+  }
+
   const blocked = await denied(request, parsed.data.patientId, true);
   if (blocked) return blocked;
-
   if (parsed.data.kind === "KOOS_JR") {
     const { patientId, kind, payload } = parsed.data;
     const previous = isDemoMode() ? listDemoCheckins(patientId, kind, 1)[0]
