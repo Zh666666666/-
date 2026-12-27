@@ -148,6 +148,8 @@ function DiagnosisCard({ evidence }: { evidence: LocalEvidencePackage }) {
   const [error, setError] = useState("");
   const [result, setResult] = useState<Diagnosis | null>(null);
 
+  const movement = result?.metrics.movementQuality;
+
   async function generate() {
     setPending(true);
     setError("");
@@ -200,6 +202,29 @@ function DiagnosisCard({ evidence }: { evidence: LocalEvidencePackage }) {
               </div>
             ))}
           </dl>
+          {movement && (
+            <section className="space-y-3 rounded-xl bg-teal-50 p-3 text-teal-950">
+              <h3 className="font-semibold">生活能力对照 · {movement.functionalMilestone.label}</h3>
+              <p>{movement.functionalMilestone.everydayMeaning} 仅供幅度对照，活动安排请遵医嘱。</p>
+              <dl className="grid grid-cols-2 gap-2 md:grid-cols-3">
+                {([
+                  ["抗零偏全行程", movement.signedRomDeg, "°"],
+                  ["平均峰值停留", movement.meanPeakHoldSeconds, " 秒"],
+                  ["动作平稳度", movement.smoothnessScore, " / 100"],
+                ] as const).map(([label, value, unit]) => (
+                  <div key={label} className="min-w-0 rounded-lg bg-white p-2">
+                    <dt className="text-xs">{label}</dt>
+                    <dd className="text-lg font-semibold tabular-nums">{value == null ? "—" : value + unit}</dd>
+                  </div>
+                ))}
+              </dl>
+              {movement.zeroOffsetSuspect && (
+                <p className="rounded-lg bg-amber-50 p-3 text-amber-950">
+                  先别担心，起点可能偏了约 {movement.zeroOffsetEstimatedDeg}°。全行程表示从伸到弯走过的角度，复测方法见下方提示。
+                </p>
+              )}
+            </section>
+          )}
           <h3 className="font-semibold">风险警告 · {result.metrics.risk.level}</h3>
           {result.metrics.warnings.map(w => (
             <p className="rounded-xl bg-orange-50 p-3 text-orange-950" key={w.code}>

@@ -1,3 +1,4 @@
+import { calculateMovementQuality, type MovementQuality } from "./movement-quality";
 import { hasAttitudeIntegrityFailure, imuDiagnostics, isCorruptSixAxisFrame } from "./imu-health";
 import { measurementIssue } from "./measurement-version";
 import { poseIssue, verifyGravityTilt } from "./pose-consistency";
@@ -9,7 +10,7 @@ export type MetricWarningSeverity = "INFO" | "WATCH" | "HIGH";
 export type MeasurementStatus = "READY" | "COLLECTING" | "SETUP_REQUIRED" | "TECHNICAL_ISSUE";
 
 export type RehabMetricWarning = {
-  code: "DATA_STALE" | "ROM_REGRESSION" | "PAIN_HIGH" | "POSSIBLE_FALL_IMPACT" | "SENSOR_DETACHED" | "SIX_AXIS_DEGRADED";
+  code: "DATA_STALE" | "ROM_REGRESSION" | "PAIN_HIGH" | "POSSIBLE_FALL_IMPACT" | "SENSOR_DETACHED" | "SIX_AXIS_DEGRADED" | "ZERO_OFFSET_SUSPECT";
   severity: MetricWarningSeverity;
   title: string;
   evidence: string;
@@ -18,6 +19,7 @@ export type RehabMetricWarning = {
 };
 
 export type RehabMetrics = {
+  movementQuality?: MovementQuality | null;
   generatedAt: string;
   clinicalEligible: boolean;
   provenance: "HARDWARE" | "DEMO" | "MIXED" | "UNKNOWN";
@@ -506,6 +508,7 @@ function evaluate({
   let repetitionsBeforeGate = 0;
   let returnShift = false;
   let activeSeconds = 0;
+  const breaks = new Set<number>();
   let segment: SynchronizedPair[] = [];
   // Return drift needs consecutive observed troughs, even if a short dropout
   // still leaves enough evidence to count a full bend and return.
@@ -536,7 +539,10 @@ function evaluate({
     if (prev && (pair.at - prev.at > maxGap || pair.thighDeviceId !== prev.thighDeviceId
       || pair.shankDeviceId !== prev.shankDeviceId || pair.representative.patientId !== prev.representative.patientId
       || pair.representative.sessionId !== prev.representative.sessionId
-      || pair.representative.placementRevision !== prev.representative.placementRevision)) finishSegment();
+      || pair.representative.placementRevision !== prev.representative.placementRevision)) {
+      breaks.add(i);
+      finishSegment();
+    }
     segment.push(pair);
   }
   finishSegment();
@@ -605,7 +611,13 @@ function evaluate({
   const trendChange = recentFlexion !== null && previousFlexion !== null ? recentFlexion - previousFlexion : null;
   const latestPain = orderedRecords.at(-1)?.painScore ?? null;
 
+  const movementQuality = rom === null ? null : calculateMovementQuality(synchronizedPairs, rom, breaks);
   const warnings: RehabMetricWarning[] = [];
+  if (movementQuality?.zeroOffsetSuspect) warnings.push({
+    code: "ZERO_OFFSET_SUSPECT", severity: "WATCH", title: "归零起点可能偏离完全伸直位",
+    evidence: `本次实测全行程达 ${movementQuality.signedRomDeg}°，起点偏差可能让读数偏小，不能据此判断关节僵硬。`,
+    action: "请在舒适范围内将双腿完全伸直，静止 2 秒后重新归零复核，切勿强压。", requiresHumanConfirmation: true,
+  });
   if (freshnessSeconds !== null && freshnessSeconds > 30) {
     warnings.push({
       code: "DATA_STALE",
@@ -695,6 +707,7 @@ function evaluate({
         : "STABLE";
 
   const metrics: RehabMetrics = {
+    movementQuality,
     generatedAt: now.toISOString(),
     clinicalEligible,
     provenance: resolveProvenance(ordered),

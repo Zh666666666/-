@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { buildAiProviderEvidence } from "./ai-evidence";
+import { buildDeterministicClinicalAnalysis } from "./ai-provider";
 import { existsSync, readFileSync } from "node:fs";
 import { motion, calibration, epoch } from "../../scripts/synthetic-motion";
 import { gravityTiltDiagnostics, evidenceDiagnostics } from "./evidence-diagnostics";
@@ -359,7 +361,22 @@ test("local real-leg replay with recorded software zeros and reconstructed v2 ga
     assert.equal(metrics.rom.value, 73.5);
     assert.equal(metrics.rom.peakFlexion, 82.7);
     assert.ok(Math.abs(cleanGravityTiltRomDeg! - metrics.rom.value) < .05);
-    assert.deepEqual(metrics.warnings.map(w => w.code).sort(), ["SENSOR_DETACHED", "SIX_AXIS_DEGRADED"]);
+    assert.deepEqual(metrics.warnings.map(w => w.code).sort(), ["SENSOR_DETACHED", "SIX_AXIS_DEGRADED", "ZERO_OFFSET_SUSPECT"]);
+    assert.equal(metrics.warnings.find(w => w.code === "ZERO_OFFSET_SUSPECT")?.severity, "WATCH");
+    const m = metrics.movementQuality;
+    assert.ok(m?.zeroOffsetSuspect);
+    assert.equal(m.signedRomDeg, 119.3);
+    assert.equal(m.functionalMilestone.code, "FULL_DAILY_FUNCTION");
+    assert.ok(m.smoothnessScore != null && m.smoothnessScore >= 85);
+    const input = buildAiProviderEvidence({
+      metrics, samples: evidencePairs(samples), targetFlexion: 110, surgicalSide: "LEFT",
+      sessionStartedAt: new Date(data.startedAt), sessionEndedAt: new Date(data.endedAt), sessionStatus: "COMPLETED",
+    });
+    assert.deepEqual(input.metrics.movementQuality, m);
+    const { report, recommendation } = buildDeterministicClinicalAnalysis(input);
+    assert.match(report, /【一句话结论】.*\n【现在能做什么（生活能力对照）】.*\n【动作细节复盘】.*119\.3°.*静止 2 秒.*自动剔除.*\n【医护专业速览】/);
+    assert.doesNotMatch(report.split("【医护专业速览】")[0], /P95|P05|ms|四元数|质量门/);
+    assert.equal(recommendation.split("\n").length, 4);
     const evidence = evidencePairs(samples);
     assert.equal(evidence.length, 80);
     assert.ok(evidence.every(f => Date.parse(f.recordedAt) <= impact - 300 && !isCorruptSixAxisFrame(f)));

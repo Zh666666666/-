@@ -61,6 +61,7 @@ export function buildAiProviderEvidence(input: ProviderEvidenceInput) {
     metrics: {
       dataQuality: input.metrics.dataQuality,
       rom: input.metrics.rom,
+      movementQuality: input.metrics.movementQuality,
       training: input.metrics.training,
       trend: input.metrics.trend,
       risk: input.metrics.risk,

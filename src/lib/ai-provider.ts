@@ -23,36 +23,68 @@ export function buildDeterministicClinicalAnalysis(evidence: Evidence) {
   const { rom, training, trend, risk, warnings, dataQuality: q } = evidence.metrics;
   const target = evidence.patientContext.targetFlexion;
   const ready = q.measurementStatus === "READY" && q.calibrationStatus === "GOOD";
-  const calibration = { GOOD: "良好", MISSING: "缺少记录", MISMATCHED: "设备不匹配", NOT_GOOD: "未达标" };
+  const m = evidence.metrics.movementQuality;
+  const has = (code: typeof warnings[number]["code"]) => warnings.some(w => w.code === code);
+  const urgent = has("POSSIBLE_FALL_IMPACT") || has("PAIN_HIGH");
+  const offset = m?.zeroOffsetSuspect;
+  const reset = "在舒适范围内把双腿完全伸直，静止 2 秒后重新归零复测，不要硬压。";
+  const hold = m?.meanPeakHoldSeconds;
+  const trendText = {
+    IMPROVING: "后几次比开始时弯得更深。",
+    STEADY: "前后几次的幅度接近。",
+    FATIGUING: "后几次弯得浅了些，留意是否累了或不舒服。",
+    INSUFFICIENT: "",
+  };
   const levels = { INSUFFICIENT_DATA: "证据不足", STABLE: "稳定", WATCH: "需关注", HIGH: "优先复核" };
   const gap = rom.peakFlexion == null ? null : Math.round((target - rom.peakFlexion) * 10) / 10;
   const comparison = gap == null ? "无法比较" : gap > 0 ? `距目标差 ${gap}°` : "达到参考角度";
+  const summary = urgent ? "请先暂停训练，确认有无受伤或疼痛加重。"
+    : offset ? "这次膝盖活动的范围可能比读数看起来更大，先复测，别急着加量。"
+    : ready && rom.peakFlexion != null ? `这次膝盖弯到了约 ${rom.peakFlexion}°，${comparison}，按医护计划慢慢来。`
+    : "先核对佩戴和记录，再看恢复进度。";
+  const review = [
+    !ready && "记录核验未通过，仅供复核。",
+    offset && `开始计量时腿可能还弯着，来回经过起点会让读数偏小。实测全行程约 ${m.signedRomDeg}°，说的是从伸到弯走过的角度。先别担心，读数偏小不等于关节僵硬。${reset}`,
+    has("SENSOR_DETACHED") && "传感器可能滑落，已自动剔除受影响的末段。",
+    m && m.smoothnessScore != null
+      ? `按伸直到弯曲再伸直的过程复盘了 ${m.cycles.length} 次，${m.smoothnessScore >= 85 ? "整体比较平稳" : "节奏有些起伏"}。${trendText[m.progressionTrend]}`
+      : "完整动作记录不足，还看不出动作是否平稳、停留多久或快慢如何。",
+    hold != null && `弯到最高处平均停了 ${hold} 秒，${hold < 3 ? "短于" : hold <= 5 ? "落在" : "长于"} 3–5 秒的牵伸参考范围。具体时长听医护安排。`,
+    m && m.meanFlexionSpeedDps != null && `弯腿平均每秒 ${m.meanFlexionSpeedDps}°，伸腿每秒 ${m.meanExtensionSpeedDps}°。${m.excessiveSpeed ? "有一阵偏快，回程也要轻轻控制住。" : "没有看到明显过快的动作。"}`,
+  ].filter(Boolean).join("");
   const report = [
-    ready ? "【质量门】通过，供康复监测复核。" : `【质量门】未通过，仅供技术复核（${q.reasonCodes.join("、") || q.measurementStatus}）。`,
-    evidence.reconstructionNote,
-    `【活动度】ROM ${value(rom.value)}，P95 峰值屈曲 ${value(rom.peakFlexion)}，目标 ${target}°，${comparison}，完成度 ${value(rom.targetCompletionPercent, "%")}。P05 ${value(rom.minimumFlexion)}，伸直缺失 ${value(rom.extensionDeficit)}。`,
-    `【训练量】完整屈伸 ${value(training.repetitions, " 次")}，有效活动 ${value(training.activeDurationSeconds, " 秒")}，频率 ${value(training.cadencePerMinute, " 次/分")}。`,
-    `【数据质量】${q.score}/100，校准${calibration[q.calibrationStatus]}，同步 ${q.synchronizedPairs} 对，配对时差 P95 ${value(q.pairGapP95Ms, " ms")}。质量评分不代表测角准确度。`,
-    `【手工记录趋势】近期均值 ${value(trend.recentFlexion)}，前期均值 ${value(trend.previousFlexion)}，变化 ${value(trend.changeDegrees)}。`,
-    `【风险】${levels[risk.level]}，复核评分 ${value(risk.score, " 分")}。${risk.factors.map(f => f.name + "（" + f.evidence + "）").join("、") || "未列出风险因素，不代表无风险。"}`,
-    ...warnings.map(w => `【${w.severity} · ${w.title}】${w.evidence}`),
-    "仅供人工复核，非疾病诊断，不替代医护评估或治疗处方。",
-  ].filter(Boolean).join("\n");
+    `【一句话结论】${summary}`,
+    `【现在能做什么（生活能力对照）】${m ? m.functionalMilestone.label + "：" + m.functionalMilestone.everydayMeaning + "仅作幅度对照，请勿据此自行尝试。" : "暂时无法判断，等复测后再和治疗师一起看。"}`,
+    `【动作细节复盘】${review}`,
+    [
+      `【医护专业速览】ROM ${value(rom.value)}，P95 ${value(rom.peakFlexion)}，P05 ${value(rom.minimumFlexion)}，伸直缺失 ${value(rom.extensionDeficit)}`,
+      `全行程 ${value(m?.signedRomDeg ?? null)}，原始次数 ${value(training.repetitions, " 次")}，保持时长 ${value(hold ?? null, " 秒")}，数据质量分 ${q.score}/100，平稳度 ${value(m?.smoothnessScore ?? null, " 分")}`,
+      offset ? "零偏待复测，暂缓目标比较" : `目标 ${target}°，${comparison}，完成度 ${value(rom.targetCompletionPercent, "%")}`,
+      `近期变化 ${value(trend.changeDegrees)}，风险${levels[risk.level]}`,
+      ...risk.factors.filter(f => !offset || !["伸直缺失", "目标屈曲差距"].includes(f.name)).map(f => f.name + " " + f.evidence),
+      ...warnings.map(w => w.title),
+      evidence.reconstructionNote,
+      "非疾病诊断，不替代医护评估或处方。",
+    ].filter(Boolean).join(" · "),
+  ].join("\n");
 
-  const has = (code: typeof warnings[number]["code"]) => warnings.some(w => w.code === code);
   const recommendation = [
-    has("POSSIBLE_FALL_IMPACT") && "疑似跌倒冲击，暂停训练，先确认人员安全及是否受伤，联系医护人员核查，不能仅凭冲击确认跌倒。",
-    has("PAIN_HIGH") && "疼痛较高，暂停当前动作，记录疼痛部位、评分与出现时间，交由医护人员复核。",
-    has("SENSOR_DETACHED") && "疑似滑落，核查截断点前后佩戴情况，固定双侧传感器并重新归零后复测。",
-    has("SIX_AXIS_DEGRADED") && "六轴坏帧已过滤，检查供电与连接，对照原始记录复测。",
-    has("DATA_STALE") && "数据已中断，请核对蓝牙连接、网关采集状态和离线队列。",
-    training.repetitions === 0 && "未识别到完整屈伸，请先回看动作起止位置与缺帧情况，不能据此认定未训练。",
-    !ready && "请核对双设备校准、时间同步和完整屈伸记录，未通过质量门前不得据此调整训练。",
-    (trend.changeDegrees ?? 0) < 0 && "手工趋势回退，请在相同体位与测量条件下复核，向康复团队反馈。",
-    ready && gap != null && (gap > 0 ? "请治疗师核对屈曲目标和动作质量，不强行追求角度。" : "核对重复动作的一致性，不自行增加负荷。"),
-    ready && (rom.extensionDeficit ?? 0) > 0 && "请治疗师复核伸直位和传感器零位，区分佩戴偏差与活动受限。",
-    "由医护人员人工复核后按既定处方训练，记录屈伸次数、活动时间及不适。",
-  ].filter(Boolean).join("\n");
+    [
+      has("POSSIBLE_FALL_IMPACT") && "检测到冲击，先确认是否跌倒或受伤，联系医护人员。",
+      has("PAIN_HIGH") && "疼痛较重，请停练并告诉医护人员疼在哪里、有多痛。",
+      (has("ROM_REGRESSION") || (trend.changeDegrees ?? 0) < 0) && "近期趋势回退，请带上前后记录让治疗师复核。",
+    ].filter(Boolean).join("") || "请把这次记录和练习时的感受告诉治疗师，按原计划练习，不追求更大角度。",
+    [
+      has("SENSOR_DETACHED") && "检查滑落处，重新固定两条绑带。",
+      has("SIX_AXIS_DEGRADED") && "已过滤坏帧（异常读数），请检查供电和连接。",
+      has("DATA_STALE") && "记录中断，请检查蓝牙连接。",
+      offset || !ready ? `请先让医护人员核对佩戴，${reset}` : "复测前请确认绑带贴合、位置没变。",
+    ].filter(Boolean).join(""),
+    urgent || !ready ? "等医护人员确认安全后再继续，不凭这次读数调整训练。"
+      : m?.excessiveSpeed ? "下一次放慢一点，弯腿和伸腿都要轻，别让小腿突然落下。"
+      : hold != null && hold < 3 ? "若治疗师已安排牵伸，可在舒服的位置轻数 3–5 秒，疼就停。" : "动作之间歇一歇，累了就停，不用凑次数。",
+    "如发热、伤口渗液或腿部红肿疼痛加重，请停练并尽快就医。突发胸痛或呼吸困难请立即呼叫急救。本解读非疾病诊断。",
+  ].map((line, i) => `${i + 1}. ${line}`).join("\n");
   return { provider: "local:clinical-evidence-v1", report, recommendation };
 }
 
@@ -63,9 +95,14 @@ function parseOutput(text: string) {
 }
 
 const instruction = [
-  "仅依据去标识化证据输出严格中文 JSON {\"report\":\"...\",\"recommendation\":\"...\"}，不得补造事实。",
-  "说明活动度、训练量、风险、质量门、可信边界及人工复核步骤。质量门未通过时仅作技术复核。",
-  "保留所有安全警告，明确非疾病诊断，不替代医护评估，不调整处方。",
+  "你是三甲医院骨科术后康复主管护师与生物力学解读顾问。仅依据去标识化证据，严格输出中文 JSON {\"report\":\"...\",\"recommendation\":\"...\"}，不得补造事实。",
+  "用患者和家属 3 秒能看懂的温暖中文短句。report 严格按以下四段分行，前三段禁用 ROM、P95、P05、ms、四元数、质量门等工程术语。",
+  "【一句话结论】安全优先，疑似跌倒或高痛先停练核查。核验未通过仅供技术复核，不下恢复结论。",
+  "【现在能做什么（生活能力对照）】结合 movementQuality.functionalMilestone 举生活例子，只对照幅度，不承诺能独立活动。",
+  "【动作细节复盘】结合平稳度、折返、前后变化、屈伸速度和过快动作，说明最高处平均停留与 3–5 秒牵伸参考的差距，时长遵医嘱。数据不足直说。",
+  "zeroOffsetSuspect 为真时，安抚说明起点可能还弯着，读数偏小不等于僵硬，写出 signedRomDeg 实测全行程，不等同绝对屈曲角。教双腿舒适地完全伸直静止 2 秒后重新归零复核，不强压。疑似滑落说明已自动剔除尾段。",
+  "【医护专业速览】末尾单行紧凑列 ROM、P95、P05、全行程、原始次数、保持时长、质量分、风险和复核限制。保留全部预警，区分重构周期与原始次数。",
+  "recommendation 给 3–4 条分行编号的具体关怀建议，非疾病诊断，不替代医护评估或调整处方。发热、伤口渗液、腿部红肿疼痛加重停练尽快就医，突发胸痛或呼吸困难立即呼叫急救。",
 ].join("");
 
 export async function generateClinicalAiAnalysis(evidence: Evidence, env: Environment = process.env) {
