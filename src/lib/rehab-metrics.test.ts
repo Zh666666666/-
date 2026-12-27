@@ -374,7 +374,7 @@ test("local real-leg replay with recorded software zeros and reconstructed v2 ga
     });
     assert.deepEqual(input.metrics.movementQuality, m);
     const { report, recommendation } = buildDeterministicClinicalAnalysis(input);
-    assert.match(report, /【一句话结论】.*\n【现在能做什么（生活能力对照）】.*\n【动作细节复盘】.*119\.3°.*静止 2 秒.*自动剔除.*\n【医护专业速览】/);
+    assert.match(report, /^【关节现在正不正常】.*\n【为什么会这样（常见原因与感受）】.*\n【现在大概能做什么】.*\n【在家怎么一步步调整动作】.*静止 2 秒.*\n【医护专业速览】.*全行程 119\.3°.*自动剔除/);
     assert.doesNotMatch(report.split("【医护专业速览】")[0], /P95|P05|ms|四元数|质量门/);
     assert.equal(recommendation.split("\n").length, 4);
     const evidence = evidencePairs(samples);

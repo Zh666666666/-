@@ -1,7 +1,7 @@
 import { BrainCircuit, Loader2 } from "lucide-react";
 
 import type { AiAnalysisItem } from "@/lib/rehab";
-import { Badge } from "@/components/ui/badge";
+import { ClinicalReportView } from "@/components/clinical-report-view";
 import { Button } from "@/components/ui/button";
 import { CardContent, CardHeader } from "@/components/ui/card";
 import { DetailCard, DetailTitle } from "./detail-card";
@@ -41,20 +41,12 @@ export function TrainingAnalysis({ session, calibrated, analysisReady, analyzing
         {analysis ? (
           <div className="space-y-3 rounded-2xl border border-[rgba(60,101,82,0.16)] bg-emerald-50/60 p-4">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge>{analysis.provider}</Badge>
               <span className="text-sm text-slate-500">{formatClock(analysis.createdAt)}</span>
               <span className="text-sm font-semibold text-slate-700">
                 屈曲 {analysis.flexionAngle.toFixed(0)}° · 疼痛 {analysis.painScore}/10
               </span>
             </div>
-            <div>
-              <p className="text-sm font-medium text-[#12211c]">评估</p>
-              <p className="mt-1 text-sm leading-7 text-slate-700">{analysis.report}</p>
-            </div>
-            <div>
-              <p className="text-sm font-medium text-[#12211c]">建议</p>
-              <p className="mt-1 text-sm leading-7 text-slate-700">{analysis.recommendation}</p>
-            </div>
+            <ClinicalReportView {...analysis} />
           </div>
         ) : (
           <p className="text-sm text-slate-500">本次训练暂无分析报告。</p>

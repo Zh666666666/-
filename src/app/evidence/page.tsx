@@ -1,5 +1,6 @@
 "use client";
 
+import { ClinicalReportView } from "@/components/clinical-report-view";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
@@ -184,59 +185,56 @@ function DiagnosisCard({ evidence }: { evidence: LocalEvidencePackage }) {
       {error && <StatusNotice tone="error">{error}</StatusNotice>}
       {result && (
         <section className="space-y-4" aria-live="polite">
-          <div className="rounded-xl bg-amber-50 p-3 text-amber-950">
-            <strong>质量门{result.qualityGate.passed ? "通过" : "未通过"} · {result.qualityGate.score}/100</strong>
-            <p>{result.reconstructionNote}</p>
-            <p className="text-xs">{result.qualityGate.reasonCodes.join(" · ")}</p>
-          </div>
-          <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
-            {([
-              ["三维倾角 ROM", result.metrics.rom.value, "°"],
-              ["峰值屈曲 P95", result.metrics.rom.peakFlexion, "°"],
-              ["最低屈曲 P05", result.metrics.rom.minimumFlexion, "°"],
-              ["完整屈伸", result.metrics.training.repetitions, " 次"],
-            ] as const).map(([label, value, unit]) => (
-              <div key={label} className="rounded-xl bg-slate-50 p-3">
-                <dt className="text-xs text-slate-600">{label}</dt>
-                <dd className="text-xl font-semibold tabular-nums">{value === null ? "—" : value + unit}</dd>
-              </div>
+          <ClinicalReportView {...result.analysis}>
+            <div className="rounded-xl bg-amber-50 p-3 text-amber-950">
+              <strong>质量门{result.qualityGate.passed ? "通过" : "未通过"} · {result.qualityGate.score}/100</strong>
+              <p>{result.reconstructionNote}</p>
+              <p className="text-xs">{result.qualityGate.reasonCodes.join(" · ")}</p>
+            </div>
+            <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
+              {([
+                ["三维倾角 ROM", result.metrics.rom.value, "°"],
+                ["峰值屈曲 P95", result.metrics.rom.peakFlexion, "°"],
+                ["最低屈曲 P05", result.metrics.rom.minimumFlexion, "°"],
+                ["完整屈伸", result.metrics.training.repetitions, " 次"],
+              ] as const).map(([label, value, unit]) => (
+                <div key={label} className="rounded-xl bg-slate-50 p-3">
+                  <dt className="text-xs text-slate-600">{label}</dt>
+                  <dd className="text-xl font-semibold tabular-nums">{value === null ? "—" : value + unit}</dd>
+                </div>
+              ))}
+            </dl>
+            {movement && (
+              <section className="space-y-3 rounded-xl bg-teal-50 p-3 text-teal-950">
+                <h3 className="font-semibold">生活能力对照 · {movement.functionalMilestone.label}</h3>
+                <p>{movement.functionalMilestone.everydayMeaning} 仅供幅度对照，活动安排请遵医嘱。</p>
+                <dl className="grid grid-cols-2 gap-2 md:grid-cols-3">
+                  {([
+                    ["抗零偏全行程", movement.signedRomDeg, "°"],
+                    ["平均峰值停留", movement.meanPeakHoldSeconds, " 秒"],
+                    ["动作平稳度", movement.smoothnessScore, " / 100"],
+                  ] as const).map(([label, value, unit]) => (
+                    <div key={label} className="min-w-0 rounded-lg bg-white p-2">
+                      <dt className="text-xs">{label}</dt>
+                      <dd className="text-lg font-semibold tabular-nums">{value == null ? "—" : value + unit}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {movement.zeroOffsetSuspect && (
+                  <p className="rounded-lg bg-amber-50 p-3 text-amber-950">
+                    先别担心，起点可能偏了约 {movement.zeroOffsetEstimatedDeg}°。全行程表示从伸到弯走过的角度，请按医护指导复测。
+                  </p>
+                )}
+              </section>
+            )}
+            <h3 className="font-semibold">风险警告 · {result.metrics.risk.level}</h3>
+            {result.metrics.warnings.map(w => (
+              <p className="rounded-xl bg-orange-50 p-3 text-orange-950" key={w.code}>
+                <strong>{w.title} · {w.severity}</strong> {w.evidence} {w.action}
+              </p>
             ))}
-          </dl>
-          {movement && (
-            <section className="space-y-3 rounded-xl bg-teal-50 p-3 text-teal-950">
-              <h3 className="font-semibold">生活能力对照 · {movement.functionalMilestone.label}</h3>
-              <p>{movement.functionalMilestone.everydayMeaning} 仅供幅度对照，活动安排请遵医嘱。</p>
-              <dl className="grid grid-cols-2 gap-2 md:grid-cols-3">
-                {([
-                  ["抗零偏全行程", movement.signedRomDeg, "°"],
-                  ["平均峰值停留", movement.meanPeakHoldSeconds, " 秒"],
-                  ["动作平稳度", movement.smoothnessScore, " / 100"],
-                ] as const).map(([label, value, unit]) => (
-                  <div key={label} className="min-w-0 rounded-lg bg-white p-2">
-                    <dt className="text-xs">{label}</dt>
-                    <dd className="text-lg font-semibold tabular-nums">{value == null ? "—" : value + unit}</dd>
-                  </div>
-                ))}
-              </dl>
-              {movement.zeroOffsetSuspect && (
-                <p className="rounded-lg bg-amber-50 p-3 text-amber-950">
-                  先别担心，起点可能偏了约 {movement.zeroOffsetEstimatedDeg}°。全行程表示从伸到弯走过的角度，复测方法见下方提示。
-                </p>
-              )}
-            </section>
-          )}
-          <h3 className="font-semibold">风险警告 · {result.metrics.risk.level}</h3>
-          {result.metrics.warnings.map(w => (
-            <p className="rounded-xl bg-orange-50 p-3 text-orange-950" key={w.code}>
-              <strong>{w.title} · {w.severity}</strong> {w.evidence} {w.action}
-            </p>
-          ))}
-          {!result.metrics.warnings.length && <p>未触发预警，仍需结合实际情况人工复核。</p>}
-          <div className="grid gap-4 md:grid-cols-2">
-            <div><h3 className="font-semibold">临床监测解读</h3><p className="whitespace-pre-line">{result.analysis.report}</p></div>
-            <div><h3 className="font-semibold">训练与复核建议</h3><p className="whitespace-pre-line">{result.analysis.recommendation}</p></div>
-          </div>
-          <p className="text-xs text-slate-500">解读来源 · {result.analysis.provider}</p>
+            {!result.metrics.warnings.length && <p>未触发预警，仍需结合实际情况人工复核。</p>}
+          </ClinicalReportView>
         </section>
       )}
     </Card>

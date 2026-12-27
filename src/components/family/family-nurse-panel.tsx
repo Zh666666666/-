@@ -1,5 +1,6 @@
 "use client";
 
+import { ClinicalReportView } from "@/components/clinical-report-view";
 import Link from "next/link";
 import { AlertTriangle, FileText, Sparkles } from "lucide-react";
 
@@ -34,12 +35,9 @@ export function FamilyNursePanel({ latestAnalysis, latestAlert, latestGuidance }
                 <Badge>系统初步分析 · 等待护士确认</Badge>
                 <span className="text-xs text-[#636366] md:text-sm md:text-[#576860]">{formatTime(latestAnalysis.createdAt)}</span>
               </div>
-              <p className="mt-3 text-sm leading-6 text-[#3A3A3C] md:mt-4 md:text-base md:leading-7 md:text-[#4d5c53]">{latestAnalysis.report}</p>
+              <div className="mt-4"><ClinicalReportView {...latestAnalysis} /></div>
               <p className="mt-3 rounded-xl bg-[#fbf1dd] px-3.5 py-2.5 text-xs leading-6 text-[#6f4c1c] md:mt-4 md:px-4 md:py-3 md:text-sm md:leading-7">
                 护士会先确认家人的疼痛、睡眠和情绪，再结合数据判断训练强度，不会只用一个角度评价恢复好坏。
-              </p>
-              <p className="mt-2.5 rounded-xl bg-[#e2ede6] px-3.5 py-2.5 text-sm font-semibold leading-6 text-[#3c6552] md:mt-3 md:px-4 md:py-3 md:text-base md:leading-7">
-                {latestAnalysis.recommendation}
               </p>
             </div>
           ) : (
