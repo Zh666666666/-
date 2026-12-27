@@ -1,5 +1,8 @@
 "use client";
 
+import { TcmSummary } from "./tcm-summary";
+import { useTcmState } from "./use-tcm-state";
+
 import Link from "next/link";
 import { RecoveryCurveChart } from "@/components/recovery-curve-chart";
 import { NurseSafetyCheck } from "@/components/nurse-safety-check";
@@ -26,6 +29,13 @@ function toDraft(patient: PatientSummary): PatientRecordInput {
     familyMedicalHistory: patient.familyMedicalHistory, medicationHistory: patient.medicationHistory,
     diagnosis: patient.diagnosis, surgeryDate: patient.surgeryDate.slice(0, 10), surgicalSide: patient.surgicalSide,
   };
+}
+
+function NurseTcmSummary({ id }: { id: string }) {
+  const { state, error } = useTcmState(id);
+  return <div className="rounded-2xl bg-white p-4 text-sm">
+    {state ? <TcmSummary state={state} /> : error || "正在读取居家中医调护…"}
+  </div>;
 }
 
 export function PatientMedicalRecord({ role, patientId, backHref, standalone = false }: Props) {
@@ -121,6 +131,7 @@ export function PatientMedicalRecord({ role, patientId, backHref, standalone = f
       {navigation}
       {role === "nurse" && <RecoveryCurveChart key={"curve-" + patient.id} patient={patient} />}
       {role === "nurse" && <NurseSafetyCheck key={patient.id} patient={patient} />}
+      {role === "nurse" && <NurseTcmSummary id={patient.id} />}
       <header className="rounded-[22px] bg-white px-4 pb-4 pt-2 md:px-6">
         <div className="flex flex-wrap items-center justify-between gap-x-2">
           <h2 className="flex items-center gap-2 font-semibold">

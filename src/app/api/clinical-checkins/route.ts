@@ -7,6 +7,8 @@ import { getDemoProfile, listDemoCheckins, saveDemoCheckin } from "@/lib/demo-st
 import { evaluateKoosJr, koosJrPayloadSchema } from "@/lib/koos-jr";
 import { isDemoMode } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
+import { currentTcmProtocol, loadTcmState } from "@/lib/tcm-data";
+import { tcmCheckinPayloadSchema, tcmNames } from "@/lib/tcm-protocol";
 import { rehabPrescriptionPayloadSchema } from "@/lib/rehab-coach";
 import { getDataAccessContext, requestCanAccessPatient } from "@/lib/server-access";
 
@@ -14,9 +16,11 @@ const patientId = z.string().trim().min(1).max(128);
 const query = z.strictObject({
   patientId,
   kind: z.enum(ClinicalCheckinKind).default("SAFETY_CHECKIN"),
+  view: z.literal("protocol").optional(),
   limit: z.coerce.number().int().min(1).max(30).default(7),
 });
 const input = z.discriminatedUnion("kind", [
+  z.strictObject({ patientId, kind: z.literal("TCM_CHECKIN"), payload: tcmCheckinPayloadSchema }),
   z.strictObject({ patientId, kind: z.literal("REHAB_PRESCRIPTION"), payload: rehabPrescriptionPayloadSchema }),
   z.strictObject({ patientId, kind: z.literal("SAFETY_CHECKIN"), payload: safetyCheckinSchema }),
   z.strictObject({ patientId, kind: z.literal("KOOS_JR"), payload: koosJrPayloadSchema }),
@@ -51,6 +55,12 @@ export async function GET(request: Request) {
   const { patientId, kind, limit } = parsed.data;
   const blocked = await denied(request, patientId);
   if (blocked) return blocked;
+  if (parsed.data.view) {
+    if (kind !== "TCM_CHECKIN") return Response.json({ error: "查询类型无效" }, { status: 400 });
+    const state = await loadTcmState(patientId);
+    return state ? Response.json(state, { headers: { "Cache-Control": "private, no-store" } })
+      : Response.json({ error: "患者不存在" }, { status: 404 });
+  }
   const rows = isDemoMode() ? listDemoCheckins(patientId, kind, limit)
     : (await prisma.clinicalCheckin.findMany({
       where: { patientId, kind }, orderBy: [{ recordedAt: "desc" }, { id: "desc" }], take: limit,
@@ -83,7 +93,7 @@ export async function POST(request: Request) {
   const body = await readBody(request).catch(() => null);
   if (body === undefined) return Response.json({ error: "请求超过 512 KB" }, { status: 413 });
   const parsed = input.safeParse(body);
-  if (!parsed.success) return Response.json({ error: "请检查处方、自评答案、快筛内容或照片格式" }, { status: 400 });
+  if (!parsed.success) return Response.json({ error: "请检查调护、处方、自评答案、快筛内容或照片格式" }, { status: 400 });
   if (parsed.data.kind === "REHAB_PRESCRIPTION") {
     const access = await getDataAccessContext({ requireDemoLogin: true });
     if (!access) return Response.json({ error: "请先登录" }, { status: 401 });
@@ -98,8 +108,30 @@ export async function POST(request: Request) {
     return row ? Response.json(row) : Response.json({ error: "患者不存在" }, { status: 404 });
   }
 
-  const blocked = await denied(request, parsed.data.patientId, true);
+  const blocked = await denied(request, parsed.data.patientId, parsed.data.kind !== "TCM_CHECKIN");
   if (blocked) return blocked;
+  if (parsed.data.kind === "TCM_CHECKIN") {
+    const { patientId, payload, kind } = parsed.data;
+    const done = payload.action === "COMPLETED";
+    const data = { patientId, payload, kind, riskLevel: "LOW" as const, score: null,
+      summary: (done ? "已完成" : "已收藏") + tcmNames[payload.itemId] };
+    const missing = () => Response.json({ error: "患者不存在" }, { status: 404 });
+    const save = async (tx?: import("@prisma/client").Prisma.TransactionClient) => {
+      if (done) {
+        const protocol = await currentTcmProtocol(patientId, tx);
+        if (!protocol) return missing();
+        const target = protocol.modules[payload.itemId];
+        if (target.status === "LOCKED_CONTRAINDICATED") {
+          return Response.json({ code: "TCM_CONTRAINDICATED", error: target.lockReason }, { status: 409 });
+        }
+      }
+      if (tx) return Response.json(serialize(await tx.clinicalCheckin.create({ data })));
+      const now = new Date().toISOString();
+      const row = saveDemoCheckin({ ...data, id: crypto.randomUUID(), recordedAt: now, createdAt: now, nurseReviewedAt: null }, null);
+      return row ? Response.json(row) : missing();
+    };
+    return isDemoMode() ? save() : prisma.$transaction(tx => save(tx));
+  }
   if (parsed.data.kind === "KOOS_JR") {
     const { patientId, kind, payload } = parsed.data;
     const previous = isDemoMode() ? listDemoCheckins(patientId, kind, 1)[0]

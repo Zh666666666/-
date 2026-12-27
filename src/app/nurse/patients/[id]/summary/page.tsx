@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { TcmSummary } from "@/components/tcm-summary";
+import { loadTcmState } from "@/lib/tcm-data";
 import { notFound } from "next/navigation";
 import { buildStageExercisePlan } from "@/lib/rehab-coach";
 import { loadSoapData } from "@/lib/soap-data";
@@ -14,6 +16,7 @@ export default async function SummaryPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const data = await loadSoapData(id, true);
   if (!data) notFound();
+  const tcm = await loadTcmState(id);
   const { role, patient, records, draft, koosJr, safetyCheckin, prescription, notes } = data;
   const recent = records.sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt)).slice(0, 5);
   let plan;
@@ -32,6 +35,7 @@ export default async function SummaryPage({ params }: { params: Promise<{ id: st
       <p>{isDemoMode() && "演示数据 · "}生成日期 {date(new Date().toISOString())}　病历号 {patient.medicalRecordNo}</p>
       <p><strong>{patient.name}</strong>　{patient.age} 岁　{patient.diagnosis}　{{ LEFT: "左膝", RIGHT: "右膝", BILATERAL: "双膝" }[patient.surgicalSide]}　手术日期 {date(patient.surgeryDate)}</p>
     </header>
+    {tcm && <TcmSummary state={tcm} />}
     <section>
       <h2>康复评估与用药</h2>
       <p>{draft.subjective}</p>

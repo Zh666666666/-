@@ -174,6 +174,70 @@ test("处方仅护士可写，家属可读本人最新处方", async () => {
   }
 });
 
+const tcm = (patientId: string, itemId: string, action = "COMPLETED", extra = {}) => new Request(url, {
+  method: "POST", body: JSON.stringify({ patientId, kind: "TCM_CHECKIN", payload: { itemId, action, ...extra } }),
+});
+
+test("TCM production rechecks latest safety and surgery before insert, never trusts client overrides", async () => {
+  const { POST, GET } = await import("./route");
+  let surgeryDate = new Date();
+  let payload = normal;
+  Object.assign(prisma.patient, { findUnique: async () => ({ surgeryDate, pastMedicalHistory: null }) });
+  Object.assign(prisma, { kneeDataRecord: { findFirst: async () => null } });
+  Object.assign(prisma.clinicalCheckin, { findFirst: async ({ where, orderBy }: { where: unknown; orderBy: unknown }) => {
+    assert.deepEqual(where, { patientId: "p1", kind: "SAFETY_CHECKIN" });
+    assert.deepEqual(orderBy, [{ recordedAt: "desc" }, { id: "desc" }]);
+    return { payload, recordedAt: new Date() };
+  } });
+  await asUser("family", "user1", async () => {
+    const before = writes.length;
+    assert.equal((await POST(tcm("p2","daily_living"))).status, 403);
+    assert.equal((await GET(new Request(url + "?kind=TCM_CHECKIN&view=protocol&patientId=p2"))).status, 403);
+    assert.equal((await POST(tcm("p1","daily_living","COMPLETED",{ waterTempC: 38 }))).status, 400);
+    assert.equal((await POST(tcm("p1","heat_fumigation","COMPLETED",{ surgeryDate: "2000-01-01" }))).status, 400);
+    assert.equal((await POST(tcm("p1","heat_fumigation"))).status, 409);
+    surgeryDate = new Date(0);
+    assert.equal((await POST(tcm("p1","heat_fumigation"))).status, 200);
+    payload = { ...normal, dvtCalfWarmth: true };
+    for (const id of ["heat_fumigation", "acupoint_massage"]) {
+      const response = await POST(tcm("p1",id));
+      assert.equal(response.status, 409);
+      const error = await response.json();
+      assert.equal(error.code, "TCM_CONTRAINDICATED");
+      assert.match(error.error, /血栓/);
+    }
+    assert.equal(writes.length, before + 1);
+  });
+});
+
+test("TCM demo locks completions but retains bookmarks separately across role reads", async () => {
+  const { POST, GET } = await import("./route");
+  const { cookies } = await import("next/headers");
+  process.env.APP_MODE = "demo";
+  try {
+    await asUser("family", "demo", async () => {
+      const id = "demo-patient-1";
+      const store = await cookies();
+      assert.equal((await POST(tcm(id,"daily_living"))).status, 401);
+      store.set("tka-role", "family");
+      assert.equal((await POST(tcm("demo-patient-2","daily_living"))).status, 403);
+      await POST(submit({ ...normal, woundDehiscence: true }));
+      assert.equal((await POST(tcm(id,"acupoint_massage"))).status, 409);
+      assert.equal((await POST(tcm(id,"acupoint_massage","BOOKMARKED"))).status, 200);
+      await POST(submit(normal));
+      assert.equal((await POST(tcm(id,"daily_living"))).status, 200);
+      store.set("tka-role", "nurse");
+      const query = url + "?kind=TCM_CHECKIN&patientId=" + id;
+      const state = await (await GET(new Request(query + "&view=protocol"))).json();
+      assert.deepEqual(state.bookmarks, ["acupoint_massage"]);
+      assert.equal(state.completed[0].itemId, "daily_living");
+      assert.equal((await (await GET(new Request(query))).json()).length, 2);
+    });
+  } finally {
+    process.env.APP_MODE = "production";
+  }
+});
+
 test("KOOS demo scopes and separates seeded history from safety checkins", async () => {
   const { POST, GET } = await import("./route");
   const { cookies } = await import("next/headers");

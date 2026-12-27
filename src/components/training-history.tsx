@@ -34,7 +34,7 @@ const labels = {
   INSUFFICIENT_DATA: { text: "本次数据不足", className: "bg-slate-100 text-slate-700", icon: ShieldQuestion },
 };
 
-export function TrainingHistory({ role }: { role: "family" | "nurse" }) {
+export function TrainingHistory({ role, summaryId }: { summaryId?: string | null; role: "family" | "nurse" }) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [professional, setProfessional] = useState(false);
   const [status, setStatus] = useState<"loading" | "failed" | "ready">("loading");
@@ -103,6 +103,7 @@ export function TrainingHistory({ role }: { role: "family" | "nurse" }) {
           </div>
         </header>
 
+        {summaryId && <Button asChild variant="outline"><Link href={`/nurse/patients/${encodeURIComponent(summaryId)}/summary`}>门诊复诊摘要单</Link></Button>}
         {status === "loading" ? <p role="status" className="rounded-[20px] bg-white p-6 text-center text-sm text-[#8E8E93] md:rounded-none md:p-8 md:text-slate-500">正在读取训练记录...</p> : null}
         {status === "failed" && (
           <div role="alert" className="space-y-3 rounded-[20px] bg-white p-6 text-center md:rounded-none md:p-8">

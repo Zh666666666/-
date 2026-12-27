@@ -411,7 +411,9 @@ export function listDemoCheckins(patientId: string, kind: string, limit: number)
   return getState().clinicalCheckins.filter(row => row.patientId === patientId && row.kind === kind).slice(0, limit);
 }
 
-type DemoCheckin = SafetyRecord | KoosJrRecord | (Omit<SafetyRecord, "kind" | "payload" | "riskLevel"> & {
+type DemoCheckin = SafetyRecord | KoosJrRecord |
+  (Omit<SafetyRecord, "kind" | "payload"> & { kind: "TCM_CHECKIN"; payload: import("./tcm-protocol").TcmPayload }) |
+  (Omit<SafetyRecord, "kind" | "payload" | "riskLevel"> & {
   kind: "REHAB_PRESCRIPTION";
   payload: RehabPrescription;
   riskLevel: "LOW";
