@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { addDemoSensorSession, getDemoDashboardData, getDemoSensorLiveSnapshot } from "@/lib/demo-store";
+import {
+  addDemoCalibrationRecord, addDemoSensorSession, finishDemoSensorSession, getDemoDashboardData, getDemoSensorLiveSnapshot,
+} from "@/lib/demo-store";
 import { seedPatients, type SensorSampleItem } from "@/lib/rehab";
 
 import { GET, POST } from "./route";
@@ -17,6 +19,47 @@ function upload(body: Record<string, unknown>) {
     body: JSON.stringify(body),
   }));
 }
+
+test("all live GET modes restrict physical offsets to the active device, revision and zero", async () => {
+  resetDemoStore();
+  const patientId = seedPatients[0].id;
+  const session = addDemoSensorSession({ patientId, source: "HARDWARE" });
+  const offset = { roll: -158.523, pitch: 40.575, yaw: 143.358 };
+  const zeroGeneration = "11111111-1111-1111-1111-111111111111";
+  const thigh = { offset, zeroGeneration };
+  const record = {
+    patientId, sessionId: session.id, thighDeviceId: "device-a", placementRevision: 0,
+    baseline: { thigh: { ...thigh, extra: true, offset: { ...offset, extra: true } }, extra: true },
+  };
+  const response = await upload({
+    patientId, sessionId: session.id, deviceId: "device-a", placement: "THIGH", source: "HARDWARE",
+    gatewaySampleId: "flat-logo-up-demo", roll: 162.819, pitch: -40.762, yaw: -15.093,
+    raw: { zeroGeneration, softwareZero: offset, angleVersion: "gravity-tilt-v2" },
+  });
+  assert.ok(response.ok);
+  async function check(expected: unknown) {
+    for (const mode of ["", "&liveScope=1", "&liveAttitude=1"]) {
+      const res = await GET(new Request(`http://localhost/api/sensor-samples?patientId=${patientId}${mode}`));
+      const data = await res.json();
+      assert.deepEqual(data.calibrationBaseline, expected, mode);
+      if (data.latestByPlacement) assert.equal(data.latestByPlacement.THIGH.roll, 162.819);
+    }
+  }
+  addDemoCalibrationRecord({ ...record, sessionId: "other" });
+  addDemoCalibrationRecord({ ...record, placementRevision: 1 });
+  await check(null);
+  addDemoCalibrationRecord(record);
+  await check({ thigh, shank: null });
+  addDemoCalibrationRecord({ ...record, thighDeviceId: "other" });
+  await check(null);
+  addDemoCalibrationRecord({ ...record, baseline: { thigh: { ...thigh, zeroGeneration: "legacy" } } });
+  await check(null);
+  addDemoCalibrationRecord({ ...record, quality: "PENDING" });
+  await check(null);
+  addDemoCalibrationRecord(record);
+  finishDemoSensorSession(session.id, "ABORTED");
+  await check(null);
+});
 
 test("accepts a queued hardware upload exactly once", async () => {
   resetDemoStore();

@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import http.client
 import json
+import threading
+import urllib.parse
 import math
 import signal
 import struct
@@ -110,6 +113,9 @@ def circular_mean_deg(values: list[float]) -> float:
     return round(math.degrees(math.atan2(sin_sum, cos_sum)), 3)
 
 
+_local_http = threading.local()
+
+
 def api_request(
     base_url: str,
     path: str,
@@ -122,6 +128,32 @@ def api_request(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    # Only reuse direct loopback connections. Keep proxy/TLS handling for remote URLs.
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1"):
+        origin = (parsed.hostname, parsed.port or 80)
+        conn = getattr(_local_http, "connection", None)
+        last_used = getattr(_local_http, "last_used", 0.0)
+        # Node.js default keepAliveTimeout is 5s; refresh idle sockets proactively so
+        # BLE connect/calibration pauses never hit a half-closed socket (WinError 10053).
+        if conn is None or (conn.host, conn.port) != origin or (time.monotonic() - last_used) > 3.5:
+            if conn is not None:
+                conn.close()
+            conn = _local_http.connection = http.client.HTTPConnection(*origin, timeout=8)
+        try:
+            target = parsed.path + ("?" + parsed.query if parsed.query else "")
+            conn.request(method, target, body=data, headers=headers)
+            with conn.getresponse() as response:
+                body = response.read()
+                _local_http.last_used = time.monotonic()
+                if not 200 <= response.status < 300:
+                    raise RuntimeError(f"API {method} {path} -> HTTP {response.status}")
+                return json.loads(body) if body else {}
+        except Exception:
+            # Never replay an ambiguous POST here. The queue owns receipt-based retries.
+            conn.close()
+            _local_http.connection = None
+            raise
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=8) as resp:
@@ -493,18 +525,39 @@ async def run_gateway(args: argparse.Namespace) -> None:
         return cb
 
     try:
+        # Resolve BLEDevice objects upfront and connect sequentially so Windows WinRT
+        # Bluetooth LE arbitration does not drop the first peripheral during parallel scans.
+        scanned_devs: dict[str, Any] = {}
+        if ":" in thigh_addr or ":" in shank_addr:
+            try:
+                discovered = await BleakScanner.discover(timeout=5.0)
+                scanned_devs = {d.address.upper(): d for d in discovered}
+            except Exception:
+                pass
         for side, addr in (("THIGH", thigh_addr), ("SHANK", shank_addr)):
-            clients[side] = BleakClient(addr, timeout=15.0, disconnected_callback=lambda _, side=side: disconnected(side))
+            target = scanned_devs.get(addr.upper(), addr)
+            clients[side] = BleakClient(target, timeout=15.0, disconnected_callback=lambda _, side=side: disconnected(side))
         thigh_client, shank_client = clients.values()
-        results = await asyncio.gather(*(c.connect() for c in clients.values()), return_exceptions=True)
-        for side, result in zip(clients, results):
-            if isinstance(result, BaseException) or not clients[side].is_connected:
+        for side, client in clients.items():
+            last_err: BaseException | None = None
+            for attempt in range(2):
+                try:
+                    await client.connect()
+                    if client.is_connected:
+                        last_err = None
+                        break
+                except Exception as exc:
+                    last_err = exc
+                    if attempt == 0 and (":" in thigh_addr or ":" in shank_addr):
+                        await asyncio.sleep(0.8)
+            if last_err is not None or not client.is_connected:
+                if last_err is not None:
+                    print(f"[BLE] {side} 连接异常: {type(last_err).__name__}: {last_err}", flush=True)
                 disconnected(side)
                 raise RuntimeError("BLE 连接失败")
-        await asyncio.gather(
-            thigh_client.start_notify(NOTIFY_UUID, make_callback("THIGH", thigh_device_id, thigh_addr)),
-            shank_client.start_notify(NOTIFY_UUID, make_callback("SHANK", shank_device_id, shank_addr)),
-        )
+            print(f"[BLE] {side} 已连接", flush=True)
+        await thigh_client.start_notify(NOTIFY_UUID, make_callback("THIGH", thigh_device_id, thigh_addr))
+        await shank_client.start_notify(NOTIFY_UUID, make_callback("SHANK", shank_device_id, shank_addr))
 
         print("[归零校准] 请保持伸直位静止 2 秒，进行双侧 IMU 预检...", flush=True)
         for side in clients:
@@ -593,7 +646,9 @@ async def run_gateway(args: argparse.Namespace) -> None:
                 )
                 last_log = now
 
-            await asyncio.sleep(0.15)
+            # Drain arrivals during HTTP immediately, otherwise allow a short pairing window.
+            if not upload_queue:
+                await asyncio.sleep(0.016)
 
     except Exception as exc:
         if not failure:

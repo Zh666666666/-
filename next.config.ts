@@ -76,6 +76,15 @@ const nextConfig: NextConfig = {
           { key: "Cache-Control", value: "no-store, no-cache, must-revalidate" },
         ],
       },
+      {
+        // SSE 实时姿态流必须保留 no-transform 与禁缓冲头，防止 Cloudflare / 代理整包缓冲。
+        source: "/api/sensor-samples/stream",
+        headers: [
+          ...securityHeaders,
+          { key: "Cache-Control", value: "private, no-store, no-cache, must-revalidate, no-transform" },
+          { key: "X-Accel-Buffering", value: "no" },
+        ],
+      },
     ];
   },
 };

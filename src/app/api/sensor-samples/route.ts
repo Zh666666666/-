@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
-import { addDemoSensorSample, getDemoSensorLiveSnapshot } from "@/lib/demo-store";
+import { addDemoSensorSample, getDemoAnalysisSession, getDemoSensorLiveSnapshot } from "@/lib/demo-store";
 import { ensureDemoPatients } from "@/lib/data";
 import { runtimeUnavailableResponse } from "@/lib/api-runtime";
 import { gatewayUnauthorizedResponse, gatewayDeviceUnauthorizedResponse } from "@/lib/gateway-auth";
@@ -146,6 +146,57 @@ function demoSampleMatchesPayload(sample: SensorSampleItem, body: z.infer<typeof
     && numericKeys.every((key) => sample[key] === (body[key] ?? null));
 }
 
+function publishFrame(sample: SensorSampleItem) {
+  if (!sample.receivedAt) return;
+  const frame = { ...sample, receivedAt: sample.receivedAt };
+  delete frame.protocol;
+  delete frame.transport;
+  // Keep zeroKey to detect a re-zero between snapshots.
+  delete frame.angleVersion;
+  publishSensorLiveEvent({
+    patientId: sample.patientId,
+    gatewaySampleId: sample.gatewaySampleId ?? null,
+    placement: sample.placement,
+    receivedAt: sample.receivedAt,
+    sample: frame,
+  });
+}
+
+const angle = z.number().finite().min(-180).max(180);
+const sensorZero = z.object({
+  offset: z.object({ roll: angle, pitch: angle, yaw: angle }),
+  zeroGeneration: z.string().regex(/^(legacy|[a-f0-9-]{36})$/),
+});
+const baselineSchema = z.object({ thigh: z.unknown().optional(), shank: z.unknown().optional() });
+
+function displayBaseline(
+  session: { id: string; status: string; placementRevision: number } | null,
+  calibration: {
+    sessionId: string | null; placementRevision?: number; quality: string; baseline?: unknown;
+    thighDeviceId: string | null; shankDeviceId: string | null;
+  } | null | undefined,
+  thigh?: SensorSampleItem | null,
+  shank?: SensorSampleItem | null,
+) {
+  if (session?.status !== "ACTIVE" || calibration?.quality !== "GOOD"
+    || calibration.sessionId !== session.id || calibration.placementRevision !== session.placementRevision) return null;
+  const baseline = baselineSchema.safeParse(calibration.baseline);
+  if (!baseline.success) return null;
+  function matchingZero(value: unknown, deviceId: string | null, frame?: SensorSampleItem | null) {
+    if (!deviceId || frame?.source !== "HARDWARE" || frame.deviceId !== deviceId) return null;
+    const parsed = sensorZero.safeParse(value);
+    if (!parsed.success) return null;
+    const { zeroGeneration, offset } = parsed.data;
+    if (frame.zeroKey && frame.zeroKey !== measurementVersion({ zeroGeneration, softwareZero: offset }).zeroKey) return null;
+    return parsed.data;
+  }
+  const result = {
+    thigh: matchingZero(baseline.data.thigh, calibration.thighDeviceId, thigh),
+    shank: matchingZero(baseline.data.shank, calibration.shankDeviceId, shank),
+  };
+  return result.thigh || result.shank ? result : null;
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const patientId = url.searchParams.get("patientId");
@@ -160,7 +211,30 @@ export async function GET(request: Request) {
   if (unavailable) return unavailable;
 
   if (isDemoMode()) {
-    return NextResponse.json(getDemoSensorLiveSnapshot(patientId));
+    const analysis = getDemoAnalysisSession(patientId);
+    const current = analysis?.session;
+    const session = current ? { id: current.id, status: current.status, placementRevision: current.placementRevision } : null;
+    const calibrationBaseline = displayBaseline(session, analysis?.calibration,
+      analysis?.serializedSamples.findLast(frame => frame.placement === "THIGH"),
+      analysis?.serializedSamples.findLast(frame => frame.placement === "SHANK"));
+    if (url.searchParams.has("liveScope")) {
+      return NextResponse.json({ patientId, session, calibrationBaseline, serverTime: Date.now() });
+    }
+    if (url.searchParams.has("liveAttitude")) {
+      const snap = getDemoSensorLiveSnapshot(patientId);
+      return NextResponse.json({
+        patientId,
+        session,
+        calibrationBaseline,
+        serverTime: Date.now(),
+        latestByPlacement: {
+          THIGH: snap.latestByPlacement.THIGH ?? null,
+          SHANK: snap.latestByPlacement.SHANK ?? null,
+        },
+      });
+    }
+    const snapshot = getDemoSensorLiveSnapshot(patientId);
+    return NextResponse.json({ ...snapshot, patientId, session, calibrationBaseline, serverTime: Date.now() });
   }
 
   if (!await requestCanAccessPatient(request, patientId)) {
@@ -172,6 +246,25 @@ export async function GET(request: Request) {
     orderBy: { startedAt: "desc" },
     select: { id: true, status: true, placementRevision: true, startedAt: true, endedAt: true, sampleCount: true },
   });
+  const calibrationQuery = prisma.calibrationRecord.findFirst({
+    where: { patientId, placementRevision: session?.placementRevision ?? 0, sessionId: session?.id ?? null },
+    orderBy: { createdAt: "desc" },
+    select: { sessionId: true, quality: true, thighDeviceId: true, shankDeviceId: true, placementRevision: true, baseline: true },
+  });
+  if (url.searchParams.has("liveScope") || url.searchParams.has("liveAttitude")) {
+    const latestFrame = (placement: "THIGH" | "SHANK") => session?.status === "ACTIVE"
+      ? prisma.sensorSample.findFirst({
+          where: { patientId, sessionId: session.id, placementRevision: session.placementRevision, placement, source: "HARDWARE" },
+          orderBy: [{ recordedAt: "desc" }, { createdAt: "desc" }],
+        })
+      : null;
+    const [calibration, thigh, shank] = await Promise.all([calibrationQuery, latestFrame("THIGH"), latestFrame("SHANK")]);
+    const THIGH = thigh ? serializeSensorSample(thigh) : null;
+    const SHANK = shank ? serializeSensorSample(shank) : null;
+    const calibrationBaseline = displayBaseline(session, calibration, THIGH, SHANK);
+    const scope = { patientId, session, calibrationBaseline, serverTime: Date.now() };
+    return NextResponse.json(url.searchParams.has("liveScope") ? scope : { ...scope, latestByPlacement: { THIGH, SHANK } });
+  }
   const sampleWhere = session ? {
     patientId,
     sessionId: session.id,
@@ -197,15 +290,7 @@ export async function GET(request: Request) {
       where: { id: patientId },
       select: { targetFlexion: true },
     }),
-    prisma.calibrationRecord.findFirst({
-      where: {
-        patientId,
-        placementRevision: session?.placementRevision ?? 0,
-        sessionId: session?.id ?? null,
-      },
-      orderBy: { createdAt: "desc" },
-      select: { quality: true, thighDeviceId: true, shankDeviceId: true, placementRevision: true, baseline: true },
-    }),
+    calibrationQuery,
     prisma.kneeDataRecord.findMany({
       where: { patientId, source: "MANUAL", recordedAt: { lte: session?.endedAt ?? new Date() } },
       orderBy: { recordedAt: "desc" }, take: 12,
@@ -236,6 +321,10 @@ export async function GET(request: Request) {
   return NextResponse.json({
     patientId,
     session,
+    calibrationBaseline: displayBaseline(session, calibration,
+      metricThigh[0] && serializeSensorSample(metricThigh[0]),
+      metricShank[0] && serializeSensorSample(metricShank[0])),
+    serverTime: Date.now(),
     placementRevision: session?.placementRevision ?? 0,
     updatedAt: latest?.recordedAt ?? new Date().toISOString(),
     sampleCount: session?.sampleCount ?? serialized.length,
@@ -293,14 +382,7 @@ export async function POST(request: Request) {
         gz: sample.gz,
       },
     } : null;
-    if (sample) {
-      publishSensorLiveEvent({
-        patientId: sample.patientId,
-        gatewaySampleId: sample.gatewaySampleId ?? null,
-        placement: sample.placement,
-        receivedAt: receipt!.receivedAt,
-      });
-    }
+    if (sample && !result.duplicate) publishFrame(sample);
     return NextResponse.json({ ...result, receipt });
   }
 
@@ -586,12 +668,7 @@ export async function POST(request: Request) {
   }
 
   const receipt = buildUploadReceipt(sample);
-  publishSensorLiveEvent({
-    patientId: sample.patientId,
-    gatewaySampleId: sample.gatewaySampleId,
-    placement: sample.placement,
-    receivedAt: receipt.receivedAt,
-  });
+  if (!duplicate) publishFrame(serializeSensorSample(sample));
 
   return NextResponse.json({
     duplicate,

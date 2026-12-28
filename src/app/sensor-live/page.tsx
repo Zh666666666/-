@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { formatClock, formatNumber } from "@/components/sensor-live/display";
+import type { CalibrationBaseline } from "@/lib/sensor-attitude";
 import type { LiveSnapshot } from "@/components/sensor-live/live-snapshot";
 import { MeasurementQuality } from "@/components/sensor-live/measurement-quality";
 import { Provenance } from "@/components/sensor-live/provenance";
@@ -27,17 +28,35 @@ import { SensorAttitudeScene } from "@/components/sensor-attitude-scene";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { isLivePair, isTrustedRealtimeSample, REFRESH_MS } from "@/lib/sensor-freshness";
+import { isLivePair, isTrustedRealtimeSample } from "@/lib/sensor-freshness";
 import { liveGuidance } from "@/lib/training-guidance";
 import { canAnalyzeSession, matchesAnalysisSession } from "@/lib/ai-evidence";
-import type { AiAnalysisItem, DashboardData, PatientSummary } from "@/lib/rehab";
+import type { AiAnalysisItem, DashboardData, PatientSummary, SensorSampleItem } from "@/lib/rehab";
+import type { SensorLiveEvent } from "@/lib/sensor-live-broker";
+
+const SnapshotCharts = memo(SensorCharts);
+const SnapshotFrames = memo(RecentFrames);
+type Scope = {
+  calibrationBaseline?: CalibrationBaseline | null;
+  patientId: string;
+  session: { id: string; status: string; placementRevision: number } | null;
+  serverTime: number;
+};
+type Frames = NonNullable<SensorLiveEvent["latestByPlacement"]>;
+type Reading = LiveSnapshot["latest"] | undefined;
+
+function newer(a: Reading, b: Reading) {
+  if (!a || !b) return a ?? b;
+  const delta = Date.parse(b.recordedAt) - Date.parse(a.recordedAt);
+  return delta > 0 || (delta === 0 && (b.captureSequence ?? 0) > (a.captureSequence ?? 0)) ? b : a;
+}
 
 export default function SensorLivePage() {
   const [patients, setPatients] = useState<PatientSummary[]>([]);
   const [analysesByPatient, setAnalysesByPatient] = useState<Record<string, AiAnalysisItem | null>>({});
   const [patientId, setPatientId] = useState<string | null>(null);
   const [patientName, setPatientName] = useState("康复患者");
-  const [live, setLive] = useState<LiveSnapshot | null>(null);
+  const [live, setLive] = useState<(LiveSnapshot & Scope) | null>(null);
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +67,22 @@ export default function SensorLivePage() {
   const [showProfessional, setShowProfessional] = useState(false);
   const selectedPatientIdRef = useRef<string | null>(null);
   const liveRequestRef = useRef<{ patientId: string; controller: AbortController } | null>(null);
-  const streamRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scopeRef = useRef<Scope | null>(null);
+  const [scope, setScope] = useState<Scope | null>(null);
+  const [frames, setFrames] = useState<Frames>({});
+  const clock = useRef({ offset: 0, rtt: Infinity });
+
+  const syncClock = useCallback((serverTime: number, started: number) => {
+    const end = Date.now();
+    const rtt = end - started;
+    // Never rebase on a sample timestamp: delayed or replayed captures must age out.
+    if (Number.isFinite(serverTime) && rtt >= 0 && rtt < clock.current.rtt && rtt < 1500) {
+      const offset = serverTime - end;
+      // Prefer the device clock when it falls within the server request interval.
+      clock.current = { rtt, offset: offset > 0 || offset + rtt < 0 ? offset + rtt / 2 : 0 };
+    }
+    setNowMs(end + clock.current.offset);
+  }, []);
 
   const loadLive = useCallback(async (id: string) => {
     if (liveRequestRef.current?.patientId === id) return;
@@ -56,24 +90,38 @@ export default function SensorLivePage() {
     liveRequestRef.current?.controller.abort();
     const request = { patientId: id, controller: new AbortController() };
     liveRequestRef.current = request;
+    const started = Date.now();
+    const timeout = setTimeout(() => request.controller.abort(), 8000);
     try {
       const response = await fetch(`/api/sensor-samples?patientId=${encodeURIComponent(id)}&limit=80`, {
         cache: "no-store",
         signal: request.controller.signal,
       });
       if (!response.ok) {
+        if ((response.status === 401 || response.status === 403) && liveRequestRef.current === request) {
+          scopeRef.current = { patientId: id, session: null, serverTime: 0 };
+          setScope(null);
+          setFrames({});
+          setLive(null);
+        }
         throw new Error("实时样本读取失败");
       }
-      const snapshot = (await response.json()) as LiveSnapshot;
-      if (selectedPatientIdRef.current !== id) return;
-      setLive(snapshot);
-      const observedAt = new Date().toISOString();
-      setLastRefresh(observedAt);
-      setNowMs(new Date(observedAt).getTime());
+      const snapshot = (await response.json()) as LiveSnapshot & Scope;
+      if (selectedPatientIdRef.current !== id || snapshot.patientId !== id || request.controller.signal.aborted) return;
+      syncClock(snapshot.serverTime, started);
+      scopeRef.current = { patientId: id, session: snapshot.session, calibrationBaseline: snapshot.calibrationBaseline, serverTime: snapshot.serverTime };
+      setScope(scopeRef.current);
+      // The demo store can still hold a previous session's statistics before the first new capture.
+      const belongsToSession = !snapshot.session || !snapshot.latest
+        || (snapshot.latest.sessionId === snapshot.session.id
+          && snapshot.latest.placementRevision === snapshot.session.placementRevision);
+      setLive(belongsToSession ? snapshot : null);
+      setLastRefresh(new Date().toISOString());
     } finally {
+      clearTimeout(timeout);
       if (liveRequestRef.current === request) liveRequestRef.current = null;
     }
-  }, []);
+  }, [syncClock]);
 
   useEffect(() => {
     let cancelled = false;
@@ -142,6 +190,25 @@ export default function SensorLivePage() {
     setError(null);
     setLive(null);
     setStreamState("CONNECTING");
+    scopeRef.current = null;
+    setScope(null);
+    setFrames({});
+    clock.current = { offset: 0, rtt: Infinity };
+    // Only the lightweight, authenticated session lookup is needed to unlock live readings.
+    const controller = new AbortController();
+    const started = Date.now();
+    void fetch(`/api/sensor-samples?patientId=${encodeURIComponent(patientId)}&liveScope=1`, {
+      cache: "no-store", signal: controller.signal,
+    }).then(async response => {
+      if (!response.ok) return;
+      const result = await response.json() as Scope;
+      if (cancelled || result.patientId !== patientId || selectedPatientIdRef.current !== patientId) return;
+      syncClock(result.serverTime, started);
+      if (!scopeRef.current) {
+        scopeRef.current = result;
+        setScope(result);
+      }
+    }).catch(() => { /* The regular snapshot also carries the session. */ });
 
     const selectedPatient = patients.find((patient) => patient.id === patientId);
     if (selectedPatient) setPatientName(selectedPatient.name);
@@ -158,38 +225,124 @@ export default function SensorLivePage() {
         if (!cancelled) setLoading(false);
       });
 
+    let lastSseSampleAt = 0;
+    const applyIncomingFrames = (incoming: Frames) => {
+      if (!incoming.THIGH && !incoming.SHANK) return;
+      const now = Date.now() + clock.current.offset;
+      setNowMs(now);
+      setLastRefresh(new Date().toISOString());
+      setFrames(current => {
+        const next = { ...current };
+        for (const side of ["THIGH", "SHANK"] as const) {
+          const frame = incoming[side];
+          const prior = current[side];
+          if (frame && (!prior || !isTrustedRealtimeSample(prior, now) || newer(prior, frame) === frame)) {
+            next[side] = frame;
+          }
+        }
+        return next;
+      });
+    };
+
     const eventSource = new EventSource(`/api/sensor-samples/stream?patientId=${encodeURIComponent(patientId)}`);
-    eventSource.onopen = () => setStreamState("LIVE");
-    eventSource.addEventListener("sample", () => {
-      if (streamRefreshRef.current) return;
-      streamRefreshRef.current = setTimeout(() => {
-        streamRefreshRef.current = null;
-        void loadLive(patientId).catch(() => setStreamState("FALLBACK"));
-      }, REFRESH_MS);
+    eventSource.onopen = () => { if (!cancelled) setStreamState("LIVE"); };
+    eventSource.addEventListener("sample", (message) => {
+      if (cancelled || selectedPatientIdRef.current !== patientId) return;
+      lastSseSampleAt = Date.now();
+      setStreamState("LIVE");
+      try {
+        const event = JSON.parse(message.data) as SensorLiveEvent;
+        if (event.patientId !== patientId) return;
+        const gate = scopeRef.current;
+        const incoming: Frames = {};
+        for (const side of ["THIGH", "SHANK"] as const) {
+          const frame = event.latestByPlacement?.[side] ?? (event.sample?.placement === side ? event.sample : null);
+          // Before scope resolution only buffer. Once resolved, reject mismatches before
+          // they can evict either of the two valid readings.
+          if (!frame) continue;
+          if (gate && (gate.session?.status !== "ACTIVE" || gate.session.id !== frame.sessionId
+            || gate.session.placementRevision !== frame.placementRevision)) continue;
+          if (frame.patientId === patientId && frame.placement === side && frame.deviceId && frame.sessionId
+            && frame.receivedAt && isTrustedRealtimeSample(frame, Date.parse(frame.receivedAt))) incoming[side] = frame;
+        }
+        applyIncomingFrames(incoming);
+      } catch { /* Polling recovers incomplete events. */ }
     });
-    eventSource.onerror = () => setStreamState("FALLBACK");
+    eventSource.onerror = () => { if (!cancelled) setStreamState("FALLBACK"); };
+
+    // When an edge proxy / tunnel / VPN silently buffers SSE after 200 OK, keep 3D posture
+    // smooth via lightweight (~450B) non-overlapping attitude sync; pauses automatically while SSE flows.
+    let fastTimer: ReturnType<typeof setTimeout> | null = null;
+    let fastController: AbortController | null = null;
+    const scheduleFastSync = (delayMs: number) => {
+      if (cancelled) return;
+      fastTimer = setTimeout(async () => {
+        if (cancelled || selectedPatientIdRef.current !== patientId) return;
+        if (Date.now() - lastSseSampleAt < 800) {
+          scheduleFastSync(400);
+          return;
+        }
+        fastController?.abort();
+        const reqCtrl = new AbortController();
+        fastController = reqCtrl;
+        const reqStarted = Date.now();
+        try {
+          const res = await fetch(`/api/sensor-samples?patientId=${encodeURIComponent(patientId)}&liveAttitude=1`, {
+            cache: "no-store",
+            signal: reqCtrl.signal,
+          });
+          if (res.ok && !cancelled && selectedPatientIdRef.current === patientId) {
+            const data = (await res.json()) as Scope & {
+              latestByPlacement?: { THIGH?: SensorSampleItem | null; SHANK?: SensorSampleItem | null };
+            };
+            if (data.patientId === patientId) {
+              syncClock(data.serverTime, reqStarted);
+              scopeRef.current = { patientId, session: data.session, calibrationBaseline: data.calibrationBaseline, serverTime: data.serverTime };
+              setScope(scopeRef.current);
+              const gate = scopeRef.current.session;
+              const incoming: Frames = {};
+              if (gate?.status === "ACTIVE") {
+                for (const side of ["THIGH", "SHANK"] as const) {
+                  const frame = data.latestByPlacement?.[side];
+                  if (frame && frame.patientId === patientId && frame.placement === side
+                    && frame.deviceId && frame.sessionId === gate.id
+                    && frame.placementRevision === gate.placementRevision
+                    && frame.receivedAt && isTrustedRealtimeSample(frame, Date.parse(frame.receivedAt))) {
+                    incoming[side] = { ...frame, receivedAt: frame.receivedAt };
+                  }
+                }
+              }
+              applyIncomingFrames(incoming);
+            }
+          }
+        } catch {
+          // Ignore transient abort or network error; next tick retries.
+        }
+        scheduleFastSync(150);
+      }, delayMs);
+    };
+    scheduleFastSync(250);
 
     const timer = setInterval(() => {
-      void loadLive(patientId).catch(() => {
-        // Keep the last good frame; the next tick retries.
-      });
+      void loadLive(patientId).catch(() => { /* Retry on the next tick. */ });
     }, 1000);
 
     return () => {
       cancelled = true;
+      controller.abort();
+      if (fastTimer) clearTimeout(fastTimer);
+      fastController?.abort();
       clearInterval(timer);
-      if (streamRefreshRef.current) clearTimeout(streamRefreshRef.current);
-      streamRefreshRef.current = null;
       eventSource.close();
       if (liveRequestRef.current?.patientId === patientId) {
         liveRequestRef.current.controller.abort();
         liveRequestRef.current = null;
       }
     };
-  }, [loadLive, patientId, patients]);
+  }, [loadLive, patientId, patients, syncClock]);
 
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 250);
+    const timer = setInterval(() => setNowMs(Date.now() + clock.current.offset), 250);
     return () => clearInterval(timer);
   }, []);
 
@@ -224,10 +377,19 @@ export default function SensorLivePage() {
     }
   }
 
-  const latest = live?.latest ?? null;
+  const active = scope?.patientId === patientId ? scope.session : null;
+  function reading(side: "THIGH" | "SHANK") {
+    if (active?.status !== "ACTIVE") return null;
+    const matches = (sample: Reading) => sample?.patientId === patientId && sample?.placement === side
+      && sample.sessionId === active.id && sample.placementRevision === active.placementRevision && sample.deviceId;
+    const snapshot = live?.latestByPlacement[side];
+    const frame = frames[side];
+    return newer(matches(snapshot) ? snapshot : null, matches(frame) && isTrustedRealtimeSample(frame, nowMs) ? frame : null);
+  }
+  const thighSample = reading("THIGH");
+  const shankSample = reading("SHANK");
+  const latest = newer(thighSample, shankSample) ?? live?.latest ?? null;
   const metrics = live?.metrics ?? null;
-  const thighSample = live?.latestByPlacement?.THIGH;
-  const shankSample = live?.latestByPlacement?.SHANK;
   const onlineCount = [thighSample, shankSample].filter(s => isTrustedRealtimeSample(s, nowMs)).length;
   const realtimeQualified = isLivePair(thighSample, shankSample, nowMs);
   const dualActive = onlineCount === 2;
@@ -397,26 +559,31 @@ export default function SensorLivePage() {
               realtimeQualified={realtimeQualified}
             />
             <div className="max-md:overflow-hidden max-md:rounded-[22px]">
-              <SensorAttitudeScene key={patientId} thigh={thighSample} shank={shankSample} />
+              <SensorAttitudeScene key={JSON.stringify([patientId, active?.id, active?.placementRevision])}
+                calibrationBaseline={scope?.calibrationBaseline} nowMs={nowMs} thigh={thighSample} shank={shankSample} />
             </div>
-            <MeasurementQuality
-              live={live}
-              realtimeQualified={realtimeQualified}
-              onlineCount={onlineCount}
-              clinicalReady={clinicalReady}
-            >
-              <ReviewPriority
-                metrics={metrics}
-                stable={stable}
-                familySafetyTitle={familySafetyTitle}
-                familySafetyDetail={familySafetyDetail}
-              />
-            </MeasurementQuality>
+            {!live && realtimeQualified ? (
+              <p>网关估算角度（预览） {formatNumber(latest?.flexionAngle)}°</p>
+            ) : (
+              <MeasurementQuality
+                live={live ? { ...live, latest } : null}
+                realtimeQualified={realtimeQualified}
+                onlineCount={onlineCount}
+                clinicalReady={clinicalReady}
+              >
+                <ReviewPriority
+                  metrics={metrics}
+                  stable={stable}
+                  familySafetyTitle={familySafetyTitle}
+                  familySafetyDetail={familySafetyDetail}
+                />
+              </MeasurementQuality>
+            )}
             <div className="grid grid-cols-1 gap-3 md:gap-5 xl:grid-cols-2">
               <SensorCard nowMs={nowMs} placement="THIGH" sample={thighSample} />
               <SensorCard nowMs={nowMs} placement="SHANK" sample={shankSample} />
             </div>
-            <SensorCharts live={live} loading={loading} />
+            <SnapshotCharts live={live} loading={loading} />
             <TrainingAnalysis
               session={session}
               calibrated={metrics?.dataQuality.calibrationStatus === "GOOD"}
@@ -425,7 +592,7 @@ export default function SensorLivePage() {
               analysis={analysis}
               runAnalysis={runAnalysis}
             />
-            <RecentFrames samples={live?.samples ?? []} />
+            <SnapshotFrames samples={live?.samples ?? []} />
           </div>
         ) : null}
       </section>

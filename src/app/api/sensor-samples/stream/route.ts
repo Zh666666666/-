@@ -24,6 +24,8 @@ export async function GET(request: Request) {
         if (closed) return;
         controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
       };
+      // Flush small proxy buffers at startup and reconnect promptly after reauthorization.
+      controller.enqueue(encoder.encode(`: ${" ".repeat(2048)}\nretry: 500\n\n`));
       send("ready", { patientId, connectedAt: new Date().toISOString() });
 
       const unsubscribe = subscribeSensorLiveEvents((event) => {
@@ -55,7 +57,8 @@ export async function GET(request: Request) {
 
   return new Response(stream, {
     headers: {
-      "Cache-Control": "no-cache, no-transform",
+      "Cache-Control": "private, no-store, no-cache, no-transform",
+      "Content-Encoding": "identity",
       Connection: "keep-alive",
       "Content-Type": "text/event-stream; charset=utf-8",
       "X-Accel-Buffering": "no",

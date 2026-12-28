@@ -1,11 +1,17 @@
 import { Client, Pool } from "pg";
 import { isDemoMode } from "./env";
 
+import type { SensorSampleItem } from "./rehab";
+
+export type SensorLiveFrame = SensorSampleItem & { receivedAt: string };
+
 export type SensorLiveEvent = {
   patientId: string;
   gatewaySampleId: string | null;
   placement: string;
   receivedAt: string;
+  sample?: SensorLiveFrame;
+  latestByPlacement?: Partial<Record<"THIGH" | "SHANK", SensorLiveFrame>>;
 };
 
 type Listener = (event: SensorLiveEvent) => void;
@@ -21,6 +27,10 @@ const globalBroker = globalThis as unknown as {
 };
 
 function dispatch(event: SensorLiveEvent) {
+  if (event.sample && event.sample.patientId !== event.patientId) return;
+  for (const [side, frame] of Object.entries(event.latestByPlacement ?? {})) {
+    if ((side !== "THIGH" && side !== "SHANK") || frame?.patientId !== event.patientId || frame.placement !== side) return;
+  }
   for (const listener of listeners()) {
     try { listener(event); } catch { /* A closed client must not interrupt other subscribers. */ }
   }
@@ -45,7 +55,7 @@ function connectSharedSubscriber() {
   client.on("error", retry);
   client.on("end", retry);
   client.on("notification", (message) => {
-    if (!message.payload || message.payload.length > 7000) return;
+    if (!message.payload || Buffer.byteLength(message.payload) >= 7000) return;
     try {
       const payload = JSON.parse(message.payload);
       if (payload.origin === globalBroker.sensorLiveOrigin) return;
@@ -65,7 +75,24 @@ function listeners() {
 export function publishSensorLiveEvent(event: SensorLiveEvent) {
   globalBroker.sensorLivePending ??= new Map();
   globalBroker.sensorLiveTimers ??= new Map();
-  globalBroker.sensorLivePending.set(event.patientId, event);
+  const prev = globalBroker.sensorLivePending.get(event.patientId);
+  const merged = { ...prev?.latestByPlacement };
+  for (const side of ["THIGH", "SHANK"] as const) {
+    for (const frame of [event.latestByPlacement?.[side], event.sample]) {
+      if (!frame || frame.patientId !== event.patientId || frame.placement !== side) continue;
+      const current = merged[side];
+      // Concurrent batch transactions can finish in a different order from capture.
+      const delta = Date.parse(frame.recordedAt) - Date.parse(current?.recordedAt ?? "");
+      if (!current || delta > 0 || (delta === 0 && (frame.captureSequence ?? 0) >= (current.captureSequence ?? 0))) {
+        merged[side] = frame;
+      }
+    }
+  }
+  const { patientId, gatewaySampleId, placement, receivedAt } = event;
+  const next: SensorLiveEvent = { patientId, gatewaySampleId, placement, receivedAt };
+  if (merged.THIGH || merged.SHANK) next.latestByPlacement = merged;
+  else if (event.sample?.patientId === patientId) next.sample = event.sample;
+  globalBroker.sensorLivePending.set(patientId, next);
   if (globalBroker.sensorLiveTimers.has(event.patientId)) return;
   const timer = setTimeout(() => {
     const latest = globalBroker.sensorLivePending?.get(event.patientId);
@@ -79,11 +106,17 @@ export function publishSensorLiveEvent(event: SensorLiveEvent) {
           globalBroker.sensorLivePgPool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2, connectionTimeoutMillis: 5000, allowExitOnIdle: true });
           globalBroker.sensorLivePgPool.on("error", () => {});
         }
-        const payload = JSON.stringify({ origin: globalBroker.sensorLiveOrigin, event: latest });
+        const origin = globalBroker.sensorLiveOrigin;
+        let payload = JSON.stringify({ origin, event: latest });
+        if (Buffer.byteLength(payload) >= 7000) {
+          // Fall back to a scoped refresh hint for unusually large multibyte IDs.
+          const { patientId, placement, receivedAt } = latest;
+          payload = JSON.stringify({ origin, event: { patientId, placement, receivedAt, gatewaySampleId: null } });
+        }
         if (Buffer.byteLength(payload) < 7000 && globalBroker.sensorLivePgPool.waitingCount < 100) void globalBroker.sensorLivePgPool.query("SELECT pg_notify('tka_sensor_live', $1)", [payload]).catch(() => {});
       }
     }
-  }, 120);
+  }, 16);
   globalBroker.sensorLiveTimers.set(event.patientId, timer);
 }
 
