@@ -8,10 +8,12 @@ import { LegalLinks } from "@/components/legal-links";
 import { NewPassword, useResendCountdown } from "@/components/new-password";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { AuthLayout, authButton } from "../login/login-form";
 
 export function RegisterForm() {
   const router = useRouter();
+  const openTrialMode = isSupabaseConfigured;
   const { countdown, startCountdown } = useResendCountdown();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -52,13 +54,32 @@ export function RegisterForm() {
     setMessage(null);
     setLoading("register");
     try {
+      const payload = openTrialMode
+        ? { name, email, password, acceptedTerms: acceptedTerms && healthConsent }
+        : { name, email, code, password, acceptedTerms: acceptedTerms && healthConsent };
       const response = await fetch("/api/auth/register/complete", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, email, code, password, acceptedTerms: acceptedTerms && healthConsent }),
+        body: JSON.stringify(payload),
       });
       const data = (await response.json()) as { error?: string; redirectTo?: string };
       if (!response.ok) throw new Error(data.error ?? "注册失败");
+      if (openTrialMode && supabase) {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: email.trim().toLowerCase(),
+          password,
+        });
+        if (signInError) throw new Error(signInError.message);
+        const roleRes = await fetch("/api/auth/role", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ role: "family" }),
+        });
+        if (!roleRes.ok) {
+          const roleData = (await roleRes.json().catch(() => ({}))) as { error?: string };
+          throw new Error(roleData.error ?? "角色写入失败");
+        }
+      }
       setMessage("注册成功，正在建立康复档案。");
       router.replace(data.redirectTo ?? "/family/profile?setup=1");
       router.refresh();
@@ -72,9 +93,11 @@ export function RegisterForm() {
   return (
     <AuthLayout page="register">
       <header>
-        <h1>邮箱验证码注册</h1>
+        <h1>{openTrialMode ? "注册家属账号" : "邮箱验证码注册"}</h1>
         <p className="mt-2 text-sm leading-5 text-[#636366]">
-          填写常用邮箱并接收验证码，无需邀请码即可创建家属账号。
+          {openTrialMode
+            ? "当前为开放体验期，填写邮箱、姓名并设置密码即可立即创建家属端账号。"
+            : "填写常用邮箱并接收验证码，无需邀请码即可创建家属账号。"}
         </p>
       </header>
 
@@ -88,45 +111,51 @@ export function RegisterForm() {
             required
           />
         </Field>
-        <p className="text-xs leading-5 text-[#636366]">验证码 10 分钟有效，未收到请检查垃圾箱。</p>
-        <Button
-          type="button"
-          variant="outline"
-          className={authButton.secondary}
-          onClick={sendCode}
-          disabled={loading !== null || countdown > 0 || !email}
-        >
-          {loading === "code" ? (
-            <span
-              aria-hidden="true"
-              className="size-4 animate-spin rounded-full border-2 border-blue-200 border-t-[#007AFF]"
-            />
-          ) : (
-            <Mail className="size-4" />
-          )}
-          {loading === "code"
-            ? "正在发送"
-            : countdown > 0
-              ? `${countdown} 秒后可重发`
-              : codeSent
-                ? "重新发送验证码"
-                : "发送邮箱验证码"}
-        </Button>
+        {!openTrialMode ? (
+          <>
+            <p className="text-xs leading-5 text-[#636366]">验证码 10 分钟有效，未收到请检查垃圾箱。</p>
+            <Button
+              type="button"
+              variant="outline"
+              className={authButton.secondary}
+              onClick={sendCode}
+              disabled={loading !== null || countdown > 0 || !email}
+            >
+              {loading === "code" ? (
+                <span
+                  aria-hidden="true"
+                  className="size-4 animate-spin rounded-full border-2 border-blue-200 border-t-[#007AFF]"
+                />
+              ) : (
+                <Mail className="size-4" />
+              )}
+              {loading === "code"
+                ? "正在发送"
+                : countdown > 0
+                  ? `${countdown} 秒后可重发`
+                  : codeSent
+                    ? "重新发送验证码"
+                    : "发送邮箱验证码"}
+            </Button>
+          </>
+        ) : null}
 
-        {codeSent ? (
+        {(openTrialMode || codeSent) ? (
           <div className="veil grid gap-4 border-t border-[#E5E5EA] pt-4">
             <p className="text-sm font-semibold text-[#0068D9]">完善资料</p>
-            <Field label="验证码">
-              <Input
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={code}
-                onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
-                required
-                className="tabular tracking-[0.4em]"
-              />
-            </Field>
+            {!openTrialMode ? (
+              <Field label="验证码">
+                <Input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={code}
+                  onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
+                  required
+                  className="tabular tracking-[0.4em]"
+                />
+              </Field>
+            ) : null}
             <Field label="姓名">
               <Input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} required />
             </Field>
@@ -162,7 +191,12 @@ export function RegisterForm() {
           </p>
         ) : null}
 
-        <Button type="submit" size="lg" className={authButton.primary} disabled={!codeSent || !acceptedTerms || !healthConsent || loading !== null}>
+        <Button
+          type="submit"
+          size="lg"
+          className={authButton.primary}
+          disabled={(!openTrialMode && !codeSent) || !acceptedTerms || !healthConsent || loading !== null}
+        >
           {loading === "register" ? (
             <span
               aria-hidden="true"
@@ -171,7 +205,7 @@ export function RegisterForm() {
           ) : (
             <UserPlus className="size-4" />
           )}
-          {loading === "register" ? "正在创建账号" : "验证并注册"}
+          {loading === "register" ? "正在创建账号" : openTrialMode ? "立即注册并进入系统" : "验证并注册"}
         </Button>
       </form>
 

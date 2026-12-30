@@ -299,11 +299,11 @@ export function LoginForm() {
               <ArrowRight className="size-4 transition-transform duration-250 group-hover:translate-x-0.5" />
             ) : null}
           </Button>
-          {isLocalAuthConfigured ? (
+          {(isLocalAuthConfigured || isSupabaseConfigured) ? (
             <Button asChild type="button" variant="outline" className={authButton.secondary}>
               <Link href="/register">
                 <UserPlus className="size-4" />
-                使用邮箱注册家属账号
+                注册家属体验账号
               </Link>
             </Button>
           ) : null}

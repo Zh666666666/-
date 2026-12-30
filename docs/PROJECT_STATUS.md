@@ -29,6 +29,8 @@
 
 ## 已完成事项
 
+2026-12-30｜开启体验期云端家属端自助注册并开通首个护士端公用体验账号：1）`POST /api/auth/register/complete` 在 `AUTH_MODE=supabase` 下支持开放体验注册，经共享原子限流、12–72 位含字母数字密码校验及协议/敏感健康信息双勾选确认后，在同一数据库事务中创建已确认 `auth.users`（固定 `raw_app_meta_data.role = "family"`，护士权限严格禁止公开注册）、`auth.identities` 与 `public.profiles`，前端自动完成 Supabase 登录及角色写入并跳转 `/family/profile?setup=1`；2）`/login` 在云端生产模式下展示醒目的「注册家属体验账号」入口，同时完整保留本地/演示模式的验证码注册回归选择器；3）已在 Supabase 生产库开通首个护士端体验账号并绑定护士档案。
+
 2026-12-30｜完成云端生产认证链路、CI 数据库集成回归与数据库外键索引收口：1）修复客户端构建未静态内联 `NEXT_PUBLIC_*` 与缺少 `NEXT_PUBLIC_AUTH_MODE` 导致浏览器侧 `isSupabaseConfigured` 恒为 `false`、`supabase` 客户端为空及 `/login` 误走演示登录的阻断问题；2）`roleFromAuthUser` 兼容 Supabase `app_metadata.role = "patient" | "family"` 统一映射为 `"family"`，消除文档/数据库角色名与前端角色枚举不一致导致的 403；3）`/login` 与导航栏在 `AUTH_MODE=supabase` 生产模式下关闭 `demo123456` / `family@demo.cn` 预填与演示切换按钮，并为 `POST /api/auth/password/change` 补齐 Supabase 在线改密校验；4）在 Vercel 生产环境补齐 `NEXT_PUBLIC_AUTH_MODE=supabase`、`PATIENT_INVITE_SECRET` 与裸域 `dorianaistudio.cloud`（308 跳转 `www`），并为 `/api/patient-access` 增加缺密钥 503 保护；5）修复 `capacity.integration.test.ts` 合成双路运动样本 `gy=0` 触发 `imuDiagnostics` 拒判导致的 GitHub Actions `Build` 失败；6）为 `calibration_records` 补齐 `session_id`、`thigh_device_id`、`shank_device_id` 三个外键索引并同步应用至 Supabase 生产库（`unindexed_foreign_keys` 归零）。
 
 2026-12-29｜补充退化 IMU（如 9 号小腿存在约 10% 六轴掉零导致片内卡尔曼翻面滞后）的纯视觉重力倾角纠偏 `correctTiltWithGravity`（仅在洁净准静止重力向量 0.85–1.18g、角速度 ≤45°/s 且欧拉角与重力偏差 >8° 时修正 3D 翻面/倾角显示，自动过滤 `(0,0,0)` 与 `6g` 撕裂帧且不影响健康传感器与底层医学屈曲角算法）；同时完成公网隧道 SSE 缓冲自动快刷兜底（`next.config.ts` `no-transform` + `liveAttitude=1`）及 Windows 网关空闲连接 3.5s 主动保活刷新。
@@ -328,6 +330,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 
 ## 当前状态
 
+2026-12-30｜线上 `https://www.dorianaistudio.cloud` 已开放体验期家属端自由注册，首个护士端体验账号已在 Supabase Auth（`twaxyyloojhscikboicf`）开通并实测密码换取 JWT（`role=nurse`）通过；朋友可直接访问正式域名注册家属账号或使用公用护士账号登录体验双端闭环。
+
 2026-12-30｜完成 Cloudflare 正式域名切换、Vercel 新 TLS 证书签发（`cert_kmeLjL8XzMULSjjO3TXUvP2v`，自动续期，覆盖 `dorianaistudio.cloud` 与 `www.dorianaistudio.cloud`）与公网 HTTPS 生产验收：`https://dorianaistudio.cloud/` 返回 `308` 跳转 `https://www.dorianaistudio.cloud/`，`/api/health/ready` 返回 `200`（`mode=production`、`authMode=supabase`、`ready=true`），未授权 `/api/dashboard`、`/api/gateway/ready`、`/api/hardware-simulator` 均返回 `401`，`/login`、`/help`、`/robots.txt` 全部正常响应。
 
 2026-12-30｜Supabase 生产库（`twaxyyloojhscikboicf`）已应用 `04_index_calibration_foreign_keys`，`verify-security.sql` 审计返回 0 行，`get_issues` 中 `unindexed_foreign_keys` 为 0；当前 `auth.users` 为 0 个用户，待录入首批正式医护/家属邮箱创建账号。Vercel 生产项目（`prj_ohYVLqciWqJW8x5uW1BiNlQb9Ydx`）已配置全部 14 项环境变量（新增 `NEXT_PUBLIC_AUTH_MODE=supabase`、`PATIENT_INVITE_SECRET`）并绑定裸域 `dorianaistudio.cloud` → `www.dorianaistudio.cloud`（308），仅余 Cloudflare DNS 切换（`@` → `216.198.79.1`，`www` → CNAME `56843a6abe663475.vercel-dns-017.com`）。
@@ -535,9 +539,10 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
 
 ## 下一步任务
 
-1. 在 Supabase Auth（`twaxyyloojhscikboicf`）创建首批正式护士账号（`app_metadata: {"role": "nurse"}`）与家属账号（`app_metadata: {"role": "family"}` 或 `{"role": "patient"}`），在手机浏览器登录 `https://www.dorianaistudio.cloud/login` 实测建档、绑定关联码与 AI 报告中文朗读。
-2. 连接 7 号（大腿 `F9:79:9E:74:9D:65`）与 9 号（小腿 `D7:0F:8A:DA:BE:DB`）现场验证 `correctTiltWithGravity` 翻面纠偏及 Web 3D 轴向；正式临床演示前更换 9 号六轴掉零传感器并完成五档量角器定量对照。
-3. 在 Android 手机安装最新 APK，完成正式域名网关凭据录入、双路 BLE 实机采集、断网续传与离线证据包导出闭环验收。
+1. 邀请体验用户在手机浏览器访问 `https://www.dorianaistudio.cloud`，实测家属端自助注册 → 建档 → 护士端生成 8 位患者关联码 → 家属端绑定主管护士 → 安全快筛 / KOOS JR / 跟练处方 / AI 报告中文语音朗读全链路。
+2. **正式投放市场前（准入收紧改造）**：在护士端新增“注册体验码/邀请码”生成与管理功能，前端患者/家属注册页要求同时填写“邮箱 + 护士发放的体验码”，校验体验码有效后才发送邮箱验证码，填入验证码后完成注册；同步配置自定义 SMTP（如 Resend）并轮换/停用体验期公用护士账号密码。
+3. 连接 7 号（大腿 `F9:79:9E:74:9D:65`）与 9 号（小腿 `D7:0F:8A:DA:BE:DB`）现场验证 `correctTiltWithGravity` 翻面纠偏及 Web 3D 轴向；正式临床演示前更换 9 号六轴掉零传感器并完成五档量角器定量对照。
+4. 在 Android 手机安装最新 APK，完成正式域名网关凭据录入、双路 BLE 实机采集、断网续传与离线证据包导出闭环验收。
 
 优先用双设备在不同连接角度下重复放平、重新归零并切换会话，对照 Web 模型、浮层和上传帧，复核小腿 ACC 偏差。在隔离 PostgreSQL 中核验三种 GET 响应与 demo 一致。
 
@@ -1579,6 +1584,8 @@ onClick / fetch / useState / disabled 变更）。
 2026-12-29｜修复 Web 3D 软件归零偏移还原，补充双传感器实机数值及接口隔离回归。test:runtime 146 项、test:live 2 项、api:test 54 项、lint、build 通过。
 
 2026-12-30｜修复 Vercel/Supabase 生产客户端认证水合与角色兼容、补齐 `PATIENT_INVITE_SECRET` 与裸域跳转、修复 `capacity.integration.test.ts` 合成角速度 CI 回归并补齐 `calibration_records` 外键索引。`db:generate`、`tsc --noEmit`、`npm test`、`test:ops`、Python BLE 7/7、`lint`、`check:status`、`build`、Supabase `verify-security.sql`（0 行）与云端 CI/Vercel 部署核验通过。
+
+2026-12-30｜上线体验期云端家属端自助注册与首个护士端公用体验账号，记录后续市场化“护士端体验码 + 邮箱验证码”准入改造任务。`tsc --noEmit`、`npm test`、`lint`、`check:status`、`build` 与线上正式域名注册/登录全链路验收通过。
 
 ## Agent 更新规则
 

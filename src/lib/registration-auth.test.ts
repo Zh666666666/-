@@ -6,6 +6,7 @@ import {
   generateVerificationCode,
   hashPassword,
   hashVerificationCode,
+  openSupabaseRegistrationSchema,
   publicRegistrationSchema,
   registrationConfiguration,
   registrationEmailSchema,
@@ -54,6 +55,22 @@ test("accepts public email registration without an invite code", () => {
   });
   assert.equal(result.termsVersion, "2026-12-24");
   assert.ok(result.termsAcceptedAt.getTime() >= before && result.termsAcceptedAt.getTime() <= Date.now());
+
+  assert.equal(openSupabaseRegistrationSchema.safeParse({
+    name: "体验家属",
+    email: "Friend@Example.com",
+    password: "short",
+    acceptedTerms: true,
+  }).success, false);
+  const openParsed = openSupabaseRegistrationSchema.parse({
+    name: " 体验家属 ",
+    email: " Friend@Example.com ",
+    password: "FriendPassword2026",
+    acceptedTerms: true,
+  });
+  assert.equal(openParsed.email, "friend@example.com");
+  assert.equal(openParsed.name, "体验家属");
+  assert.equal(openParsed.termsVersion, "2026-12-24");
 });
 
 test("registration readiness depends only on the email provider", () => {

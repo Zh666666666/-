@@ -25,6 +25,18 @@ export const publicRegistrationSchema = registrationCompletionSchema.extend({
   termsAcceptedAt: new Date(),
 }));
 
+export const openSupabaseRegistrationSchema = registrationEmailSchema.extend({
+  name: z.string().trim().min(2).max(40),
+  password: z.string().min(12).max(72)
+    .regex(/[A-Za-z]/, "password must contain a letter")
+    .regex(/\d/, "password must contain a number"),
+  acceptedTerms: z.literal(true),
+}).transform((input) => ({
+  ...input,
+  termsVersion,
+  termsAcceptedAt: new Date(),
+}));
+
 function encode(bytes: Uint8Array) {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

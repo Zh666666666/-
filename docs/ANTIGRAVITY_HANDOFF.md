@@ -101,8 +101,9 @@ python -u scripts/windows-ble-gateway.py --url http://127.0.0.1:3015 --patient-i
 
 ## 五、下一步待办（按优先级排序）
 
-1. **创建首批正式护士与家属账号并完成手机浏览器线上走查**：
-   - 在 Supabase Auth 后台（`https://supabase.com/dashboard/project/twaxyyloojhscikboicf/auth/users`）创建首批真实护士账号（`app_metadata: {"role": "nurse"}`）和家属账号（`app_metadata: {"role": "family"}` 或 `{"role": "patient"}`，两者均兼容映射为家属端），用手机访问 `https://www.dorianaistudio.cloud/login` 走通真实登录建档、关联码绑定与 AI 报告语音朗读（手机 Safari/微信兼容性）。
+1. **体验期朋友内测走查 & 后续市场化“护士体验码 + 邮箱验证码”准入升级**：
+   - 当前 `https://www.dorianaistudio.cloud/register` 已开启体验期家属自助注册（自动登录进入 `/family/profile?setup=1`），并已开通护士端公用体验账号；可直接在手机 Safari/微信走通“家属注册建档 → 护士端生成关联码 → 家属绑定护士 → 快筛/跟练/AI 语音报告”全流程。
+   - **下一阶段（正式投放市场前）**：在护士端新增“注册体验码/邀请码”发放与管理面板，前端患者/家属注册页改为“填写邮箱 + 体验码 → 校验通过后发送邮箱验证码 → 填入验证码完成注册”，同步接入自定义发信 SMTP 并停用/轮换公用护士体验密码。
 2. **实机验收 `c014aa7` 翻面纠偏与 9 号传感器处置**：
    - 连接 **7 号（大腿 `F9`）+ 9 号（小腿 `D7`）**，现场实测 `correctTiltWithGravity` 对 9 号翻面滞后的实际改善效果；
    - 正式临床演示或批量采购前，建议更换 9 号（`D7`）为无六轴掉零批次，并按 `docs/USER_FIELD_GUIDE.md` 完成 0°/30°/60°/90°/110° 量角器定量真值验收。
