@@ -5,11 +5,11 @@ type Evidence = ReturnType<typeof buildAiProviderEvidence> & { reconstructionNot
 type Environment = Record<string, string | undefined>;
 
 const freeModels = [
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
   "z-ai/glm-5.3:free",
   "google/gemma-4-31b-it:free",
-  "nvidia/nemotron-3-ultra-550b-a55b:free",
-  "google/gemma-4-26b-a4b-it:free",
   "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+  "google/gemma-4-26b-a4b-it:free",
   "openrouter/free",
 ];
 
@@ -177,11 +177,15 @@ export async function generateClinicalAiAnalysis(evidence: Evidence, env: Enviro
   }
   const models = router ? [env.OPENROUTER_MODEL?.trim(), ...freeModels] : [env.AI_RESPONSES_MODEL || "gpt-5.5"];
   const messages = [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify(evidence) }];
+  const deadline = router ? Date.now() + 18_000 : Number.POSITIVE_INFINITY;
   for (const model of new Set(models)) {
     if (!model) continue;
+    const remaining = deadline - Date.now();
+    if (router && remaining < 1500) break;
+    const timeoutMs = router ? Math.min(10_000, remaining) : 45_000;
     try {
       const response = await fetch(url, {
-        method: "POST", headers, redirect: "error", signal: AbortSignal.timeout(router ? 12000 : 45000),
+        method: "POST", headers, redirect: "error", signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify(responses ? {
           model, store: false, reasoning: { effort: env.AI_RESPONSES_REASONING_EFFORT || "xhigh" },
           input: messages.map(({ role, content }) => ({ role, content: [{ type: "input_text", text: content }] })),

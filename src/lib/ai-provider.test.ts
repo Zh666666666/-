@@ -38,9 +38,9 @@ test("OpenRouter honors preferred model and rotates after rate limit, 5xx, timeo
   });
   const response = await generateClinicalAiAnalysis(ready, { OPENROUTER_MODEL: "first", OPENROUTER_API_KEY: "test" });
   assert.deepEqual(response, { ...valid, provider: "openrouter:openrouter/free" });
-  assert.deepEqual(models, ["first", "z-ai/glm-5.3:free", "google/gemma-4-31b-it:free",
-    "nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-26b-a4b-it:free",
-    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "openrouter/free"]);
+  assert.deepEqual(models, ["first", "nvidia/nemotron-3-ultra-550b-a55b:free", "z-ai/glm-5.3:free",
+    "google/gemma-4-31b-it:free", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "google/gemma-4-26b-a4b-it:free", "openrouter/free"]);
 });
 
 test("no key and exhausted free models return the same evidence-based report", async t => {

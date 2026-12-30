@@ -4,6 +4,8 @@
 
 模拟验证跟进：CI 捕获并发解绑时适配器直接抛出的事务写冲突，档案和绑定接口统一返回 409，新增回归测试。数据库模拟提前至迁移后运行，依赖审计仍为独立阻断项。
 
+2026-12-30 OpenRouter 实测调优：经真实密钥实测，将稳定高质的 `nvidia/nemotron-3-ultra-550b-a55b:free` 提至免费容错链首位并同步 Vercel/本地首选模型，同时为 OpenRouter 容错链增加 18 秒总超时预算（单次上限 10 秒，余量不足 1.5 秒立即平滑切换本地确定性临床报告），消除高峰期限流排队等待。
+
 2026-12-30 生产准备：已通过 `npm audit fix` 修复 `minimatch`（`GHSA-p9q2-3w37-w9wr`）中危告警使 `npm audit --audit-level=moderate` 归零；已创建 Supabase 生产项目 `twaxyyloojhscikboicf`（`us-east-1`）并完成全部 19 张应用表迁移与后端只读安全基线（`verify-security.sql` 0 条告警）；已配置 Vercel 生产环境变量（待补齐新库 `DATABASE_URL` / `DIRECT_URL` 后合并 `main` 正式部署）。
 
 2026-12-30 交接说明：已更新完整 Agent 交接文档 `docs/ANTIGRAVITY_HANDOFF.md`（覆盖截至 `c014aa7` 的全部 5-Wave 临床闭环、低延迟 SSE/快刷、3D XYZ 坐标系与物理归零还原、退化 IMU 翻面纠偏、实机 7 号/9 号 MAC 核准映射、常用命令与后续上线待办）。
