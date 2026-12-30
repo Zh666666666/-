@@ -29,7 +29,10 @@ import { AccessibilityToggle } from "@/components/accessibility-toggle";
 import { BrandLockup } from "@/components/brand";
 import type { UserRole } from "@/lib/auth";
 import { isLocalAuthConfigured } from "@/lib/local-auth-config";
+import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { cn } from "@/lib/utils";
+
+const isDemoAuth = !isLocalAuthConfigured && !isSupabaseConfigured;
 
 type RoleResponse = {
   role: UserRole | null;
@@ -257,7 +260,7 @@ export function RoleNavigation() {
                 <span className="mt-0.5 block text-[0.6875rem] text-subtle">数据仅对授权用户可见</span>
               </span>
             </div>
-            {role === "nurse" && !isLocalAuthConfigured ? (
+            {role === "nurse" && isDemoAuth ? (
               <button
                 type="button"
                 onClick={() => switchRole(oppositeRole)}
@@ -416,7 +419,7 @@ export function RoleNavigation() {
 
             {/* 分组 4：身份切换（仅演示模式）与退出登录 */}
             <div className="divide-y divide-[#F2F2F7] overflow-hidden rounded-[22px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
-              {!isLocalAuthConfigured ? (
+              {isDemoAuth ? (
                 <button
                   type="button"
                   onClick={() => switchRole(oppositeRole)}

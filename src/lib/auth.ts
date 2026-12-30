@@ -16,6 +16,7 @@ export function isUserRole(value: unknown): value is UserRole {
 export function roleFromAuthUser(user: AuthUserLike): UserRole | null {
   const appRole = user?.app_metadata?.role;
 
+  if (appRole === "patient") return "family";
   return isUserRole(appRole) ? appRole : null;
 }
 

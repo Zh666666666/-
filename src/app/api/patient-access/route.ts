@@ -263,8 +263,10 @@ async function handlePost(request: Request) {
   if (input.action === "CREATE_INVITE") {
     if (access.role !== "nurse") return NextResponse.json({ error: "只有护士可以创建关联码。" }, { status: 403 });
     if (input.patientId && !canAccessPatient(access, input.patientId)) return NextResponse.json({ error: "只能为自己负责的患者创建关联码。" }, { status: 403 });
+    const secret = invitationSecret();
+    if (secret.length < 16) return NextResponse.json({ error: "患者关联码服务尚未配置密钥，请联系管理员。" }, { status: 503 });
     const code = generatePatientInviteCode();
-    const codeHash = await hashPatientInviteCode(code, invitationSecret());
+    const codeHash = await hashPatientInviteCode(code, secret);
     const expiresAt = new Date(Date.now() + 48 * 60 * 60_000);
     const invitation = await accessTransaction(async (transaction) => {
       if (input.patientId) await requireOwner(transaction, input.patientId, access.userId);
@@ -289,7 +291,9 @@ async function handlePost(request: Request) {
   if (input.action === "ACCEPT_INVITE") {
     if (access.role !== "family") return NextResponse.json({ error: "只有家属账号可以接受关联。" }, { status: 403 });
     if (normalizeInviteCode(input.code).length !== 8) return NextResponse.json({ error: "关联码格式不正确。" }, { status: 400 });
-    const codeHash = await hashPatientInviteCode(input.code, invitationSecret());
+    const secret = invitationSecret();
+    if (secret.length < 16) return NextResponse.json({ error: "患者关联码服务尚未配置密钥，请联系管理员。" }, { status: 503 });
+    const codeHash = await hashPatientInviteCode(input.code, secret);
     const invitation = await prisma.patientInvitation.findUnique({ where: { codeHash } });
     if (!invitation || invitation.status !== "PENDING") return NextResponse.json({ error: "关联码无效或已经使用。" }, { status: 400 });
     if (inviteIsExpired(invitation.expiresAt)) {

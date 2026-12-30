@@ -137,13 +137,19 @@ test("concurrent synthetic dual-device batches preserve receipts, ownership and 
         patientId: patient.id, sessionId: samples[0].sessionId, quality: "POOR",
         thighDeviceId: samples[0].deviceId, shankDeviceId: samples[1].deviceId,
       } });
-      const motion = samples.map((s, i) => ({
-        ...s, gatewaySampleId: s.gatewaySampleId + "-cycle", sessionId: session.id,
-        recordedAt: new Date(start + Math.floor(i / 2) * 200 + i % 2).toISOString(),
-        confidence: 0.95, flexionAngle: peak * (1 - Math.cos(Math.floor(i / 2) * Math.PI / 10)) / 2,
-        roll: 0, pitch: !inconsistent && i % 2 ? peak * (1 - Math.cos(Math.floor(i / 2) * Math.PI / 10)) / 2 : 0,
-        raw: { syntheticCapacityTest: true, kneeAngleMode: "DUAL_SENSOR", angleVersion, zeroGeneration: "legacy", softwareZero: zero },
-      }));
+      const motion = samples.map((s, i) => {
+        const phase = Math.floor(i / 2) * Math.PI / 10;
+        const angle = peak * (1 - Math.cos(phase)) / 2;
+        const movingShank = !inconsistent && i % 2 === 1;
+        return {
+          ...s, gatewaySampleId: s.gatewaySampleId + "-cycle", sessionId: session.id,
+          recordedAt: new Date(start + Math.floor(i / 2) * 200 + i % 2).toISOString(),
+          confidence: 0.95, flexionAngle: angle,
+          roll: 0, pitch: movingShank ? angle : 0,
+          gy: movingShank ? (peak * Math.PI / 4) * Math.sin(phase) : 0,
+          raw: { syntheticCapacityTest: true, kneeAngleMode: "DUAL_SENSOR", angleVersion, zeroGeneration: "legacy", softwareZero: zero },
+        };
+      });
       assert.equal((await (await POST(request(token, motion))).json()).accepted, 80);
       assert.equal(await prisma.kneeDataRecord.count({ where: { patientId: patient.id } }), 0);
       const alerts = () => prisma.alertLog.count({ where: { patientId: patient.id, type: "ROM_LOW" } });

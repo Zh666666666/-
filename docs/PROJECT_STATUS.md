@@ -29,6 +29,8 @@
 
 ## 已完成事项
 
+2026-12-30｜完成云端生产认证链路、CI 数据库集成回归与数据库外键索引收口：1）修复客户端构建未静态内联 `NEXT_PUBLIC_*` 与缺少 `NEXT_PUBLIC_AUTH_MODE` 导致浏览器侧 `isSupabaseConfigured` 恒为 `false`、`supabase` 客户端为空及 `/login` 误走演示登录的阻断问题；2）`roleFromAuthUser` 兼容 Supabase `app_metadata.role = "patient" | "family"` 统一映射为 `"family"`，消除文档/数据库角色名与前端角色枚举不一致导致的 403；3）`/login` 与导航栏在 `AUTH_MODE=supabase` 生产模式下关闭 `demo123456` / `family@demo.cn` 预填与演示切换按钮，并为 `POST /api/auth/password/change` 补齐 Supabase 在线改密校验；4）在 Vercel 生产环境补齐 `NEXT_PUBLIC_AUTH_MODE=supabase`、`PATIENT_INVITE_SECRET` 与裸域 `dorianaistudio.cloud`（308 跳转 `www`），并为 `/api/patient-access` 增加缺密钥 503 保护；5）修复 `capacity.integration.test.ts` 合成双路运动样本 `gy=0` 触发 `imuDiagnostics` 拒判导致的 GitHub Actions `Build` 失败；6）为 `calibration_records` 补齐 `session_id`、`thigh_device_id`、`shank_device_id` 三个外键索引并同步应用至 Supabase 生产库（`unindexed_foreign_keys` 归零）。
+
 2026-12-29｜补充退化 IMU（如 9 号小腿存在约 10% 六轴掉零导致片内卡尔曼翻面滞后）的纯视觉重力倾角纠偏 `correctTiltWithGravity`（仅在洁净准静止重力向量 0.85–1.18g、角速度 ≤45°/s 且欧拉角与重力偏差 >8° 时修正 3D 翻面/倾角显示，自动过滤 `(0,0,0)` 与 `6g` 撕裂帧且不影响健康传感器与底层医学屈曲角算法）；同时完成公网隧道 SSE 缓冲自动快刷兜底（`next.config.ts` `no-transform` + `liveAttitude=1`）及 Windows 网关空闲连接 3.5s 主动保活刷新。
 
 2026-12-29｜修复连接时软件归零导致 Web 3D 姿态倒扣的问题。demo 和 Prisma 的完整快照、liveScope、liveAttitude 按活跃会话、佩戴版本、GOOD 校准及设备逐侧筛选，calibrationBaseline 仅包含 offset 和 zeroGeneration。3D 模型与浮层共用逐轴加回偏移并归一化的角度，无匹配基线时保留上传值。实时帧保留 zeroKey 以识别重新归零。原始帧表和医学屈曲角算法未改。
@@ -326,6 +328,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 
 ## 当前状态
 
+2026-12-30｜Supabase 生产库（`twaxyyloojhscikboicf`）已应用 `04_index_calibration_foreign_keys`，`verify-security.sql` 审计返回 0 行，`get_issues` 中 `unindexed_foreign_keys` 为 0；当前 `auth.users` 为 0 个用户，待录入首批正式医护/家属邮箱创建账号。Vercel 生产项目（`prj_ohYVLqciWqJW8x5uW1BiNlQb9Ydx`）已配置全部 14 项环境变量（新增 `NEXT_PUBLIC_AUTH_MODE=supabase`、`PATIENT_INVITE_SECRET`）并绑定裸域 `dorianaistudio.cloud` → `www.dorianaistudio.cloud`（308），仅余 Cloudflare DNS 切换（`@` → `216.198.79.1`，`www` → CNAME `56843a6abe663475.vercel-dns-017.com`）。
+
 2026-12-29｜用双传感器水平放置、Logo 朝上的实机记录回归，局部 +Z 映射到 Three.js 后的 Y 分量分别为 0.99719、0.99718。归一化 ACC 与 ZYX 姿态预测的向上方向分别相差约 0.82°、6.62°，静态数据无法验证偏航。已验证 demo 三种 GET 响应，未连接实体设备、实际 PostgreSQL 或浏览器复测本次改动。
 
 2026-12-29｜零位、单轴正转 90° 和混合旋转的三轴方向与右手性单测通过。Chromium 本地 demo 家属 390px、护士 1280px 均可打开三维画布。独立组件使用模拟帧验证触摸及鼠标拖动、对齐前后原始读数一致、复位和 2001ms 离线冻结。未用实体设备核对轴向，未测真机帧率或与安卓端同场对比。
@@ -528,6 +532,10 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
 - 2026-08-25 统一病历与主管护士归属已部署：发布前备份 `/opt/tka-rehab/backups/tka-rehab-20260824T161713Z.dump`（1,372,857 字节）且 `pg_restore -l` 可读，旧源码快照为 `/root/pre-deploy-2237311-20260824T162137Z.tar.gz`；备份副本迁移演练和正式第 15 项迁移均成功。三容器健康，现有患者归属 1/1，生产验收脚本、家属关联读取、护士患者范围、护士完整病历、公网 ready/login 和裸域跳转全部通过。
 
 ## 下一步任务
+
+1. 在 Cloudflare DNS 将 `www.dorianaistudio.cloud`（CNAME → `56843a6abe663475.vercel-dns-017.com`，灰云仅 DNS）与裸域 `dorianaistudio.cloud`（A → `216.198.79.1`，灰云仅 DNS）切至 Vercel，并在 Supabase Auth（`twaxyyloojhscikboicf`）创建首批正式护士账号（`app_metadata: {"role": "nurse"}`）与家属账号（`app_metadata: {"role": "family"}` 或 `{"role": "patient"}`），在手机浏览器实测登录、建档绑定关联码与 AI 报告中文朗读。
+2. 连接 7 号（大腿 `F9:79:9E:74:9D:65`）与 9 号（小腿 `D7:0F:8A:DA:BE:DB`）现场验证 `correctTiltWithGravity` 翻面纠偏及 Web 3D 轴向；正式临床演示前更换 9 号六轴掉零传感器并完成五档量角器定量对照。
+3. 在 Android 手机安装最新 APK，完成正式域名网关凭据录入、双路 BLE 实机采集、断网续传与离线证据包导出闭环验收。
 
 优先用双设备在不同连接角度下重复放平、重新归零并切换会话，对照 Web 模型、浮层和上传帧，复核小腿 ACC 偏差。在隔离 PostgreSQL 中核验三种 GET 响应与 demo 一致。
 
@@ -1567,6 +1575,8 @@ onClick / fetch / useState / disabled 变更）。
 2026-12-29｜修复 Web 姿态坐标映射并升级双路观察交互。test:runtime 144 项、test:live 2 项、api:test 53 项、lint、build 通过。Chromium 双视口画布和模拟交互验证通过。
 
 2026-12-29｜修复 Web 3D 软件归零偏移还原，补充双传感器实机数值及接口隔离回归。test:runtime 146 项、test:live 2 项、api:test 54 项、lint、build 通过。
+
+2026-12-30｜修复 Vercel/Supabase 生产客户端认证水合与角色兼容、补齐 `PATIENT_INVITE_SECRET` 与裸域跳转、修复 `capacity.integration.test.ts` 合成角速度 CI 回归并补齐 `calibration_records` 外键索引。`db:generate`、`tsc --noEmit`、`npm test`、`test:ops`、Python BLE 7/7、`lint`、`check:status`、`build`、Supabase `verify-security.sql`（0 行）与云端 CI/Vercel 部署核验通过。
 
 ## Agent 更新规则
 

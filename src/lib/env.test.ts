@@ -59,3 +59,16 @@ test("accepts complete self-hosted authentication and rejects incomplete credent
   assert.equal(ready.authMode, "local");
   assert.equal(ready.authentication, true);
 });
+
+test("resolves public client auth mode when server-only env vars are omitted in browser bundles", () => {
+  assert.equal(resolveAuthMode({
+    NEXT_PUBLIC_APP_MODE: "production",
+    NEXT_PUBLIC_AUTH_MODE: "supabase",
+    NODE_ENV: "production",
+  }), "supabase");
+  assert.equal(resolveAuthMode({
+    NEXT_PUBLIC_APP_MODE: "demo",
+    NEXT_PUBLIC_AUTH_MODE: "supabase",
+    NODE_ENV: "production",
+  }), "demo");
+});

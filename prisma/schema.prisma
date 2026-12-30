@@ -473,6 +473,9 @@ model CalibrationRecord {
   shankDevice     Device?            @relation("ShankCalibrationDevice", fields: [shankDeviceId], references: [id], onDelete: SetNull)
 
   @@index([patientId, placementRevision, createdAt])
+  @@index([sessionId])
+  @@index([thighDeviceId])
+  @@index([shankDeviceId])
   @@map("calibration_records")
 }
 

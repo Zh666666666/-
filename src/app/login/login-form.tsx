@@ -87,9 +87,10 @@ export function AuthLayout({ page, children }: {
 export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const isDemoLogin = !isLocalAuthConfigured && !isSupabaseConfigured;
   const [role, setRole] = useState<UserRole | null>(null);
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState(isLocalAuthConfigured ? "" : "demo123456");
+  const [password, setPassword] = useState(isDemoLogin ? "demo123456" : "");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -180,7 +181,7 @@ export function LoginForm() {
                 )}
                 onClick={() => {
                   setRole(option.role);
-                  if (!isLocalAuthConfigured) {
+                  if (isDemoLogin) {
                     setEmail(option.role === "family" ? "family@demo.cn" : "nurse@demo.cn");
                   }
                 }}
@@ -261,9 +262,14 @@ export function LoginForm() {
           </div>
         </div>
 
-        {!isSupabaseConfigured && !isLocalAuthConfigured ? (
+        {isDemoLogin ? (
           <p className="text-[13px] leading-5 text-[#636366]">
             当前启用演示登录，选择角色后可直接进入系统。
+          </p>
+        ) : null}
+        {isSupabaseConfigured && !isLocalAuthConfigured ? (
+          <p className="text-[13px] leading-5 text-[#636366]">
+            当前使用云端正式账号认证，请输入已开通的邮箱与密码。家属与护士账号权限相互隔离。
           </p>
         ) : null}
         {isLocalAuthConfigured ? (
