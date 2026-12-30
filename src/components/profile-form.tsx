@@ -14,6 +14,7 @@ import { LegalLinks } from "@/components/legal-links";
 import { PatientAccessManager } from "@/components/patient-access-manager";
 import { type DetailRow, DetailRows, PatientMedicalRecord } from "@/components/patient-medical-record";
 import type { ProfileItem, UserRole } from "@/lib/rehab";
+import { clearCachedViewerRole } from "@/lib/viewer-role-cache";
 
 type ProfileFormProps = { role: UserRole; title: string; backHref: string };
 type Draft = Pick<ProfileItem, "role" | "name" | "phone" | "department" | "title" | "relationToPatient" | "notificationPreference">;
@@ -116,6 +117,7 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
         setLogoutError("退出登录失败，请稍后重试。");
         return;
       }
+      clearCachedViewerRole();
       window.location.replace("/login");
     } catch {
       setLogoutError("未能确认退出成功，请检查网络后重试。");
@@ -143,7 +145,7 @@ export function ProfileForm({ role, title, backHref }: ProfileFormProps) {
       <section className="mx-auto max-w-5xl space-y-3 md:space-y-5">
         {/* 移动端：极简 Apple 顶栏 */}
         <header className="md:hidden">
-          <Link href={backHref} className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+          <Link href={backHref} className="-my-1.5 -ml-1 inline-flex min-h-11 items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
             <ChevronLeft className="size-4.5" />
             摘要
           </Link>
@@ -303,6 +305,7 @@ function AccountRights() {
         setError(data.error ?? "注销失败，请稍后重试。");
         return;
       }
+      clearCachedViewerRole();
       window.location.replace("/login");
     } catch {
       setError("未能确认注销结果，请检查网络和登录状态。");

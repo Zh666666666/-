@@ -13,6 +13,7 @@ import { defaultPathForRole, type UserRole } from "@/lib/auth";
 import { isLocalAuthConfigured } from "@/lib/local-auth-config";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
+import { writeCachedViewerRole } from "@/lib/viewer-role-cache";
 
 const roleOptions: Array<{ role: UserRole; title: string; description: string; icon: typeof HeartPulse }> = [
   { role: "family", title: "家属端", description: "今日照护 · 数据 · 预约", icon: HeartPulse },
@@ -142,6 +143,7 @@ export function LoginForm() {
       } else {
         authRole = await persistRole(role);
       }
+      writeCachedViewerRole(authRole);
       const next = searchParams.get("next");
       const safeNext = next?.startsWith(defaultPathForRole(authRole)) ? next : defaultPathForRole(authRole);
       router.replace(safeNext);
@@ -294,7 +296,7 @@ export function LoginForm() {
                 className="size-4 animate-spin rounded-full border-2 border-white/25 border-t-white"
               />
             ) : null}
-            {loading ? "正在登录" : role ? "登录并进入系统" : "先选择登录身份"}
+            {loading ? "正在登录…" : role ? "登录并进入系统" : "先选择登录身份"}
             {!loading && role ? (
               <ArrowRight className="size-4 transition-transform duration-250 group-hover:translate-x-0.5" />
             ) : null}

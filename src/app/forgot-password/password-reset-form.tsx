@@ -6,6 +6,7 @@ import { Mail, ShieldCheck } from "lucide-react";
 import { NewPassword, useResendCountdown } from "@/components/new-password";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { AuthLayout, authButton } from "../login/login-form";
 
 export function PasswordResetForm() {
@@ -57,6 +58,11 @@ export function PasswordResetForm() {
       <p className="mt-2 text-sm leading-5 text-[#636366]">
         家属和护士账号均可通过已绑定邮箱重置。
       </p>
+      {isSupabaseConfigured ? (
+        <div className="mt-4 rounded-2xl border border-[#007AFF]/20 bg-[#EDF6FF] px-4 py-3 text-xs leading-5 text-[#1D3B63]">
+          当前处于开放体验期：若账号仍在登录状态，可直接前往「个人资料 → 账号安全（修改密码）」在线改密；若忘记密码无法登录，请联系护理团队管理员协助重置。
+        </div>
+      ) : null}
 
       <form className="mt-5 space-y-4" onSubmit={reset}>
         <label className="block">

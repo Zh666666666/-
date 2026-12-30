@@ -9,6 +9,7 @@ import { NewPassword, useResendCountdown } from "@/components/new-password";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { writeCachedViewerRole } from "@/lib/viewer-role-cache";
 import { AuthLayout, authButton } from "../login/login-form";
 
 export function RegisterForm() {
@@ -80,7 +81,8 @@ export function RegisterForm() {
           throw new Error(roleData.error ?? "角色写入失败");
         }
       }
-      setMessage("注册成功，正在建立康复档案。");
+      writeCachedViewerRole("family");
+      setMessage("注册成功，正在建立康复档案…");
       router.replace(data.redirectTo ?? "/family/profile?setup=1");
       router.refresh();
     } catch (registerError) {
@@ -130,7 +132,7 @@ export function RegisterForm() {
                 <Mail className="size-4" />
               )}
               {loading === "code"
-                ? "正在发送"
+                ? "正在发送…"
                 : countdown > 0
                   ? `${countdown} 秒后可重发`
                   : codeSent
@@ -205,12 +207,12 @@ export function RegisterForm() {
           ) : (
             <UserPlus className="size-4" />
           )}
-          {loading === "register" ? "正在创建账号" : openTrialMode ? "立即注册并进入系统" : "验证并注册"}
+          {loading === "register" ? "正在创建账号…" : openTrialMode ? "立即注册并进入系统" : "验证并注册"}
         </Button>
       </form>
 
-      <p className="mt-5 flex items-center justify-center gap-2 border-t border-[#E5E5EA] pt-4 text-[0.75rem] text-[var(--subtle-foreground)]">
-        <ShieldCheck className="size-3.5" />
+      <p className="mt-5 flex items-center justify-center gap-2 border-t border-[#E5E5EA] pt-4 text-center text-[0.75rem] text-[var(--subtle-foreground)]">
+        <ShieldCheck className="size-3.5 shrink-0" />
         请按医嘱使用平台记录康复数据
       </p>
     </AuthLayout>

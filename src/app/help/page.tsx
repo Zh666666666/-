@@ -57,8 +57,8 @@ export default function HelpPage() {
     <main className="min-h-dvh bg-[#F2F2F7] px-4 py-5 text-[#1C1C1E] md:bg-canvas md:py-6 md:text-ink-900">
       <div className="mx-auto max-w-3xl space-y-4 md:space-y-5">
         <nav className="flex items-center justify-between text-sm font-medium text-[#007AFF] md:text-sage-700">
-          <Link className="flex items-center gap-1" href="/"><ArrowLeft className="size-4" />返回首页</Link>
-          <Link className="inline-flex items-center" href="/login">登录</Link>
+          <Link className="-ml-1 inline-flex min-h-11 items-center gap-1 px-1" href="/"><ArrowLeft className="size-4" />返回首页</Link>
+          <Link className="-mr-1 inline-flex min-h-11 items-center px-2" href="/login">登录</Link>
         </nav>
         <h1 className="text-[1.75rem] font-bold tracking-tight md:text-2xl md:font-semibold">使用帮助与排障</h1>
         <aside className="rounded-[20px] border border-red-200/80 bg-red-50 p-4 text-red-900 md:rounded-2xl">
@@ -84,9 +84,10 @@ export default function HelpPage() {
             </CardContent>
           </Card>
         ))}
-        <footer className="flex flex-wrap gap-4 text-sm text-sage-700 underline">
-          <Link href="/legal/privacy">隐私政策</Link>
-          <Link href="/legal/disclaimer">医疗免责声明</Link>
+        <footer className="flex flex-wrap items-center justify-center gap-4 pt-2 text-center text-sm text-sage-700">
+          <Link className="inline-flex min-h-9 items-center px-2 underline underline-offset-4" href="/legal/terms">用户协议</Link>
+          <Link className="inline-flex min-h-9 items-center px-2 underline underline-offset-4" href="/legal/privacy">隐私政策</Link>
+          <Link className="inline-flex min-h-9 items-center px-2 underline underline-offset-4" href="/legal/disclaimer">医疗免责声明</Link>
         </footer>
       </div>
     </main>

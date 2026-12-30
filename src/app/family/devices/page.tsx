@@ -261,7 +261,7 @@ export default function FamilyDevicesPage() {
         {/* 移动端：极简 Apple 顶栏（移除占满半屏的深色巨型横幅） */}
         <header className="flex items-end justify-between gap-3 md:hidden">
           <div>
-            <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+            <Link href="/browse" className="-my-1.5 -ml-1 inline-flex min-h-11 items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
               <ChevronLeft className="size-4.5" />
               浏览
             </Link>

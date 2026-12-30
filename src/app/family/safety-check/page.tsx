@@ -152,10 +152,10 @@ export default function SafetyCheckPage() {
 
   return <main className="app-workspace min-h-screen bg-[#F2F2F7] px-4 pt-5 pb-32 text-[17px] text-[#1C1C1E]">
     <div className="mx-auto max-w-xl space-y-5">
-      <Link href="/family" className="inline-flex items-center text-[#0065CE]"><ChevronLeft />家庭首页</Link>
+      <Link href="/family" className="-my-1.5 -ml-1 inline-flex min-h-11 items-center text-[#0065CE]"><ChevronLeft />家庭首页</Link>
       <h1 className="text-3xl font-bold tracking-tight">每日安全快筛</h1>
       <p>{patient?.name} · 约 30 秒，按今天的实际情况填写</p>
-      <a href="tel:120" className="block font-semibold text-red-700">胸痛或呼吸困难？立即拨打 120</a>
+      <a href="tel:120" className="flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-center text-[0.9375rem] font-semibold text-red-700 active:bg-red-100"><Phone className="size-4 shrink-0" />胸痛或呼吸困难？立即拨打 120</a>
       {result ? <section role="status" className="space-y-4 rounded-3xl bg-white p-5">
         <h2 className="text-xl font-semibold">已打卡</h2>
         <p className={result.riskLevel === "HIGH" ? "font-bold text-red-700" : ""}>{result.summary}</p>

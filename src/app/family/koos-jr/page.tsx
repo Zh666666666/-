@@ -55,7 +55,7 @@ export default function KoosJrPage() {
 
   return <main className="app-workspace min-h-screen bg-[#F2F2F7] px-4 pb-32 pt-5 text-[17px] text-[#1C1C1E]">
     <div className="mx-auto max-w-2xl space-y-4">
-      <Link href="/family" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70"><ChevronLeft className="size-4.5" />家庭首页</Link>
+      <Link href="/family" className="-my-1.5 -ml-1 inline-flex min-h-11 items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70"><ChevronLeft className="size-4.5" />家庭首页</Link>
       <h1 className="text-3xl font-bold">膝盖功能自评</h1>
       {!patient && !error && <p>正在读取自评记录…</p>}
       {patient && <p>{patient.name} · KOOS JR</p>}

@@ -31,8 +31,27 @@ import type { UserRole } from "@/lib/auth";
 import { isLocalAuthConfigured } from "@/lib/local-auth-config";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { cn } from "@/lib/utils";
+import { clearCachedViewerRole, readCachedViewerRole, writeCachedViewerRole } from "@/lib/viewer-role-cache";
 
 const isDemoAuth = !isLocalAuthConfigured && !isSupabaseConfigured;
+
+function isChromelessPath(pathname: string) {
+  return (
+    /^\/nurse\/patients\/[^/]+\/summary\/?$/.test(pathname) ||
+    pathname === "/" ||
+    pathname === "/help" ||
+    pathname === "/login" ||
+    pathname === "/register" ||
+    pathname === "/forgot-password" ||
+    pathname.startsWith("/legal")
+  );
+}
+
+function roleFromPathname(pathname: string): UserRole | null {
+  if (pathname === "/nurse" || pathname.startsWith("/nurse/")) return "nurse";
+  if (pathname === "/family" || pathname.startsWith("/family/")) return "family";
+  return null;
+}
 
 type RoleResponse = {
   role: UserRole | null;
@@ -72,20 +91,33 @@ function isActive(pathname: string, href: string) {
 
 export function RoleNavigation() {
   const pathname = usePathname();
-  const [role, setRole] = useState<UserRole | null>(null);
+  const [role, setRole] = useState<UserRole | null>(() => roleFromPathname(pathname) ?? readCachedViewerRole());
   const [profile, setProfile] = useState<ProfilePreview | null>(null);
   const [switching, setSwitching] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
 
   useEffect(() => {
+    const inferred = roleFromPathname(pathname);
+    if (inferred) {
+      setRole(inferred);
+      writeCachedViewerRole(inferred);
+    }
+    if (isChromelessPath(pathname)) return;
+
     let cancelled = false;
 
     async function loadRole() {
-      const response = await fetch("/api/auth/role", { cache: "no-store" });
-      const data = (await response.json()) as RoleResponse;
+      try {
+        const response = await fetch("/api/auth/role", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = (await response.json()) as RoleResponse;
 
-      if (!cancelled) {
-        setRole(data.role);
+        if (!cancelled) {
+          setRole(data.role);
+          writeCachedViewerRole(data.role);
+        }
+      } catch {
+        // Keep current role state on transient network hiccups.
       }
     }
 
@@ -144,6 +176,7 @@ export function RoleNavigation() {
       const data = (await response.json()) as { redirectTo?: string };
 
       if (response.ok) {
+        writeCachedViewerRole(nextRole);
         window.location.assign(data.redirectTo ?? "/login");
       }
     } finally {
@@ -152,20 +185,12 @@ export function RoleNavigation() {
   }
 
   async function logout() {
+    clearCachedViewerRole();
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.assign("/login");
   }
 
-  if (
-    !role ||
-    /^\/nurse\/patients\/[^/]+\/summary$/.test(pathname) ||
-    pathname === "/" ||
-    pathname === "/help" ||
-    pathname === "/login" ||
-    pathname === "/register" ||
-    pathname === "/forgot-password" ||
-    pathname.startsWith("/legal")
-  ) {
+  if (!role || isChromelessPath(pathname)) {
     return null;
   }
 

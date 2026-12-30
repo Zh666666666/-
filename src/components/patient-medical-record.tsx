@@ -7,7 +7,7 @@ import Link from "next/link";
 import { RecoveryCurveChart } from "@/components/recovery-curve-chart";
 import { NurseSafetyCheck } from "@/components/nurse-safety-check";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronLeft, CheckCircle2, ClipboardList, RefreshCw, Save, ShieldCheck, Stethoscope, UserRound } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronLeft, CheckCircle2, ClipboardList, FileText, RefreshCw, Save, ShieldCheck, Stethoscope, UserRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { recordCompleteness, type PatientRecordInput } from "@/lib/patient-record";
 import type { PatientSummary, UserRole } from "@/lib/rehab";
 
-type Props = { role: UserRole; patientId?: string; backHref?: string; standalone?: boolean };
+type Props = { role: UserRole; patientId?: string; backHref?: string; summaryHref?: string; standalone?: boolean };
 
 function toDraft(patient: PatientSummary): PatientRecordInput {
   return {
@@ -38,7 +38,7 @@ function NurseTcmSummary({ id }: { id: string }) {
   </div>;
 }
 
-export function PatientMedicalRecord({ role, patientId, backHref, standalone = false }: Props) {
+export function PatientMedicalRecord({ role, patientId, backHref, summaryHref, standalone = false }: Props) {
   const [patient, setPatient] = useState<PatientSummary | null>(null);
   const [draft, setDraft] = useState<PatientRecordInput | null>(null);
   const [editing, setEditing] = useState(false);
@@ -96,16 +96,27 @@ export function PatientMedicalRecord({ role, patientId, backHref, standalone = f
   }
 
   const navigation = standalone && (
-    <header className="relative flex min-h-11 items-center justify-center">
-      {backHref && <Link href={backHref} className="absolute left-0 flex min-h-11 items-center text-[#0066CC] hover:underline">
-        <ChevronLeft className="-ml-1 size-5" />返回
-      </Link>}
-      <h1 className="text-lg font-semibold">患者档案</h1>
+    <header className="flex min-h-11 items-center justify-between gap-2">
+      {backHref ? (
+        <Link href={backHref} className="inline-flex min-h-11 items-center text-[0.9375rem] font-medium text-[#0066CC] hover:underline">
+          <ChevronLeft className="-ml-1 size-5" />返回
+        </Link>
+      ) : <span />}
+      <h1 className="text-lg font-semibold text-[#1C1C1E]">患者档案</h1>
+      {summaryHref ? (
+        <Link
+          href={summaryHref}
+          className="inline-flex min-h-9 items-center gap-1 rounded-full border border-[#0066CC]/25 bg-white px-3 py-1.5 text-xs font-semibold text-[#0066CC] shadow-sm transition hover:bg-blue-50 md:px-4 md:text-sm"
+        >
+          <FileText className="size-3.5 md:size-4" />
+          门诊复诊摘要单
+        </Link>
+      ) : <span className="w-12" />}
     </header>
   );
 
   const layout = standalone
-    ? "min-h-screen bg-[#F2F2F7] px-4 pb-6 pt-2 md:bg-canvas md:px-10 md:pt-5"
+    ? "bg-[#F2F2F7] px-4 pb-2 pt-2 md:bg-canvas md:px-10 md:pt-5"
     : "bg-[#F2F2F7] md:bg-canvas";
 
   if (!patient || !draft) {
@@ -129,9 +140,6 @@ export function PatientMedicalRecord({ role, patientId, backHref, standalone = f
   return <section className={layout}>
     <div className="mx-auto max-w-5xl space-y-3 md:space-y-4">
       {navigation}
-      {role === "nurse" && <RecoveryCurveChart key={"curve-" + patient.id} patient={patient} />}
-      {role === "nurse" && <NurseSafetyCheck key={patient.id} patient={patient} />}
-      {role === "nurse" && <NurseTcmSummary id={patient.id} />}
       <header className="rounded-[22px] bg-white px-4 pb-4 pt-2 md:px-6">
         <div className="flex flex-wrap items-center justify-between gap-x-2">
           <h2 className="flex items-center gap-2 font-semibold">
@@ -164,6 +172,8 @@ export function PatientMedicalRecord({ role, patientId, backHref, standalone = f
         </div>
       </header>
       {message ? <Notice success>{message}</Notice> : null}{error ? <Notice>{error}</Notice> : null}
+
+      {role === "nurse" && <NurseSafetyCheck key={patient.id} patient={patient} />}
 
       {!editing ? <RecordDetails record={draft} /> : <>
         <RecordSection icon={UserRound} title="身份与基本信息" helper="用于确认患者身份和基础情况；当前不采集完整身份证号等高敏标识">
@@ -201,6 +211,19 @@ export function PatientMedicalRecord({ role, patientId, backHref, standalone = f
           <Select label="手术侧" value={draft.surgicalSide} onChange={(v) => update("surgicalSide", v as PatientRecordInput["surgicalSide"])} options={[["LEFT", "左膝"], ["RIGHT", "右膝"], ["BILATERAL", "双膝"]]} />
         </RecordSection>
       </>}
+
+      {role === "nurse" && !editing ? (
+        <details className="group overflow-hidden rounded-[22px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-[#1C1C1E] md:px-6 [&::-webkit-details-marker]:hidden">
+            <span>康复量表趋势与居家中医调护</span>
+            <ChevronDown className="size-4 shrink-0 text-[#8E8E93] transition-transform duration-200 group-open:rotate-180" />
+          </summary>
+          <div className="space-y-3 border-t border-[#F2F2F7] p-3 md:p-5">
+            <RecoveryCurveChart key={"curve-" + patient.id} patient={patient} />
+            <NurseTcmSummary id={patient.id} />
+          </div>
+        </details>
+      ) : null}
     </div>
   </section>;
 }

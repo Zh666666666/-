@@ -52,8 +52,9 @@ export function BrandLockup({
   return (
     <div className={cn("flex items-center gap-2.5", className)}>
       <BrandMark tone={onDark ? "brass" : "dark"} className="size-9 shrink-0" />
-      <div className="leading-tight">
+      <div className="text-left leading-tight">
         <p
+          translate="no"
           className={cn(
             "text-[0.9375rem] font-semibold tracking-[-0.01em]",
             onDark ? "text-white" : "text-ink-900",

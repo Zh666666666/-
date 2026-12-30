@@ -16,6 +16,7 @@ import type { UserRole } from "@/lib/auth";
 import { subscribeToSharedTables, removeRealtimeChannel } from "@/lib/realtime";
 import type { AppointmentItem, AppointmentStatus, DashboardData, ProfileItem } from "@/lib/rehab";
 import { supabase } from "@/lib/supabase";
+import { readCachedViewerRole, writeCachedViewerRole } from "@/lib/viewer-role-cache";
 
 async function readJson<T>(path: string): Promise<T> {
   const response = await fetch(path, { cache: "no-store" });
@@ -105,7 +106,7 @@ function AppointmentManageDialog({ appointment, onSubmit }: { appointment: Appoi
 }
 
 export default function AppointmentsPage() {
-  const [role, setRole] = useState<UserRole | null>(null);
+  const [role, setRole] = useState<UserRole | null>(() => readCachedViewerRole());
   const [profileFailed, setProfileFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [listFailed, setListFailed] = useState(false);
@@ -151,7 +152,10 @@ export default function AppointmentsPage() {
           setPatientPhone(profile?.phone?.trim() || patient.phone?.trim() || "");
           setExpectedTime(toDatetimeLocal(new Date(Date.now() + 24 * 60 * 60_000)));
         }
-        if (!cancelled) setRole(role);
+        if (!cancelled) {
+          setRole(role);
+          writeCachedViewerRole(role);
+        }
       } catch {
         if (!cancelled) setProfileFailed(true);
       }
@@ -250,7 +254,7 @@ export default function AppointmentsPage() {
       <section className="mx-auto max-w-6xl space-y-4 md:space-y-6">
         {/* 移动端：极简 Apple 顶栏（首屏直接进入提交表单或预约单列表） */}
         <header className="md:hidden">
-          <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+          <Link href="/browse" className="-my-1.5 -ml-1 inline-flex min-h-11 items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
             <ChevronLeft className="size-4.5" />
             浏览
           </Link>

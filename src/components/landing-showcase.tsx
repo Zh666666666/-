@@ -28,6 +28,16 @@ export function InteractiveKneeHero() {
   const [autoPlay, setAutoPlay] = useState(true);
 
   useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (media.matches) setAutoPlay(false);
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setAutoPlay(false);
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
     if (!autoPlay) return;
     let rafId = 0;
     const start = performance.now();
@@ -113,9 +123,9 @@ export function InteractiveKneeHero() {
         <button
           type="button"
           onClick={() => setAutoPlay((v) => !v)}
-          className="inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/[0.06] px-2.5 py-1 text-white/80 transition-colors hover:bg-white/[0.14] hover:text-white"
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-3.5 py-1.5 text-white/85 transition-colors hover:bg-white/[0.14] hover:text-white"
         >
-          {autoPlay ? <Pause className="size-3" /> : <Play className="size-3" />}
+          {autoPlay ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
           {autoPlay ? "暂停演示" : "自动演示"}
         </button>
       </div>
@@ -124,7 +134,7 @@ export function InteractiveKneeHero() {
       <div className="relative z-10 mt-2 grid items-center gap-3 sm:grid-cols-[1.15fr_0.85fr]">
         <div className="relative mx-auto w-full max-w-[320px]">
           <svg
-            viewBox="0 0 320 250"
+            viewBox="0 0 320 262"
             className="h-auto w-full overflow-visible"
             role="img"
             aria-label={`双传感器膝关节屈曲实时生物力学模型，当前角度 ${angle.toFixed(1)} 度`}
@@ -267,7 +277,7 @@ export function InteractiveKneeHero() {
               <circle r="13" fill="rgba(56,189,248,0.22)" />
               <rect x="-11" y="-7" width="22" height="14" rx="4.5" fill="#0F172A" stroke="#38BDF8" strokeWidth="1.6" />
               <circle cx="0" cy="0" r="2.4" fill="#38BDF8" />
-              <text x="16" y="18" textAnchor="start" fill="#7DD3FC" fontSize="9" fontWeight="600" fontFamily="ui-monospace, monospace">
+              <text x="16" y="4" textAnchor="start" fill="#7DD3FC" fontSize="9" fontWeight="600" fontFamily="ui-monospace, monospace">
                 IMU-2 小腿
               </text>
             </g>
@@ -329,7 +339,7 @@ export function InteractiveKneeHero() {
                   setAngle(preset.angle);
                 }}
                 className={cn(
-                  "whitespace-nowrap rounded-full px-2.5 py-1 text-[0.6875rem] font-medium transition-all",
+                  "inline-flex min-h-9 items-center whitespace-nowrap rounded-full px-3 py-1.5 text-[0.75rem] font-medium transition-all",
                   Math.abs(angle - preset.angle) < 4
                     ? "bg-white text-slate-950"
                     : "bg-white/[0.07] text-white/75 hover:bg-white/[0.15]",
@@ -371,13 +381,13 @@ export function DualRolePreview() {
           </h3>
         </div>
 
-        {/* Apple-style glossy segmented pill */}
+        {/* Segmented role preview pill */}
         <div className="inline-flex self-start rounded-full border border-white/10 bg-white/[0.06] p-1">
           <button
             type="button"
             onClick={() => setView("family")}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all duration-200",
+              "inline-flex min-h-9 items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all duration-200",
               view === "family" ? "bg-white text-slate-950 shadow-sm" : "text-white/65 hover:text-white",
             )}
           >
@@ -388,7 +398,7 @@ export function DualRolePreview() {
             type="button"
             onClick={() => setView("nurse")}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all duration-200",
+              "inline-flex min-h-9 items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all duration-200",
               view === "nurse" ? "bg-white text-slate-950 shadow-sm" : "text-white/65 hover:text-white",
             )}
           >
@@ -427,7 +437,7 @@ export function DualRolePreview() {
                 <div>
                   <p className="text-sm font-semibold text-white">护士远程指导已送达</p>
                   <p className="mt-1 text-xs leading-5 text-white/60">
-                    “今天以坐位屈膝 3 组为主，如疼痛超过 6 分或肿胀加重立即暂停，并记录后联系我。”
+                    「今天先做坐位屈膝 3 组，如疼痛超 6 分或肿胀加重请立即暂停并联系我。」
                   </p>
                 </div>
               </div>
@@ -436,7 +446,7 @@ export function DualRolePreview() {
                   <CheckCircle2 className="size-3.5" />
                   一键确认已读并回传护士
                 </span>
-                <span className="text-white/40">Apple 极简交互</span>
+                <span className="text-white/40">已读回执留痕</span>
               </div>
             </div>
           </>

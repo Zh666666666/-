@@ -124,7 +124,7 @@ export default function FamilyGuidancePage() {
         {/* 移动端：极简 Apple 顶栏 + 紧凑横滑筛选胶囊（首屏直接看护士指导） */}
         <header className="space-y-3 md:hidden">
           <div>
-            <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+            <Link href="/browse" className="-my-1.5 -ml-1 inline-flex min-h-11 items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
               <ChevronLeft className="size-4.5" />
               浏览
             </Link>
@@ -144,7 +144,7 @@ export default function FamilyGuidancePage() {
                 type="button"
                 onClick={() => setFilter(value)}
                 className={cn(
-                  "shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                  "inline-flex min-h-9 shrink-0 items-center rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors",
                   filter === value
                     ? "bg-[#1C1C1E] text-white"
                     : "bg-white text-[#636366] shadow-[0_1px_2px_rgba(0,0,0,0.04)]",

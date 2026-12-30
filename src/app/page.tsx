@@ -129,9 +129,9 @@ export default function Home() {
         <div className="mx-auto max-w-6xl space-y-6">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-400">Architecture</p>
-            <h2 className="mt-2.5 text-[1.75rem] font-bold tracking-[-0.02em] text-white sm:text-[2.5rem]">
+            <h2 className="mt-2.5 text-balance text-[1.75rem] font-bold tracking-[-0.02em] text-white sm:text-[2.5rem]">
               不是堆砌图表，
-              <span className="text-white/50">而是临床级质量门控。</span>
+              <span className="inline-block text-white/50">而是临床级质量门控。</span>
             </h2>
           </div>
 
@@ -306,13 +306,14 @@ export default function Home() {
           />
           <div className="relative z-10 mx-auto max-w-xl">
             <h2 className="text-[1.75rem] font-bold tracking-tight text-white sm:text-[2.5rem]">
-              下一次训练，
-              <span className="bg-gradient-to-r from-teal-300 to-sky-300 bg-clip-text text-transparent">
+              <span className="inline-block">下一次训练，</span>
+              <span className="inline-block bg-gradient-to-r from-teal-300 to-sky-300 bg-clip-text text-transparent">
                 从这里开始。
               </span>
             </h2>
             <p className="mt-3 text-sm leading-6 text-white/60 sm:text-base">
-              家属与护士统一入口登录，系统自动进入各自工作台。
+              <span className="inline-block">家属与护士统一入口登录，</span>
+              <span className="inline-block">系统自动进入各自工作台。</span>
             </p>
             <div className="mt-7 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
               <Link
@@ -333,11 +334,22 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ==================== 5. 极简页脚 ==================== */}
-      <footer className="border-t border-white/[0.08] px-4 py-8 sm:px-8 lg:px-14 xl:px-20">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 sm:flex-row sm:items-center [&_a]:text-white/55 [&_a:hover]:text-white">
-          <BrandLockup tone="light" subtitle="TKA 术后膝关节康复监测管理平台" />
-          <AccountLinks />
+      {/* ==================== 5. 居中安全须知与极简页脚 ==================== */}
+      <footer className="border-t border-white/[0.08] px-4 pb-10 pt-8 sm:px-8 lg:px-14 xl:px-20">
+        <div className="mx-auto max-w-6xl space-y-6">
+          <div className="mx-auto flex max-w-3xl flex-col items-center gap-1.5 rounded-2xl border border-white/[0.07] bg-white/[0.025] px-4 py-3.5 text-center sm:px-6">
+            <p className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-teal-300">
+              <ShieldCheck className="size-3.5 shrink-0" />
+              康复安全须知
+            </p>
+            <p className="text-balance text-xs leading-5 text-white/55">
+              本平台仅用于术后康复动作记录与医护随访协同，不提供急诊监护或疾病诊断；如出现胸闷气促、小腿剧痛肿胀或切口异常渗液，请立即停止训练并就医。
+            </p>
+          </div>
+          <div className="flex flex-col items-center justify-between gap-4 text-center md:flex-row md:items-center md:text-left [&_a]:text-white/60 [&_a:hover]:text-white [&_nav]:md:items-end">
+            <BrandLockup tone="light" subtitle="TKA 术后膝关节康复监测管理平台" className="justify-center md:justify-start" />
+            <AccountLinks />
+          </div>
         </div>
       </footer>
     </main>

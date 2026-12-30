@@ -33,6 +33,7 @@ import { liveGuidance } from "@/lib/training-guidance";
 import { canAnalyzeSession, matchesAnalysisSession } from "@/lib/ai-evidence";
 import type { AiAnalysisItem, DashboardData, PatientSummary, SensorSampleItem } from "@/lib/rehab";
 import type { SensorLiveEvent } from "@/lib/sensor-live-broker";
+import { readCachedViewerRole, writeCachedViewerRole } from "@/lib/viewer-role-cache";
 
 const SnapshotCharts = memo(SensorCharts);
 const SnapshotFrames = memo(RecentFrames);
@@ -63,7 +64,7 @@ export default function SensorLivePage() {
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<"CONNECTING" | "LIVE" | "FALLBACK">("CONNECTING");
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [viewerRole, setViewerRole] = useState<"family" | "nurse" | null>(null);
+  const [viewerRole, setViewerRole] = useState<"family" | "nurse" | null>(() => readCachedViewerRole());
   const [showProfessional, setShowProfessional] = useState(false);
   const selectedPatientIdRef = useRef<string | null>(null);
   const liveRequestRef = useRef<{ patientId: string; controller: AbortController } | null>(null);
@@ -144,6 +145,7 @@ export default function SensorLivePage() {
           const rolePayload = (await roleResponse.json()) as { role?: "family" | "nurse" | null };
           resolvedRole = rolePayload.role ?? null;
           setViewerRole(resolvedRole);
+          writeCachedViewerRole(resolvedRole);
         }
         const firstPatient = dashboard.patients[0];
         if (!firstPatient) {
@@ -418,7 +420,7 @@ export default function SensorLivePage() {
         <header className="relative overflow-hidden text-[#1C1C1E] md:rounded-xl md:border md:border-white/8 md:bg-ink-900 md:p-5 md:text-white md:shadow-e3">
           <div className="relative z-10 flex flex-col gap-3 md:gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-2xl">
-              <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70 md:hidden">
+              <Link href="/browse" className="-my-1.5 -ml-1 inline-flex min-h-11 items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70 md:hidden">
                 <ChevronLeft className="size-4.5" />
                 浏览
               </Link>

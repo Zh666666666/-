@@ -359,7 +359,7 @@ export default function EvidencePage() {
       <section className="mx-auto max-w-7xl space-y-4 md:space-y-5">
         {/* 移动端：极简 Apple 顶栏 */}
         <header className="md:hidden">
-          <Link href="/browse" className="-ml-1 inline-flex items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
+          <Link href="/browse" className="-my-1.5 -ml-1 inline-flex min-h-11 items-center gap-0.5 text-[0.9375rem] font-medium text-[#007AFF] active:opacity-70">
             <ChevronLeft className="size-4.5" />
             浏览
           </Link>
