@@ -1,10 +1,10 @@
 # TKA 术后膝关节康复平台 — Agent 完整交接文档
 
-> - **交接时间**：2026-12-30
+> - **交接时间**：2026-12-30 13:15
 > - **工作目录**：`d:\网站项目\tka-rehab-platform`
-> - **当前分支**：`codex/sync-audit-fixes`（与 `origin/codex/sync-audit-fixes` 同步）
+> - **当前分支**：`codex/sync-audit-fixes`（与 `main` 及远端 `origin/codex/sync-audit-fixes`、`origin/main` 完全同步）
 > - **远端仓库**：`https://github.com/Zh666666666/-`
-> - **最新代码基线**：`c014aa7`（本交接文档随后续文档提交更新）
+> - **最新代码基线**：`2ab38be`（`main` 与 `codex/sync-audit-fixes` 一致，本交接文档随文档提交同步）
 
 新 Agent 接手时，建议按顺序先读本文件与 `docs/PROJECT_STATUS.md` 顶部最近条目，并执行 `git status -sb` 与 `git log -5 --oneline` 确认基线。
 
@@ -26,6 +26,16 @@
 | `b0cfdd1` (Wave 5) | `/family/tcm-knowledge` 术后分期与安全快筛联动的中医调护安全引擎（禁忌项目自动锁定、服务端 `HTTP 409 TCM_CONTRAINDICATED` 强校验、抗凝药-活血药食出血警示、收藏与每日打卡持久化并同步 A4 复诊单） |
 | `bb08d6c` (QA 精修) | 390px/1280px 全链路 5-Wave 交互回归与 UI 细节精修（家属首页首屏双列紧凑卡片、iOS 返回导航统一、护士详情页复诊摘要单胶囊按钮） |
 | `c014aa7` (低延迟 & 3D 升级) | 16ms 网关本地 HTTP 长连接复用（3.5s 主动防 Node 5s 空闲断开）+ 16ms Broker 双侧帧合并 + `next.config.ts` SSE `no-transform` + 公网隧道缓冲自动 `?liveAttitude=1` 150ms 快刷兜底；WIT Z-up → Three.js Y-up 正交基变换（`src/lib/sensor-attitude.ts`）、`calibrationBaseline` 真实物理姿态还原、退化 IMU 纯视觉重力倾角纠偏 `correctTiltWithGravity`、圆角传感器建模 + 带标签 XYZ 轴 + 罗盘 + 拖拽视角 + 一键对齐朝向 |
+| `34a52ed` (生产库与 CI 门禁) | `npm audit fix` 修复 `minimatch` 中危漏洞（`npm audit --audit-level=moderate` 归零）；新建 Supabase 生产项目 `twaxyyloojhscikboicf`（`us-east-1`）并完成全部 19 表迁移与后端只读安全基线（`verify-security.sql` 0 条告警）；合并 `main` 并完成 Vercel 生产部署，`/api/health/ready` 实测 `HTTP 200 OK`、`ready: true`、`durableStorage: true`、`authentication: true`、`gatewayAuthentication: true` |
+| `2ab38be` (OpenRouter 实测提速) | 真实密钥在线实测 6 级免费模型链：将稳定高质的 `nvidia/nemotron-3-ultra-550b-a55b:free` 提至首位并同步本地 `.env` 与 Vercel 生产配置，加入 18s 总超时预算（单次 10s）；实测长辈适老 5 段报告耗时 5.7s / 8.5s（较优化前 37.8s 提速 4.5 倍），并已上线至 Vercel 生产部署 `dpl_AF8i8m8uvCEZdGRpbqcTUAXNvqr8`（`READY`） |
+
+---
+
+## 一点五、云端生产基础设施现状（已上线全绿）
+
+- **Supabase 生产库**：项目 `tka-rehab-platform`（ID：`twaxyyloojhscikboicf`，区域 `us-east-1`，URL：`https://twaxyyloojhscikboicf.supabase.co`），已通过官方 Supabase MCP 插件连通，19 张表全部启用 RLS 并撤销 `PUBLIC/anon/authenticated` 权限。
+- **Vercel 生产环境**：项目 `prj_ohYVLqciWqJW8x5uW1BiNlQb9Ydx`（Team：`team_p9FjYe9kp9qfmta09eBGP4ua`），已通过官方 Vercel MCP 插件连通；最新生产部署 `dpl_AF8i8m8uvCEZdGRpbqcTUAXNvqr8`（`main` `2ab38be`，状态 `READY`）；全部 12 项生产环境变量（含 `APP_MODE=production`、`AUTH_MODE=supabase`、`DATABASE_URL`、`DIRECT_URL`、`GATEWAY_API_TOKEN`、`OPENROUTER_API_KEY`、`OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free`）已生效。
+- **自定义域名待切换 DNS**：`www.dorianaistudio.cloud` 托管在 Cloudflare（`maria.ns.cloudflare.com`），当前 A 记录仍指旧 IP `103.242.13.17`（Vercel 显示 `misconfigured: true`）；需在 Cloudflare 将 `www` 改为 CNAME → `56843a6abe663475.vercel-dns-017.com`（灰云「仅 DNS」）。
 
 ---
 
@@ -91,13 +101,11 @@ python -u scripts/windows-ble-gateway.py --url http://127.0.0.1:3015 --patient-i
 
 ## 五、下一步待办（按优先级排序）
 
-1. **合并上线生产环境（Vercel + Supabase）**：
-   - 当前所有 Waves 1–5、低延迟与 3D 升级均在 `codex/sync-audit-fixes` 分支，尚未合并 `main` 并部署正式 24 小时可访问域名；
-   - 上线前顺序执行：Supabase 执行全部 Prisma 迁移（含 `20261227000000_add_clinical_checkins`）→ 跑通 `supabase/verify-security.sql` → 配置生产环境变量并部署 Vercel。
-2. **实机复测 `c014aa7` 翻面纠偏与 9 号传感器处置**：
-   - 用最新 `correctTiltWithGravity` 实机检查 9 号（`D7`）翻面视觉表现；
+1. **完成自定义域名 DNS 切换与首批正式账号建档**：
+   - 在 Cloudflare DNS 将 `www.dorianaistudio.cloud` 的 `www` 记录改为 CNAME 指向 `56843a6abe663475.vercel-dns-017.com`（灰云「仅 DNS」），并验证 `https://www.dorianaistudio.cloud/api/health/ready` 返回 `ready: true`；
+   - 在 Supabase Auth 后台（`https://supabase.com/dashboard/project/twaxyyloojhscikboicf/auth/users`）创建首批真实护士账号（`app_metadata: {"role": "nurse"}`）和家属账号（`{"role": "patient"}`），走通线上真实登录建档与 AI 报告语音朗读（手机 Safari/微信兼容性）。
+2. **实机验收 `c014aa7` 翻面纠偏与 9 号传感器处置**：
+   - 连接 **7 号（大腿 `F9`）+ 9 号（小腿 `D7`）**，现场实测 `correctTiltWithGravity` 对 9 号翻面滞后的实际改善效果；
    - 正式临床演示或批量采购前，建议更换 9 号（`D7`）为无六轴掉零批次，并按 `docs/USER_FIELD_GUIDE.md` 完成 0°/30°/60°/90°/110° 量角器定量真值验收。
-3. **真机端到端验证 OpenRouter 在线 AI 报告与语音朗读**：
-   - 在 `/evidence` 与 `/sensor-live` 实测已填入 `.env` 的 `OPENROUTER_API_KEY` 调用 `z-ai/glm-5.3:free` 生成适老化 5 段报告，并确认 iOS Safari / 微信内置浏览器对 `🔊 念给我听` Web Speech API 的兼容降级体验。
-4. **Android 实机联调**：
+3. **Android 端实机联调**：
    - 用户拿到安卓手机后安装 `app-debug.apk`，完成生产 Token 扫码/录入、双路 BLE 实机采集、断网续传与离线证据包导出验证。
