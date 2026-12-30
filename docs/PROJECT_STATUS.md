@@ -29,6 +29,8 @@
 
 ## 已完成事项
 
+2026-12-30｜修复 iOS Safari 访问 `/nurse` 与 `/family` 时触发 `error.tsx`（「康复页面暂时无法显示」）的 CSP WebSocket 拦截崩溃：`next.config.ts` 的 `connect-src` 此前仅放行 `https://*.supabase.co` 未包含 `wss://*.supabase.co`，导致 WebKit 在 `supabase.channel().subscribe()` 调用 `new WebSocket('wss://...')` 时同步抛出 `SecurityError` 击穿 React `useEffect`；现已在 `next.config.ts` 同时放行 `wss://` 源，并在 `src/lib/realtime.ts` 增加 `try/catch` 降级保护，同时在护士工作台无绑定患者空态补充直达 `/nurse/profile#patient-access` 生成归属码的引导按钮。
+
 2026-12-30｜开启体验期云端家属端自助注册并开通首个护士端公用体验账号：1）`POST /api/auth/register/complete` 在 `AUTH_MODE=supabase` 下支持开放体验注册，经共享原子限流、12–72 位含字母数字密码校验及协议/敏感健康信息双勾选确认后，在同一数据库事务中创建已确认 `auth.users`（固定 `raw_app_meta_data.role = "family"`，护士权限严格禁止公开注册）、`auth.identities` 与 `public.profiles`，前端自动完成 Supabase 登录及角色写入并跳转 `/family/profile?setup=1`；2）`/login` 在云端生产模式下展示醒目的「注册家属体验账号」入口，同时完整保留本地/演示模式的验证码注册回归选择器；3）已在 Supabase 生产库开通首个护士端体验账号并绑定护士档案。
 
 2026-12-30｜完成云端生产认证链路、CI 数据库集成回归与数据库外键索引收口：1）修复客户端构建未静态内联 `NEXT_PUBLIC_*` 与缺少 `NEXT_PUBLIC_AUTH_MODE` 导致浏览器侧 `isSupabaseConfigured` 恒为 `false`、`supabase` 客户端为空及 `/login` 误走演示登录的阻断问题；2）`roleFromAuthUser` 兼容 Supabase `app_metadata.role = "patient" | "family"` 统一映射为 `"family"`，消除文档/数据库角色名与前端角色枚举不一致导致的 403；3）`/login` 与导航栏在 `AUTH_MODE=supabase` 生产模式下关闭 `demo123456` / `family@demo.cn` 预填与演示切换按钮，并为 `POST /api/auth/password/change` 补齐 Supabase 在线改密校验；4）在 Vercel 生产环境补齐 `NEXT_PUBLIC_AUTH_MODE=supabase`、`PATIENT_INVITE_SECRET` 与裸域 `dorianaistudio.cloud`（308 跳转 `www`），并为 `/api/patient-access` 增加缺密钥 503 保护；5）修复 `capacity.integration.test.ts` 合成双路运动样本 `gy=0` 触发 `imuDiagnostics` 拒判导致的 GitHub Actions `Build` 失败；6）为 `calibration_records` 补齐 `session_id`、`thigh_device_id`、`shank_device_id` 三个外键索引并同步应用至 Supabase 生产库（`unindexed_foreign_keys` 归零）。

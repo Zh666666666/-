@@ -322,12 +322,27 @@ export default function NursePage() {
 
   if (loadFailed || !dashboard || dashboard.patients.length === 0) {
     return (
-      <main className="mx-auto max-w-xl space-y-3 md:space-y-4 p-8">
-        <h1 className="text-xl font-semibold">护士工作台</h1>
-        <p role={loadFailed ? "alert" : "status"}>
-          {loadFailed ? "看板加载失败，无法确认患者预警状态。" : dashboard ? "暂无可查看的患者数据。" : "正在加载护士看板…"}
-        </p>
-        {(loadFailed || dashboard) && <Button onClick={refreshDashboard}>重试</Button>}
+      <main className="mx-auto max-w-xl space-y-4 px-5 pb-28 pt-10 md:p-10">
+        <div className="space-y-3 rounded-[22px] bg-white p-6 shadow-sm">
+          <h1 className="text-xl font-semibold text-[#1C1C1E]">护士工作台</h1>
+          <p role={loadFailed ? "alert" : "status"} className="text-sm leading-6 text-[#636366]">
+            {loadFailed
+              ? "看板加载失败，无法确认患者预警状态。"
+              : dashboard
+                ? "暂无可查看的患者数据。请先生成一次性主管护士归属码，交给已建档的家属在“个人资料与档案”中输入绑定。"
+                : "正在加载护士看板…"}
+          </p>
+          {(loadFailed || dashboard) ? (
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              {dashboard && !loadFailed ? (
+                <Button asChild className="bg-[#007AFF] text-white hover:bg-[#0068D9]">
+                  <Link href="/nurse/profile#patient-access">生成主管护士归属码</Link>
+                </Button>
+              ) : null}
+              <Button variant={dashboard && !loadFailed ? "outline" : "default"} onClick={refreshDashboard}>重试</Button>
+            </div>
+          ) : null}
+        </div>
       </main>
     );
   }

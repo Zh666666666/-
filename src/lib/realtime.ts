@@ -24,17 +24,26 @@ export function subscribeToSharedTables(channelName: string, onChange: () => voi
     return null;
   }
 
-  let channel: RealtimeChannel = supabase.channel(channelName);
+  try {
+    let channel: RealtimeChannel = supabase.channel(channelName);
 
-  for (const table of tables) {
-    channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
+    for (const table of tables) {
+      channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
+    }
+
+    return channel.subscribe(onStatus);
+  } catch {
+    onStatus?.("CHANNEL_ERROR");
+    return null;
   }
-
-  return channel.subscribe(onStatus);
 }
 
 export function removeRealtimeChannel(channel: RealtimeChannel | null) {
   if (channel && supabase) {
-    supabase.removeChannel(channel);
+    try {
+      supabase.removeChannel(channel);
+    } catch {
+      // Ignore cleanup errors when a browser or WebView blocked the socket.
+    }
   }
 }

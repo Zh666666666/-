@@ -12,17 +12,18 @@ import type { NextConfig } from "next";
  * 已配置的 Supabase 源；服务端邮件和 AI 调用不需要浏览器直连。frame-ancestors 'none'
  * 与 X-Frame-Options 双写，兼容旧浏览器。
  */
-function configuredOrigin(value: string | undefined) {
-  if (!value) return null;
+function configuredConnectOrigins(value: string | undefined) {
+  if (!value) return [];
   try {
-    return new URL(value).origin;
+    const parsed = new URL(value);
+    const wsProtocol = parsed.protocol === "https:" ? "wss:" : parsed.protocol === "http:" ? "ws:" : null;
+    return wsProtocol ? [parsed.origin, `${wsProtocol}//${parsed.host}`] : [parsed.origin];
   } catch {
-    return null;
+    return [];
   }
 }
 
-const supabaseOrigin = configuredOrigin(process.env.NEXT_PUBLIC_SUPABASE_URL);
-const connectSources = ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : [])].join(" ");
+const connectSources = ["'self'", ...configuredConnectOrigins(process.env.NEXT_PUBLIC_SUPABASE_URL)].join(" ");
 
 const contentSecurityPolicy = [
   "default-src 'self'",
