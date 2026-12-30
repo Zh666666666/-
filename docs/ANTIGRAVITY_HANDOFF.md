@@ -35,7 +35,7 @@
 
 - **Supabase 生产库**：项目 `tka-rehab-platform`（ID：`twaxyyloojhscikboicf`，区域 `us-east-1`，URL：`https://twaxyyloojhscikboicf.supabase.co`），已通过官方 Supabase MCP 插件连通，19 张表全部启用 RLS 并撤销 `PUBLIC/anon/authenticated` 权限；已应用 `04_index_calibration_foreign_keys` 消除全部未索引外键提示，`verify-security.sql` 0 条告警。
 - **Vercel 生产环境**：项目 `prj_ohYVLqciWqJW8x5uW1BiNlQb9Ydx`（Team：`team_p9FjYe9kp9qfmta09eBGP4ua`），已通过官方 Vercel MCP 插件连通；全部 14 项生产环境变量（含 `APP_MODE=production`、`NEXT_PUBLIC_APP_MODE=production`、`AUTH_MODE=supabase`、`NEXT_PUBLIC_AUTH_MODE=supabase`、`PATIENT_INVITE_SECRET`、`DATABASE_URL`、`DIRECT_URL`、`GATEWAY_API_TOKEN`、`OPENROUTER_API_KEY`、`OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free`）已生效；已同时绑定 `www.dorianaistudio.cloud` 与裸域 `dorianaistudio.cloud`（308 跳转至 `www`）。
-- **自定义域名待切换 DNS**：`dorianaistudio.cloud` 托管在 Cloudflare（`maria.ns.cloudflare.com` / `chance.ns.cloudflare.com`），当前仍指旧 IP `103.242.13.17`；需在 Cloudflare 将 `www` 改为 CNAME → `56843a6abe663475.vercel-dns-017.com`（灰云「仅 DNS」），将 `@`（根域）改为 A → `216.198.79.1`（灰云「仅 DNS」）。
+- **正式域名与 HTTPS（已切流全绿）**：Cloudflare DNS 已完成切换（`www` → CNAME `56843a6abe663475.vercel-dns-017.com`，`@` → A `216.198.79.1`，均灰云仅 DNS）；Vercel 已签发自动续期多域名证书 `cert_kmeLjL8XzMULSjjO3TXUvP2v`；公网 `https://dorianaistudio.cloud/` 308 跳转 `https://www.dorianaistudio.cloud/`，`/api/health/ready` 返回 `200 ready: true`，未授权业务/网关接口均严格 `401`。
 
 ---
 
@@ -101,9 +101,8 @@ python -u scripts/windows-ble-gateway.py --url http://127.0.0.1:3015 --patient-i
 
 ## 五、下一步待办（按优先级排序）
 
-1. **完成自定义域名 DNS 切换与首批正式账号建档**（需人工在 Cloudflare / 提供邮箱开通）：
-   - 在 Cloudflare DNS 将 `www` 记录改为 CNAME 指向 `56843a6abe663475.vercel-dns-017.com`（灰云「仅 DNS」），将 `@` 记录改为 A 指向 `216.198.79.1`（灰云「仅 DNS」），并验证 `https://www.dorianaistudio.cloud/api/health/ready` 返回 `ready: true`；
-   - 在 Supabase Auth 后台（`https://supabase.com/dashboard/project/twaxyyloojhscikboicf/auth/users`）创建首批真实护士账号（`app_metadata: {"role": "nurse"}`）和家属账号（`app_metadata: {"role": "family"}` 或 `{"role": "patient"}`，两者现均兼容映射为家属端），走通线上真实登录建档与 AI 报告语音朗读（手机 Safari/微信兼容性）。
+1. **创建首批正式护士与家属账号并完成手机浏览器线上走查**：
+   - 在 Supabase Auth 后台（`https://supabase.com/dashboard/project/twaxyyloojhscikboicf/auth/users`）创建首批真实护士账号（`app_metadata: {"role": "nurse"}`）和家属账号（`app_metadata: {"role": "family"}` 或 `{"role": "patient"}`，两者均兼容映射为家属端），用手机访问 `https://www.dorianaistudio.cloud/login` 走通真实登录建档、关联码绑定与 AI 报告语音朗读（手机 Safari/微信兼容性）。
 2. **实机验收 `c014aa7` 翻面纠偏与 9 号传感器处置**：
    - 连接 **7 号（大腿 `F9`）+ 9 号（小腿 `D7`）**，现场实测 `correctTiltWithGravity` 对 9 号翻面滞后的实际改善效果；
    - 正式临床演示或批量采购前，建议更换 9 号（`D7`）为无六轴掉零批次，并按 `docs/USER_FIELD_GUIDE.md` 完成 0°/30°/60°/90°/110° 量角器定量真值验收。

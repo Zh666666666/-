@@ -328,6 +328,8 @@ Android 最新帧预览与可靠归档分离，共用鉴权和样本 ID，扩展
 
 ## 当前状态
 
+2026-12-30｜完成 Cloudflare 正式域名切换、Vercel 新 TLS 证书签发（`cert_kmeLjL8XzMULSjjO3TXUvP2v`，自动续期，覆盖 `dorianaistudio.cloud` 与 `www.dorianaistudio.cloud`）与公网 HTTPS 生产验收：`https://dorianaistudio.cloud/` 返回 `308` 跳转 `https://www.dorianaistudio.cloud/`，`/api/health/ready` 返回 `200`（`mode=production`、`authMode=supabase`、`ready=true`），未授权 `/api/dashboard`、`/api/gateway/ready`、`/api/hardware-simulator` 均返回 `401`，`/login`、`/help`、`/robots.txt` 全部正常响应。
+
 2026-12-30｜Supabase 生产库（`twaxyyloojhscikboicf`）已应用 `04_index_calibration_foreign_keys`，`verify-security.sql` 审计返回 0 行，`get_issues` 中 `unindexed_foreign_keys` 为 0；当前 `auth.users` 为 0 个用户，待录入首批正式医护/家属邮箱创建账号。Vercel 生产项目（`prj_ohYVLqciWqJW8x5uW1BiNlQb9Ydx`）已配置全部 14 项环境变量（新增 `NEXT_PUBLIC_AUTH_MODE=supabase`、`PATIENT_INVITE_SECRET`）并绑定裸域 `dorianaistudio.cloud` → `www.dorianaistudio.cloud`（308），仅余 Cloudflare DNS 切换（`@` → `216.198.79.1`，`www` → CNAME `56843a6abe663475.vercel-dns-017.com`）。
 
 2026-12-29｜用双传感器水平放置、Logo 朝上的实机记录回归，局部 +Z 映射到 Three.js 后的 Y 分量分别为 0.99719、0.99718。归一化 ACC 与 ZYX 姿态预测的向上方向分别相差约 0.82°、6.62°，静态数据无法验证偏航。已验证 demo 三种 GET 响应，未连接实体设备、实际 PostgreSQL 或浏览器复测本次改动。
@@ -533,7 +535,7 @@ BT50 无噪声标准安装 10/20/50 Hz 均得到 ROM 108.6° 和 3 次。跨轴�
 
 ## 下一步任务
 
-1. 在 Cloudflare DNS 将 `www.dorianaistudio.cloud`（CNAME → `56843a6abe663475.vercel-dns-017.com`，灰云仅 DNS）与裸域 `dorianaistudio.cloud`（A → `216.198.79.1`，灰云仅 DNS）切至 Vercel，并在 Supabase Auth（`twaxyyloojhscikboicf`）创建首批正式护士账号（`app_metadata: {"role": "nurse"}`）与家属账号（`app_metadata: {"role": "family"}` 或 `{"role": "patient"}`），在手机浏览器实测登录、建档绑定关联码与 AI 报告中文朗读。
+1. 在 Supabase Auth（`twaxyyloojhscikboicf`）创建首批正式护士账号（`app_metadata: {"role": "nurse"}`）与家属账号（`app_metadata: {"role": "family"}` 或 `{"role": "patient"}`），在手机浏览器登录 `https://www.dorianaistudio.cloud/login` 实测建档、绑定关联码与 AI 报告中文朗读。
 2. 连接 7 号（大腿 `F9:79:9E:74:9D:65`）与 9 号（小腿 `D7:0F:8A:DA:BE:DB`）现场验证 `correctTiltWithGravity` 翻面纠偏及 Web 3D 轴向；正式临床演示前更换 9 号六轴掉零传感器并完成五档量角器定量对照。
 3. 在 Android 手机安装最新 APK，完成正式域名网关凭据录入、双路 BLE 实机采集、断网续传与离线证据包导出闭环验收。
 
